@@ -1,0 +1,19 @@
+[gd_scene format=3 uid="uid://dccuhqxjdda4f"]
+
+[ext_resource type="PackedScene" uid="uid://b018wjslgodn2" path="res://levels/world.tscn" id="1_o2jl6"]
+
+[node name="Main" type="Node" unique_id=415875837]
+
+[node name="State" type="Node" parent="." unique_id=1560596189]
+
+[node name="World" parent="." unique_id=653338918 instance=ExtResource("1_o2jl6")]
+
+[node name="Combat" type="Node" parent="." unique_id=139088355]
+
+[node name="InputController" type="Node" parent="." unique_id=1088709613]
+
+[node name="UI" type="CanvasLayer" parent="." unique_id=1233276682]
+
+[node name="Transition" type="CanvasLayer" parent="." unique_id=1452409308]
+
+[node name="Audio" type="Node" parent="." unique_id=566250941]
