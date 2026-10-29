@@ -17,3 +17,5 @@
 [node name="Transition" type="CanvasLayer" parent="." unique_id=1452409308]
 
 [node name="Audio" type="Node" parent="." unique_id=566250941]
+
+[node name="PartyList" type="Node" parent="." unique_id=416564973]
