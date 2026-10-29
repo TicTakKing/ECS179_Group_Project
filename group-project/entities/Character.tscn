@@ -1,0 +1,7 @@
+[gd_scene format=3 uid="uid://7ehj0j2ondhr"]
+
+[node name="Character" type="Node3D" unique_id=341970074]
+
+[node name="Sprite" type="AnimatedSprite3D" parent="." unique_id=1804449204]
+
+[node name="SelectionMarker" type="MeshInstance3D" parent="." unique_id=1554917587]

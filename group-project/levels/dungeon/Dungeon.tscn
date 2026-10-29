@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://b3tny56acscpv"]
+
+[node name="Dungeon" type="Node3D" unique_id=1802775549]
+
+[node name="DungeonGenerator" type="Node" parent="." unique_id=1087599166]
+
+[node name="Tiles" type="GridMap" parent="." unique_id=1945938610]
+
+[node name="SpawnPoints" type="Node3D" parent="." unique_id=851878554]
+
+[node name="Props" type="Node3D" parent="." unique_id=2070928319]

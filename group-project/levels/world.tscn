@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://b018wjslgodn2"]
+
+[node name="World" type="Node3D" unique_id=653338918]
+
+[node name="CameraRig" type="Node3D" parent="." unique_id=412764477]
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=277084582]
+
+[node name="Characters" type="Node3D" parent="." unique_id=1175880035]
+
+[node name="TileController" type="Node" parent="." unique_id=137734500]
