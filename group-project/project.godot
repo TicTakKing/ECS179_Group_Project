@@ -21,6 +21,7 @@ EventBus="*res://common/scripts/autoloads/event_bus.gd"
 GameManager="*res://common/scripts/autoloads/game_manager.gd"
 PartyManager="*res://common/scripts/autoloads/party_manager.gd"
 AudioManager="*res://common/scripts/autoloads/audio_manager.gd"
+Pathfinder="*res://common/scripts/autoloads/pathfinder.gd"
 
 [display]
 

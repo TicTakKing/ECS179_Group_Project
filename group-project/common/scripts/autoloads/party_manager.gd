@@ -6,8 +6,10 @@ var _snapshot: Array[PartyMemberData] = []
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if members.is_empty():
 		add_member(PartyMemberData.new(&"hero", "Hero", 20, 12))
+
 
 
 func add_member(member: PartyMemberData) -> void:

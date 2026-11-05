@@ -1,12 +1,15 @@
 extends Node
-## Root view: reacts to GameManager state. Keeps presentation out of the singleton.
+## Root view: state visibility + combat/dialogue entry points for other systems/UI.
 
 @onready var world: Node = $World
 @onready var combat: Node = $Combat
+@onready var dialogue_runner: Node = $DialogueRunner
 
 
 func _ready() -> void:
 	EventBus.state_changed.connect(_on_state_changed)
+	EventBus.encounter_started.connect(_on_encounter_started)
+	EventBus.combat_ended.connect(_on_combat_ended)
 	_apply_state(GameManager.current_state)
 	print(
 		"[Main] boot OK | state=%s | party=%s"
@@ -17,17 +20,35 @@ func _ready() -> void:
 	)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	# TEMP debug — remove once real InputController exists
-	if event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
-			KEY_C:
-				GameManager.change_state(GameManager.State.COMBAT)
-			KEY_E:
-				GameManager.change_state(GameManager.State.EXPLORATION)
-			KEY_X:
-				# illegal from EXPLORATION → should error in Output
-				GameManager.change_state(GameManager.State.GAME_OVER)
+func _on_encounter_started(encounter_data: Dictionary) -> void:
+	if not GameManager.change_state(GameManager.State.COMBAT):
+		return
+	if combat.has_method("start_battle"):
+		combat.start_battle(encounter_data)
+
+
+func _on_combat_ended(won: bool) -> void:
+	if not won:
+		print("[Main] GAME OVER — UI should call Main.request_retry()")
+
+
+## Public API for Game Over UI / tests.
+func request_retry() -> void:
+	if not GameManager.is_state(GameManager.State.GAME_OVER):
+		return
+	if not PartyManager.has_snapshot():
+		push_error("Main: cannot retry — no party snapshot")
+		return
+	PartyManager.restore_snapshot()
+	print("[Main] retry — snapshot restored | %s" % _party_hp_summary())
+	EventBus.encounter_started.emit({})
+
+
+func _party_hp_summary() -> String:
+	var parts: PackedStringArray = []
+	for member in PartyManager.members:
+		parts.append("%s %d/%d" % [member.display_name, member.hp, member.max_hp])
+	return ", ".join(parts)
 
 
 func _on_state_changed(new_state: int) -> void:
@@ -41,7 +62,6 @@ func _apply_state(state: int) -> void:
 
 
 func _set_branch_active(node: Node, active: bool) -> void:
-	# Plain Node has no `visible` — only Node3D / CanvasItem do.
 	if node is Node3D:
 		(node as Node3D).visible = active
 	elif node is CanvasItem:

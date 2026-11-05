@@ -6,12 +6,40 @@ signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
 
 var data: PartyMemberData
+## Grid cell for pathfinding / AI (stub until TileMap/GridMap wiring).
+var cell: Vector2i = Vector2i.ZERO
+var is_player_side: bool = true
+var status_effects: Array = []
 
 
-func setup(from: PartyMemberData) -> void:
+func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_side: bool = true) -> void:
 	data = from
 	name = from.display_name
+	cell = start_cell
+	is_player_side = player_side
+	status_effects.clear()
 	hp_changed.emit(data.hp, data.max_hp)
+
+
+func apply_status(effect) -> void:
+	if effect == null:
+		return
+	status_effects.append(effect)
+	print("[Character] %s gained status %s" % [name, String(effect.id)])
+
+
+
+func tick_status_effects() -> void:
+	## Call once per turn from CombatManager when status logic is filled in.
+	for effect in status_effects:
+		if effect.hp_per_turn != 0:
+			if effect.hp_per_turn < 0:
+				apply_damage(-effect.hp_per_turn)
+			else:
+				if data:
+					data.hp = mini(data.max_hp, data.hp + effect.hp_per_turn)
+					hp_changed.emit(data.hp, data.max_hp)
+
 
 
 func is_knocked_out() -> bool:
