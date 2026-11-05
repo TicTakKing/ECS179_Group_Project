@@ -8,6 +8,26 @@ extends Node
 func _ready() -> void:
 	EventBus.state_changed.connect(_on_state_changed)
 	_apply_state(GameManager.current_state)
+	print(
+		"[Main] boot OK | state=%s | party=%s"
+		% [
+			String(GameManager.State.keys()[GameManager.current_state]),
+			PartyManager.members[0].display_name if PartyManager.members.size() else "empty",
+		]
+	)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# TEMP debug — remove once real InputController exists
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_C:
+				GameManager.change_state(GameManager.State.COMBAT)
+			KEY_E:
+				GameManager.change_state(GameManager.State.EXPLORATION)
+			KEY_X:
+				# illegal from EXPLORATION → should error in Output
+				GameManager.change_state(GameManager.State.GAME_OVER)
 
 
 func _on_state_changed(new_state: int) -> void:
@@ -21,7 +41,11 @@ func _apply_state(state: int) -> void:
 
 
 func _set_branch_active(node: Node, active: bool) -> void:
-	node.visible = active
+	# Plain Node has no `visible` — only Node3D / CanvasItem do.
+	if node is Node3D:
+		(node as Node3D).visible = active
+	elif node is CanvasItem:
+		(node as CanvasItem).visible = active
 	node.process_mode = (
 		Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 	)
