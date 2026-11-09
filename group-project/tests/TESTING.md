@@ -1,0 +1,105 @@
+# Testing notes — Issue #16 game logic spine
+
+Manual debug keys were removed from `main.gd` / `DialogueRunner`.  
+Optional cheats live in `common/scripts/debug_harness.gd` (`ENABLED := false`).  
+To use: attach that script as a child of `Main` and set `ENABLED = true`.
+
+When we add GUT / GdUnit / Godot test scripts, cover the cases below.
+
+---
+
+## Boot / autoloads
+
+- [ ] Project runs `res://common/scenes/main.tscn` without parse errors.
+- [ ] Autoloads exist and are non-null: `EventBus`, `GameManager`, `PartyManager`, `AudioManager`, `Pathfinder`.
+- [ ] Boot state is `EXPLORATION`; party seeds with one `"Hero"`.
+- [ ] AudioManager reacts to `state_changed` (print or bus swap).
+- [ ] `GameManager.request_pause` sets `get_tree().paused` and emits `pause_toggled`.
+- [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
+- [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
+- [ ] `InputController` gates explore/combat/dialogue/pause by state.
+- [ ] `AbilityCommand` / status tick stubs do not crash a battle loop.
+
+## GameManager transitions
+
+- [ ] Legal: `EXPLORATION → COMBAT`, `COMBAT → EXPLORATION`, `COMBAT → GAME_OVER`, `DIALOGUE → COMBAT`, `GAME_OVER → COMBAT` (retry).
+- [ ] Illegal: `EXPLORATION → GAME_OVER` returns `false` and `push_error` (no `state_changed`).
+- [ ] `resume_from_pause()` only works while in `PAUSE`.
+- [ ] Editing `TRANSITIONS` is the only place that defines legal edges.
+
+## PartyManager
+
+- [ ] `add_member` rejects duplicate ids.
+- [ ] `is_party_wiped` true iff every member HP ≤ 0 (or empty).
+- [ ] `take_snapshot` / `restore_snapshot` deep-copies HP (mutating after snapshot does not change snapshot).
+- [ ] `heal_party_after_combat` restores full HP and emits `party_changed`.
+
+## Pathfinder stub
+
+- [ ] `find_path(a, a)` → `[a]`.
+- [ ] `find_path(a, b)` returns a non-empty path (stub may be `[a, b]`).
+- [ ] `distance` is Manhattan.
+- [ ] When real grid lands, swap implementation **without** changing `MoveCommand` call sites.
+
+## Command pattern / TurnQueue
+
+- [ ] `TurnQueue` orders by descending `speed`, skips knocked-out actors.
+- [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
+- [ ] `AttackCommand` reduces target HP; respects KO.
+- [ ] `CommandQueue.execute_all` runs Move then Attack in order.
+- [ ] `WaitCommand` is a no-op success path when no foes remain.
+
+## CombatManager
+
+- [ ] `EventBus.encounter_started` → state `COMBAT` → battle loop starts.
+- [ ] Default slime encounter can be won by starter Hero.
+- [ ] Wipe → `combat_ended(false)` → `GAME_OVER`.
+- [ ] Win → heal party → `EXPLORATION`.
+- [ ] Snapshot taken at battle start (retry restores pre-fight HP).
+- [ ] Leaving `COMBAT` mid-fight aborts `_running` and frees actors.
+- [ ] Enemy turns go through `AIPort.build_turn` (stub today; Dominic `AIAction` later).
+
+## AI port (integration with Dominic #13)
+
+- [ ] Stub builds Move+Attack commands.
+- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AttackCommand` (or ability command).
+- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `AIGrid`.
+
+## Dialogue queue / recruit
+
+- [ ] `DialogueRunner.request_talk` enqueues; second talk waits until first finishes.
+- [ ] Recruit adds unique member and returns to `EXPLORATION`.
+- [ ] Fight outcome emits `encounter_started` with that NPC as enemy (`DIALOGUE → COMBAT`).
+- [ ] Unknown outcome errors and recovers to exploration.
+
+## Retry
+
+- [ ] After wipe, `Main.request_retry()` restores snapshot HP and starts a new encounter.
+- [ ] Retry with no snapshot errors safely.
+- [ ] Retry ignored unless state is `GAME_OVER`.
+
+## Character
+
+- [ ] `setup(data, cell, player_side)` wires stats + grid cell.
+- [ ] `apply_damage` emits `hp_changed` / `knocked_out` at 0 HP.
+
+## Suggested GdScript test files (future)
+
+| File | Focus |
+|------|--------|
+| `test_game_manager.gd` | `TRANSITIONS` / `change_state` |
+| `test_party_manager.gd` | snapshot / wipe / heal |
+| `test_pathfinder.gd` | stub paths + distance |
+| `test_turn_queue.gd` | speed order + KO skip |
+| `test_commands.gd` | Move/Attack/Wait execute |
+| `test_combat_manager.gd` | win/lose headless battles |
+| `test_dialogue_runner.gd` | queue + recruit/fight |
+| `test_retry.gd` | snapshot restore then re-fight |
+
+Headless smoke (manual until CI):
+
+```bash
+Godot --path group-project --headless --quit-after 2
+```
+
+Expect boot lines for AudioManager + Main with no SCRIPT ERROR.

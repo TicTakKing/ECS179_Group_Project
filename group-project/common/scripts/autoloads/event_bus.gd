@@ -1,0 +1,23 @@
+extends Node
+## Global signal hub. Systems emit here; others connect — no gameplay logic.
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+signal state_changed(new_state: int)
+signal encounter_started(encounter_data: Dictionary)
+signal combat_ended(won: bool)
+signal dialogue_started(npc_id: StringName)
+signal dialogue_finished(outcome: StringName)
+signal party_changed()
+
+## UI / flow hooks (Macie UI + your managers).
+signal pause_toggled(is_paused: bool)
+signal victory_reached()
+signal game_over_reached()
+signal boss_encounter_started(encounter_data: Dictionary)
+signal action_chosen(actor_id: StringName, command_description: String)
+signal transition_requested(kind: StringName)
+signal transition_finished(kind: StringName)
+signal dungeon_loaded(dungeon_data: Resource)
