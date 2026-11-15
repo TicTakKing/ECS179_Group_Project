@@ -1,0 +1,17 @@
+class_name DungeonData
+extends Resource
+## Contract for Alex procgen → your game flow. Fill fields when generator lands.
+
+@export var seed_value: int = 0
+@export var rooms: Array[Dictionary] = []
+@export var walkable_cells: Array[Vector2i] = []
+@export var player_spawn: Vector2i = Vector2i.ZERO
+@export var encounter_cells: Array[Vector2i] = []
+@export var npc_spawns: Array[Dictionary] = []
+@export var boss_cell: Vector2i = Vector2i.ZERO
+@export var boss_encounter: Dictionary = {}
+
+
+func is_valid_layout() -> bool:
+	# Real validation (connectivity) lives in procgen; this is a soft gate.
+	return not walkable_cells.is_empty() or not rooms.is_empty()

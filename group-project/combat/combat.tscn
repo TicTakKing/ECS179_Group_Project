@@ -1,3 +1,6 @@
-[gd_scene format=3 uid="uid://fdiaqlicm176"]
+[gd_scene load_steps=2 format=3 uid="uid://fdiaqlicm176"]
 
-[node name="Combat" type="Node" unique_id=2143352177]
+[ext_resource type="Script" path="res://combat/combat_manager.gd" id="1_combat"]
+
+[node name="Combat" type="Node3D"]
+script = ExtResource("1_combat")

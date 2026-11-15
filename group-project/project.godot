@@ -11,8 +11,17 @@ config_version=5
 [application]
 
 config/name="Group Project"
+run/main_scene="res://common/scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://common/assets/icon.svg"
+
+[autoload]
+
+EventBus="*res://common/scripts/autoloads/event_bus.gd"
+GameManager="*res://common/scripts/autoloads/game_manager.gd"
+PartyManager="*res://common/scripts/autoloads/party_manager.gd"
+AudioManager="*res://common/scripts/autoloads/audio_manager.gd"
+Pathfinder="*res://common/scripts/autoloads/pathfinder.gd"
 
 [display]
 
