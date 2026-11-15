@@ -1,0 +1,104 @@
+class_name WFCModel extends Resource
+
+var kernel_size : int
+var wave_width : int
+var wave_height : int
+var output_image : Image
+var analyzer : PatternAnalyzer
+var weight_counts : PackedInt32Array
+var weight_sums : PackedFloat32Array
+var w_log_w_sums : PackedFloat32Array
+var entropies : PackedFloat32Array
+var stack : Array
+var stack_size : int
+var wave_area : int
+
+
+func _init(template : Image, width : int, height : int, size : int) -> void:
+	wave_width = width
+	wave_height = height
+	wave_area = width * height
+	kernel_size = size
+	
+	template.convert(Image.FORMAT_RGBAF)
+	analyzer = PatternAnalyzer.new(template, kernel_size)
+
+
+func run(limit : int, generator_seed : int = 0)-> bool:
+
+			
+	return true
+
+
+
+func _initialize_values():
+	var weight_sum : float = 0
+	var w_log_w_sum : float = 0
+	
+	for p in analyzer.superpatterns:
+		p.create_wave(wave_area)
+		p.create_scores(wave_area)
+		weight_sum += p.weight
+		w_log_w_sum += p.w_log_w
+	
+	var initial_entropy := log(weight_sum) - (w_log_w_sum / weight_sum)
+	
+	weight_counts = []
+	weight_sums = []
+	w_log_w_sums = []
+	entropies = []
+	
+	weight_counts.resize(wave_area)
+	weight_sums.resize(wave_area)
+	w_log_w_sums.resize(wave_area)
+	entropies.resize(wave_area)
+	
+	weight_counts.fill(analyzer.superpatterns.size())
+	entropies.fill(initial_entropy)
+	weight_sums.fill(weight_sum)
+	w_log_w_sums.fill(w_log_w_sum)	
+	
+	stack = []
+	stack.resize(128)
+	stack_size = 0
+	
+	output_image = Image.create_empty(wave_width, wave_height, false, Image.FORMAT_RGBAF)
+	output_image.fill(Color(1, 0, 0, 1))
+
+func _select_next_node(rng : RandomNumberGenerator) -> int:
+	var min_entropy : float = 1000000.0
+	var argmin : int = -1
+	
+	for i in range(0, wave_area):
+		if weight_counts[i] <= 1 or entropies[i] >= min_entropy:
+			continue
+		var noise := rng.randf() / 1000000.0
+		if entropies[i] + noise < min_entropy:
+			min_entropy = entropies[i] + noise
+			argmin = i
+
+	return argmin
+
+func _collapse(node : int, rng : RandomNumberGenerator):
+	var distribution : PackedFloat32Array = []
+	
+	for p in analyzer.superpatterns:
+		distribution.append(p.weight * p.wave[node])
+		
+	var choice := rng.rand_weighted(distribution)
+	
+	for i in range(0, analyzer.superpatterns.size()):
+		var p := analyzer.superpatterns[i]
+		if i == choice:
+			continue
+		elif p.wave[node] == 0:
+			continue
+		_ban(node, p)
+
+
+func _ban(node : int, p : Superpattern):
+	pass
+
+
+func _propagate():
+	pass
