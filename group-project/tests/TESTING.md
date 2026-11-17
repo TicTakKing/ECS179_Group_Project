@@ -13,12 +13,13 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] Project runs `res://common/scenes/main.tscn` without parse errors.
 - [ ] Autoloads exist and are non-null: `EventBus`, `GameManager`, `PartyManager`, `AudioManager`, `Pathfinder`.
 - [ ] Boot state is `EXPLORATION`; party seeds with one `"Hero"`.
-- [ ] AudioManager reacts to `state_changed` (print or bus swap).
+- [ ] AudioManager crossfades BGM on `state_changed`; missing `res://audio/music/<key>.ogg` is skipped silently.
 - [ ] `GameManager.request_pause` sets `get_tree().paused` and emits `pause_toggled`.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
 - [ ] `InputController` gates explore/combat/dialogue/pause by state.
-- [ ] `AbilityCommand` / status tick stubs do not crash a battle loop.
+- [x] `AbilityCommand`: range check, uses per dungeon, heals capped, failed condition spends nothing (`test_flow.gd`).
+- [x] Status effects tick once per turn and expire after `duration_turns` (`test_flow.gd`).
 
 ## GameManager transitions
 
@@ -30,7 +31,6 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 ## PartyManager
 
 - [ ] `add_member` rejects duplicate ids.
-- [ ] `is_party_wiped` true iff every member HP ≤ 0 (or empty).
 - [ ] `take_snapshot` / `restore_snapshot` deep-copies HP (mutating after snapshot does not change snapshot).
 - [ ] `heal_party_after_combat` restores full HP and emits `party_changed`.
 
@@ -43,10 +43,10 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## Command pattern / TurnQueue
 
-- [ ] `TurnQueue` orders by descending `speed`, skips knocked-out actors.
+- [ ] `TurnQueue` orders by descending initiative (d20 + dex), skips knocked-out actors.
 - [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
-- [ ] `AttackCommand` reduces target HP; respects KO.
-- [ ] `CommandQueue.execute_all` runs Move then Attack in order.
+- [ ] `AbilityCommand` reduces target HP; respects KO.
+- [ ] `CommandQueue.execute_all` runs Move then Ability in order.
 - [ ] `WaitCommand` is a no-op success path when no foes remain.
 
 ## CombatManager
@@ -61,20 +61,32 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## AI port (integration with Dominic #13)
 
-- [ ] Stub builds Move+Attack commands.
-- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AttackCommand` (or ability command).
+- [ ] Stub builds Move (one tile, only when out of range) + basic-attack AbilityCommand.
+- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
 - [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `AIGrid`.
 
-## Dialogue queue / recruit
+## Combat Rules (11/10)
 
-- [ ] `DialogueRunner.request_talk` enqueues; second talk waits until first finishes.
+- [x] Initiative = d20 + dex; higher goes first (`test_flow.gd`).
+- [x] One action + one bonus action per turn; move budget = `move_range`, can split moves (`test_flow.gd`).
+- [x] Player turn API: waits for the player, refuses illegal moves/attacks, `end_turn` passes the turn (`test_flow.gd`).
+
+## Menus / restart
+
+- [x] Menus follow state (pause, game over, victory); Esc only pauses where legal (`test_flow.gd`).
+- [x] `GameManager.restart_game()` resets party, reloads Main, returns to exploration (`test_flow.gd`).
+
+## Dialogue / recruit
+
+- [x] `DialogueRunner.request_talk` is ignored unless in `EXPLORATION` (`test_flow.gd`).
 - [ ] Recruit adds unique member and returns to `EXPLORATION`.
 - [ ] Fight outcome emits `encounter_started` with that NPC as enemy (`DIALOGUE → COMBAT`).
 - [ ] Unknown outcome errors and recovers to exploration.
 
 ## Retry
 
-- [ ] After wipe, `Main.request_retry()` restores snapshot HP and starts a new encounter.
+- [x] After wipe, `Main.request_retry()` restores snapshot (HP + ability uses) and re-fights the same encounter (`test_flow.gd`).
+- [x] Pause mid-fight freezes turns; resume continues the fight (`test_flow.gd`).
 - [ ] Retry with no snapshot errors safely.
 - [ ] Retry ignored unless state is `GAME_OVER`.
 
@@ -90,11 +102,17 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 | `test_game_manager.gd` | `TRANSITIONS` / `change_state` |
 | `test_party_manager.gd` | snapshot / wipe / heal |
 | `test_pathfinder.gd` | stub paths + distance |
-| `test_turn_queue.gd` | speed order + KO skip |
-| `test_commands.gd` | Move/Attack/Wait execute |
+| `test_turn_queue.gd` | initiative order + KO skip |
+| `test_commands.gd` | Move/Ability/Wait execute |
 | `test_combat_manager.gd` | win/lose headless battles |
-| `test_dialogue_runner.gd` | queue + recruit/fight |
+| `test_dialogue_runner.gd` | recruit/fight |
 | `test_retry.gd` | snapshot restore then re-fight |
+
+Automated (exits 1 on failure):
+
+```bash
+Godot --headless --path group-project --script res://tests/test_flow.gd
+```
 
 Headless smoke (manual until CI):
 
