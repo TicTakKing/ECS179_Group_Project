@@ -97,17 +97,13 @@ func _spawn_party() -> void:
 
 
 func _spawn_enemies(encounter_data: Dictionary) -> void:
-	var specs: Array = encounter_data.get(
-		"enemies",
-		[{"id": &"slime_1", "name": "Slime", "max_hp": 12, "speed": 8}]
-	)
+	var specs: Array = encounter_data.get("enemies", EncounterData.slime_default().enemies)
 	var col := 0
 	for spec in specs:
 		var data := PartyMemberData.new(
 			spec.get("id", &"enemy"),
 			spec.get("name", "Enemy"),
-			int(spec.get("max_hp", 10)),
-			int(spec.get("speed", 8)),
+			spec.get("stats", EncounterData.SLIME),
 		)
 		var actor := CHARACTER_SCENE.instantiate() as Character
 		add_child(actor)

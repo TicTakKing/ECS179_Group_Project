@@ -6,12 +6,16 @@ const AbilityDataScript := preload("res://common/scripts/ability_data.gd")
 var actor: Character
 var target: Character
 var ability
+var rng := RandomNumberGenerator.new()
+## Last roll made by execute, null before it runs
+var roll: Roll
 
 
 func _init(p_actor: Character, p_target: Character, p_ability) -> void:
 	actor = p_actor
 	target = p_target
 	ability = p_ability
+	rng.randomize()
 
 
 func can_execute() -> bool:
@@ -23,6 +27,7 @@ func can_execute() -> bool:
 		and is_instance_valid(target)
 		and not actor.is_knocked_out()
 		and not target.is_knocked_out()
+		and actor.data.can_use(ability)
 	)
 
 
@@ -30,11 +35,16 @@ func execute() -> void:
 	if not can_execute():
 		return
 	var before := target.data.hp
-	target.apply_damage(ability.damage)
+	roll = ability.roll(actor.data.stats, rng)
+	if ability.effect == AbilityData.Effect.HEAL:
+		target.heal(roll.total)
+	else:
+		target.apply_damage(roll.total)
+	actor.data.spend_use(ability)
 	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
 	print(
 		"[Command] ABILITY %s uses %s on %s for %d (hp %d→%d)"
-		% [actor.name, ability_name, target.name, ability.damage, before, target.data.hp]
+		% [actor.name, ability_name, target.name, roll.total, before, target.data.hp]
 	)
 	EventBus.action_chosen.emit(
 		actor.data.id if actor.data else &"",

@@ -16,4 +16,4 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Audio #15 | AudioManager | fill `play_bgm` / `play_sfx` streams |
 
-Encounter dict keys: `id`, `enemies` (`id`,`name`,`max_hp`,`speed`), `is_boss`.
+Encounter dict keys: `id`, `enemies` (`id`, `name`, `stats` as a `CharacterStats` preset from `entities/stats/`), `is_boss`.

@@ -56,6 +56,14 @@ func apply_damage(amount: int) -> void:
 		knocked_out.emit()
 
 
+func heal(amount: int) -> void:
+	if data == null:
+		push_error("Character.heal: call setup() first")
+		return
+	data.heal(amount)
+	hp_changed.emit(data.hp, data.max_hp)
+
+
 func heal_full() -> void:
 	if data == null:
 		return
@@ -63,5 +71,6 @@ func heal_full() -> void:
 	hp_changed.emit(data.hp, data.max_hp)
 
 
+## Turn order key, the DEX modifier
 func get_speed() -> int:
-	return data.speed if data else 0
+	return data.stats.dexterity if data else 0

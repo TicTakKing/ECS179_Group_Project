@@ -43,7 +43,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## Command pattern / TurnQueue
 
-- [ ] `TurnQueue` orders by descending `speed`, skips knocked-out actors.
+- [ ] `TurnQueue` orders by descending DEX, skips knocked-out actors.
 - [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
 - [ ] `AttackCommand` reduces target HP; respects KO.
 - [ ] `CommandQueue.execute_all` runs Move then Attack in order.
@@ -90,7 +90,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 | `test_game_manager.gd` | `TRANSITIONS` / `change_state` |
 | `test_party_manager.gd` | snapshot / wipe / heal |
 | `test_pathfinder.gd` | stub paths + distance |
-| `test_turn_queue.gd` | speed order + KO skip |
+| `test_turn_queue.gd` | DEX order + KO skip |
 | `test_commands.gd` | Move/Attack/Wait execute |
 | `test_combat_manager.gd` | win/lose headless battles |
 | `test_dialogue_runner.gd` | queue + recruit/fight |

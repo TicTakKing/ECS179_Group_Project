@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_o10r2"]
+[ext_resource type="Resource" path="res://combat/abilities/bow.tres" id="2_8asv8"]
+[ext_resource type="Resource" path="res://combat/abilities/health_potion.tres" id="3_jfwd2"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_vn1bn"]
+
+[resource]
+script = ExtResource("4_vn1bn")
+display_name = "Archer"
+base_hp = 16
+dexterity = 3
+move_range = 6
+abilities = Array[ExtResource("1_o10r2")]([ExtResource("2_8asv8"), ExtResource("3_jfwd2")])
+uses = Dictionary[ExtResource("1_o10r2"), int]({
+ExtResource("3_jfwd2"): 1
+})

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ybfpl"]
+
+[resource]
+script = ExtResource("1_ybfpl")
+id = &"health_potion"
+display_name = "Health Potion"
+cost = 1
+target = 2
+effect = 1
+min_range = 0
+max_range = 0
+dice_count = 2
