@@ -1,11 +1,52 @@
 [gd_scene format=3 uid="uid://b018wjslgodn2"]
 
+[ext_resource type="Script" uid="uid://dq3ax5lpps1ei" path="res://levels/camera_rig.gd" id="1_camera"]
+[ext_resource type="Script" uid="uid://clgfqlsiilqxl" path="res://levels/fake_grid.gd" id="2_grid"]
+[ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
+
+[sub_resource type="Environment" id="Environment_world"]
+background_mode = 1
+background_color = Color(0.03, 0.035, 0.03, 1.0)
+tonemap_mode = 0
+ambient_light_source = 2
+ambient_light_color = Color(1, 1, 1, 1)
+ambient_light_energy = 0.18
+
 [node name="World" type="Node3D" unique_id=653338918]
 
+[node name="WorldLighting" type="WorldEnvironment" parent="." unique_id=3198472600]
+environment = SubResource("Environment_world")
+
+[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472601]
+rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+shadow_enabled = true
+shadow_bias = 0.3
+shadow_normal_bias = 2.0
+# Single split: the scene is small and fully bounded (one screenful), so the usual
+# 4-split PSSM buys nothing and its split-boundary seams are pure downside here.
+directional_shadow_mode = 0
+directional_shadow_max_distance = 64.0
+
 [node name="CameraRig" type="Node3D" parent="." unique_id=412764477]
+script = ExtResource("1_camera")
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=277084582]
 
+[node name="FakeGrid" type="MeshInstance3D" parent="." unique_id=1900100201]
+script = ExtResource("2_grid")
+
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
+
+[node name="Hero" type="MeshInstance3D" parent="Characters" unique_id=1900100202]
+script = ExtResource("3_billboard")
+cell = Vector2i(10, 7)
+
+[node name="Follower" type="MeshInstance3D" parent="Characters" unique_id=1900100203]
+script = ExtResource("3_billboard")
+cell = Vector2i(7, 9)
+
+[node name="Enemy" type="MeshInstance3D" parent="Characters" unique_id=1900100204]
+script = ExtResource("3_billboard")
+cell = Vector2i(14, 4)
 
 [node name="TileController" type="Node" parent="." unique_id=137734500]
