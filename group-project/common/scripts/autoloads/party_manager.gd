@@ -1,15 +1,26 @@
 extends Node
 ## Singleton party roster.
 
+const HEALTH_POTION := preload("res://common/data/abilities/health_potion.tres")
+
 var members: Array[PartyMemberData] = []
 var _snapshot: Array[PartyMemberData] = []
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if members.is_empty():
-		add_member(PartyMemberData.new(&"hero", "Hero", 20, 12))
+	EventBus.dungeon_loaded.connect(_on_dungeon_loaded)
+	reset()
 
+
+## Back to the starting party (new game).
+func reset() -> void:
+	members.clear()
+	_snapshot.clear()
+	var hero := PartyMemberData.new(&"hero", "Hero", 20)
+	hero.stats = {&"str": 2, &"dex": 1}  # placeholder until stat values are decided
+	hero.abilities.append(HEALTH_POTION)
+	add_member(hero)
 
 
 func add_member(member: PartyMemberData) -> void:
@@ -19,23 +30,6 @@ func add_member(member: PartyMemberData) -> void:
 			return
 	members.append(member)
 	EventBus.party_changed.emit()
-
-
-func remove_member(member_id: StringName) -> void:
-	for i in members.size():
-		if members[i].id == member_id:
-			members.remove_at(i)
-			EventBus.party_changed.emit()
-			return
-
-
-func is_party_wiped() -> bool:
-	if members.is_empty():
-		return true
-	for member in members:
-		if not member.is_knocked_out():
-			return false
-	return true
 
 
 func heal_party_after_combat() -> void:
@@ -62,3 +56,9 @@ func restore_snapshot() -> void:
 
 func has_snapshot() -> bool:
 	return not _snapshot.is_empty()
+
+
+## Ability uses (potions, Fireball) refill per dungeon.
+func _on_dungeon_loaded(_data: Resource) -> void:
+	for member in members:
+		member.uses_left.clear()

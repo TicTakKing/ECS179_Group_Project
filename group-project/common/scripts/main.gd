@@ -5,6 +5,9 @@ extends Node
 @onready var combat: Node = $Combat
 @onready var dialogue_runner: Node = $DialogueRunner
 
+## Re-sent on retry so you re-fight the same enemies.
+var _last_encounter: Dictionary = {}
+
 
 func _ready() -> void:
 	EventBus.state_changed.connect(_on_state_changed)
@@ -23,6 +26,7 @@ func _ready() -> void:
 func _on_encounter_started(encounter_data: Dictionary) -> void:
 	if not GameManager.change_state(GameManager.State.COMBAT):
 		return
+	_last_encounter = encounter_data
 	if combat.has_method("start_battle"):
 		combat.start_battle(encounter_data)
 
@@ -41,7 +45,7 @@ func request_retry() -> void:
 		return
 	PartyManager.restore_snapshot()
 	print("[Main] retry — snapshot restored | %s" % _party_hp_summary())
-	EventBus.encounter_started.emit({})
+	EventBus.encounter_started.emit(_last_encounter)
 
 
 func _party_hp_summary() -> String:
@@ -56,6 +60,8 @@ func _on_state_changed(new_state: int) -> void:
 
 
 func _apply_state(state: int) -> void:
+	if state == GameManager.State.PAUSE:
+		return  # keep the current view under the pause menu
 	var in_combat := state == GameManager.State.COMBAT
 	_set_branch_active(world, not in_combat and state != GameManager.State.MAIN_MENU)
 	_set_branch_active(combat, in_combat)

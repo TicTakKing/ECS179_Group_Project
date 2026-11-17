@@ -1,14 +1,13 @@
 extends "res://combat/commands/combat_command.gd"
-## Uses an AbilityData resource on a target. Stub until ability VFX/UI exist.
-
-const AbilityDataScript := preload("res://common/scripts/ability_data.gd")
+## Uses an AbilityData on a target (attacks, heals, potions — all abilities).
+## A failed condition (range, no uses left, action already spent) does nothing and spends nothing.
 
 var actor: Character
 var target: Character
-var ability
+var ability: AbilityData
 
 
-func _init(p_actor: Character, p_target: Character, p_ability) -> void:
+func _init(p_actor: Character, p_target: Character, p_ability: AbilityData) -> void:
 	actor = p_actor
 	target = p_target
 	ability = p_ability
@@ -23,6 +22,9 @@ func can_execute() -> bool:
 		and is_instance_valid(target)
 		and not actor.is_knocked_out()
 		and not target.is_knocked_out()
+		and actor.can_pay(ability.cost)
+		and actor.data.can_use(ability)
+		and ability.in_range(actor.cell, target.cell)
 	)
 
 
@@ -30,15 +32,18 @@ func execute() -> void:
 	if not can_execute():
 		return
 	var before := target.data.hp
-	target.apply_damage(ability.damage)
-	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
+	var amount := ability.roll(actor.data.stats)
+	if ability.heals:
+		target.heal(amount)
+	else:
+		target.apply_damage(amount)
+	actor.pay(ability.cost)
+	actor.data.spend_use(ability)
+	if ability.status:
+		target.apply_status(ability.status)
 	print(
-		"[Command] ABILITY %s uses %s on %s for %d (hp %d→%d)"
-		% [actor.name, ability_name, target.name, ability.damage, before, target.data.hp]
-	)
-	EventBus.action_chosen.emit(
-		actor.data.id if actor.data else &"",
-		describe()
+		"[Command] %s uses %s on %s for %d (hp %d→%d)"
+		% [actor.name, ability.display_name, target.name, amount, before, target.data.hp]
 	)
 
 
