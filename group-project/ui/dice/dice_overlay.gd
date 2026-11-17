@@ -1,4 +1,4 @@
-class_name DiceRoll
+class_name DiceOverlay
 extends Control
 ## Full-screen dice overlay: dims the scene, tumbles dice onto a stone slab, shows modifier and total, then fades out
 ## Draws at art resolution inside a SubViewport scaled by the largest whole number that fits, so motion stays on the pixel grid
@@ -128,15 +128,12 @@ func _fit() -> void:
 	_container.position = ((size - _container.size) / 2.0).floor()
 
 
-## Tumbles one die per face, then shows modifier and total, returning the total once the overlay has faded
-## sides only bounds the faces flashed during the tumble, every die is drawn as a d20
-## stat sets the dice color and label, empty for rolls no stat feeds
-func play(sides: int, faces: Array[int], modifier := 0, stat: StringName = &"") -> int:
+## Tumbles one die per face of roll, then shows modifier and total, returning the total once the overlay has faded
+## roll.sides only bounds the faces flashed during the tumble, every die is drawn as a d20
+func play(roll: Roll) -> int:
 	clear()
-	_total = modifier
-	for face in faces:
-		_total += face
-	_build(sides, faces, modifier, stat)
+	_total = roll.total
+	_build(roll.sides, roll.faces, roll.modifier, roll.stat)
 	_playing = true
 	visible = true
 	set_process(true)

@@ -1,21 +1,26 @@
 extends Control
-## Review scene for DiceRoll over a stand-in battlefield: number keys roll sample abilities, space rolls a random one
-## Passing -- --capture after the scene path plays every sample once and quits, for recording with --write-movie
+## Review scene for DiceOverlay over a stand-in battlefield, rolling the real presets' abilities
+## Number keys roll each sample, space rolls a random one. Passing -- --capture plays every sample once and quits.
 
 const FLOOR_LIGHT := Color("2b2633")
 const FLOOR_DARK := Color("24202b")
 const TILE := 64
+const FIGHTER := preload("res://entities/stats/fighter.tres")
+const ARCHER := preload("res://entities/stats/archer.tres")
+const MAGE := preload("res://entities/stats/mage.tres")
+const SLIME := preload("res://entities/stats/slime.tres")
+## A null ability rolls initiative, d20 plus DEX
 const SAMPLES := [
-	{"name": "Sword  2d6 + STR", "count": 2, "sides": 6, "modifier": 3, "stat": &"STR"},
-	{"name": "Bow  2d4 + DEX", "count": 2, "sides": 4, "modifier": 3, "stat": &"DEX"},
-	{"name": "Zap  1d10 + INT", "count": 1, "sides": 10, "modifier": 3, "stat": &"INT"},
-	{"name": "Fireball  8d6 + INT", "count": 8, "sides": 6, "modifier": 3, "stat": &"INT"},
-	{"name": "Initiative  1d20 + DEX", "count": 1, "sides": 20, "modifier": 1, "stat": &"DEX"},
-	{"name": "Health potion  2d6", "count": 2, "sides": 6, "modifier": 0, "stat": &""},
-	{"name": "Slime Bash  1d6 + STR", "count": 1, "sides": 6, "modifier": 1, "stat": &"STR"},
+	{"user": FIGHTER, "ability": preload("res://combat/abilities/sword.tres")},
+	{"user": ARCHER, "ability": preload("res://combat/abilities/bow.tres")},
+	{"user": MAGE, "ability": preload("res://combat/abilities/zap.tres")},
+	{"user": MAGE, "ability": preload("res://combat/abilities/fireball.tres")},
+	{"user": MAGE, "ability": null},
+	{"user": FIGHTER, "ability": preload("res://combat/abilities/health_potion.tres")},
+	{"user": SLIME, "ability": preload("res://combat/abilities/slime_bash.tres")},
 ]
 
-var _dice := DiceRoll.new()
+var _dice := DiceOverlay.new()
 var _title := Label.new()
 var _rng := RandomNumberGenerator.new()
 var _busy := false
@@ -57,11 +62,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _roll(sample: Dictionary) -> void:
 	_busy = true
-	_title.text = sample.name
-	var faces: Array[int] = []
-	for _i in sample.count:
-		faces.append(_rng.randi_range(1, sample.sides))
-	await _dice.play(sample.sides, faces, sample.modifier, sample.stat)
+	var user: CharacterStats = sample.user
+	var ability: AbilityData = sample.ability
+	if ability == null:
+		_title.text = "%s  Initiative" % user.display_name
+		await _dice.play(Roll.of(1, 20, user.dexterity, &"DEX", _rng))
+	else:
+		_title.text = "%s  %s" % [user.display_name, ability.display_name]
+		await _dice.play(ability.roll(user, _rng))
 	_busy = false
 
 

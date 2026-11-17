@@ -82,11 +82,11 @@ func _test_label_sizes() -> void:
 
 
 func _rolled(sides: int, faces: Array[int], modifier := 0, stat: StringName = &"", reduced := false) -> int:
-	var dice := DiceRoll.new()
+	var dice := DiceOverlay.new()
 	dice.time_scale = 0.02
 	dice.reduced_motion = reduced
 	root.add_child(dice)
-	var total := await dice.play(sides, faces, modifier, stat)
+	var total := await dice.play(Roll.new(sides, faces, modifier, stat))
 	_check(not dice.visible, "overlay hides itself once the roll resolves")
 	dice.queue_free()
 	return total
