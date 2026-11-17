@@ -48,6 +48,11 @@ func spend_use(ability: AbilityData) -> void:
 		uses_left[ability] = maxi(0, uses_left[ability] - 1)
 
 
+## Back to the archetype's per-dungeon uses
+func refill_uses() -> void:
+	uses_left.assign(stats.uses)
+
+
 ## Copy for battle snapshots, carrying HP and uses so a retry restores both
 func duplicate_data() -> PartyMemberData:
 	var copy := PartyMemberData.new(id, display_name, stats)

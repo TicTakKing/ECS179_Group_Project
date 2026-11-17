@@ -7,8 +7,16 @@ var _snapshot: Array[PartyMemberData] = []
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	EventBus.dungeon_loaded.connect(_on_dungeon_loaded)
 	if members.is_empty():
 		add_member(PartyMemberData.new(&"hero", "Hero", preload("res://entities/stats/fighter.tres")))
+
+
+## A fresh dungeon, from the start or down the stairs, restocks every limited ability
+func _on_dungeon_loaded(_dungeon_data: Resource) -> void:
+	for member in members:
+		member.refill_uses()
+	EventBus.party_changed.emit()
 
 
 

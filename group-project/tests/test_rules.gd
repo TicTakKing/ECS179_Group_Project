@@ -218,6 +218,13 @@ func _test_combat_loop_still_runs() -> void:
 	var rook: PartyMemberData = root.get_node("PartyManager").members[-1]
 	_check(rook.id == &"rook" and rook.stats == ARCHER, "recruiting Rook adds an Archer")
 
+	var hero: PartyMemberData = root.get_node("PartyManager").members[0]
+	hero.spend_use(POTION)
+	hero.spend_use(POTION)
+	rook.spend_use(POTION)
+	root.get_node("GameManager").load_dungeon(DungeonData.new())
+	_check(hero.uses_left[POTION] == 2 and rook.uses_left[POTION] == 1, "loading a new dungeon restocks every member's potions")
+
 	var fought := []
 	bus.encounter_started.connect(func(encounter: Dictionary) -> void: fought.append(encounter))
 	runner.request_talk(&"mira")
