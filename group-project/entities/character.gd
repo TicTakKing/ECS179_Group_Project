@@ -56,6 +56,16 @@ func apply_damage(amount: int) -> void:
 		knocked_out.emit()
 
 
+## Lands an attack's raw damage after this unit's armor, returning what got through
+func take_hit(raw: int) -> int:
+	if data == null:
+		push_error("Character.take_hit: call setup() first")
+		return 0
+	var dealt := data.stats.damage_taken(raw)
+	apply_damage(dealt)
+	return dealt
+
+
 func heal(amount: int) -> void:
 	if data == null:
 		push_error("Character.heal: call setup() first")

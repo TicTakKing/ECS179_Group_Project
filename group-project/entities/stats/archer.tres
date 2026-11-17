@@ -11,6 +11,7 @@ display_name = "Archer"
 base_hp = 16
 dexterity = 3
 move_range = 6
+armor = 2
 abilities = Array[ExtResource("1_o10r2")]([ExtResource("2_8asv8"), ExtResource("3_jfwd2")])
 uses = Dictionary[ExtResource("1_o10r2"), int]({
 ExtResource("3_jfwd2"): 1

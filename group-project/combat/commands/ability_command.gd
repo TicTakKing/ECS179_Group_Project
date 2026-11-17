@@ -36,15 +36,17 @@ func execute() -> void:
 		return
 	var before := target.data.hp
 	roll = ability.roll(actor.data.stats, rng)
+	# Armor shrinks hits, never heals
+	var amount := roll.total
 	if ability.effect == AbilityData.Effect.HEAL:
-		target.heal(roll.total)
+		target.heal(amount)
 	else:
-		target.apply_damage(roll.total)
+		amount = target.take_hit(roll.total)
 	actor.data.spend_use(ability)
 	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
 	print(
-		"[Command] ABILITY %s uses %s on %s for %d (hp %d→%d)"
-		% [actor.name, ability_name, target.name, roll.total, before, target.data.hp]
+		"[Command] ABILITY %s uses %s on %s, rolled %d for %d (hp %d→%d)"
+		% [actor.name, ability_name, target.name, roll.total, amount, before, target.data.hp]
 	)
 	EventBus.action_chosen.emit(
 		actor.data.id if actor.data else &"",

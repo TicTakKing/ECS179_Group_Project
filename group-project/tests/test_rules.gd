@@ -22,6 +22,8 @@ func _initialize() -> void:
 	_test_preset_loadouts()
 	_test_ability_rules()
 	_test_averages()
+	_test_armor_curve()
+	_test_ability_command_lands_through_armor()
 	_test_roll_math()
 	_test_roll_spread()
 	_test_member_uses()
@@ -89,6 +91,45 @@ func _test_averages() -> void:
 	_check(is_equal_approx(FIREBALL.average(MAGE), 31.0), "Mage's Fireball averages 8d6 28 + INT 3")
 	_check(is_equal_approx(POTION.average(FIGHTER), 7.0), "Potion averages 2d6 7 with no stat")
 	_check(is_equal_approx(SLIME_BASH.average(SLIME), 4.5), "Slime Bash averages 1d6 3.5 + STR 1")
+
+
+func _test_armor_curve() -> void:
+	_check(FIGHTER.armor == 4 and ARCHER.armor == 2 and MAGE.armor == 0, "Fighter wears 4 armor, Archer 2, Mage none")
+	_check(SLIME.armor == 1 and BOSS.armor == 3, "Slime has 1 armor, Boss 3")
+	_check(is_equal_approx(MAGE.damage_multiplier(), 1.0), "no armor lets the whole hit through")
+	var plate := CharacterStats.new()
+	plate.armor = CharacterStats.ARMOR_HALVES_AT
+	_check(is_equal_approx(plate.damage_multiplier(), 0.5), "armor at the midpoint halves hits")
+	_check(FIGHTER.damage_taken(10) == 7, "a 10 hit on the Fighter's 4 armor lands as 7")
+	_check(ARCHER.damage_taken(12) == 10, "a 12 hit on the Archer's 2 armor lands as 10")
+	plate.armor = 1000
+	_check(plate.damage_taken(3) == 1, "even huge armor lets 1 damage through")
+	_check(plate.damage_taken(0) == 0, "a zero hit stays zero")
+	var cursed := CharacterStats.new()
+	cursed.armor = -5
+	_check(is_equal_approx(cursed.damage_multiplier(), 1.0), "negative armor counts as none")
+
+
+func _test_ability_command_lands_through_armor() -> void:
+	var scene := load("res://entities/Character.tscn")
+	var command := load("res://combat/commands/ability_command.gd")
+	var hero: Character = scene.instantiate()
+	var slime: Character = scene.instantiate()
+	hero.setup(PartyMemberData.new(&"hero", "Hero", FIGHTER))
+	slime.setup(PartyMemberData.new(&"slime", "Slime", SLIME), Vector2i.ZERO, false)
+
+	var swing = command.new(hero, slime, SWORD)
+	swing.execute()
+	var expected_hp := maxi(0, SLIME.max_hp() - SLIME.damage_taken(swing.roll.total))
+	_check(slime.data.hp == expected_hp, "a Sword hit lands on the Slime after its armor")
+
+	hero.apply_damage(15)
+	var drink = command.new(hero, hero, POTION)
+	drink.execute()
+	_check(hero.data.hp == mini(24, 9 + drink.roll.total), "a potion heals the full roll, untouched by armor")
+	_check(hero.data.uses_left[POTION] == 1, "drinking spends one of the Fighter's two potions")
+	hero.free()
+	slime.free()
 
 
 func _test_roll_math() -> void:

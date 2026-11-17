@@ -11,4 +11,5 @@ base_hp = 56
 strength = 2
 dexterity = 1
 move_range = 3
+armor = 3
 abilities = Array[ExtResource("1_g2788")]([ExtResource("2_lcrkc")])

@@ -12,6 +12,7 @@ base_hp = 18
 strength = 3
 intelligence = -1
 move_range = 5
+armor = 4
 abilities = Array[ExtResource("1_8os82")]([ExtResource("2_hkddo"), ExtResource("3_2l7ii")])
 uses = Dictionary[ExtResource("1_8os82"), int]({
 ExtResource("3_2l7ii"): 2

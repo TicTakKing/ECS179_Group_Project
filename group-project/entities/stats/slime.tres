@@ -11,4 +11,5 @@ base_hp = 8
 strength = 1
 intelligence = -2
 move_range = 3
+armor = 1
 abilities = Array[ExtResource("1_mddln")]([ExtResource("2_v24ht")])
