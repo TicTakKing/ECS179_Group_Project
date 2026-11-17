@@ -19,5 +19,5 @@ func damage(attacker: AIUnit, defender: AIUnit) -> int:
 
 
 func in_range(from: Vector2i, to: Vector2i) -> bool:
-	var steps := AIGrid.distance(from, to)
+	var steps := PathGrid.distance(from, to)
 	return steps >= min_range and steps <= max_range

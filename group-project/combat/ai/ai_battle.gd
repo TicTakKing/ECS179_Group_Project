@@ -2,11 +2,11 @@ class_name AIBattle
 extends RefCounted
 ## Everything the AI reads during a fight: the grid and every combatant on it
 
-var grid: AIGrid
+var grid: PathGrid
 var units: Array[AIUnit] = []
 
 
-func _init(p_grid: AIGrid, p_units: Array[AIUnit]) -> void:
+func _init(p_grid: PathGrid, p_units: Array[AIUnit]) -> void:
 	grid = p_grid
 	units = p_units
 

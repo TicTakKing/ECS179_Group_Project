@@ -63,7 +63,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 - [ ] Stub builds Move+Attack commands.
 - [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AttackCommand` (or ability command).
-- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `AIGrid`.
+- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `PathGrid`.
 
 ## Dialogue queue / recruit
 

@@ -1,6 +1,7 @@
-class_name AIGrid
+class_name PathGrid
 extends RefCounted
-## Walkable cells of a fight, with 4-way movement and distance counted in grid steps
+## Walkable cells with 4-way movement and distance in grid steps, shared by combat, the AI and exploration
+## Combat caps reachable() at a unit's move range, exploration walks path() with no limit
 
 const DIRECTIONS: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
@@ -13,14 +14,14 @@ func _init(walkable_cells: Array[Vector2i]) -> void:
 
 
 ## Rectangle with every cell walkable except walls, for tests and hand-made rooms
-static func from_size(width: int, height: int, walls: Array[Vector2i] = []) -> AIGrid:
+static func from_size(width: int, height: int, walls: Array[Vector2i] = []) -> PathGrid:
 	var cells: Array[Vector2i] = []
 	for x in width:
 		for y in height:
 			var cell := Vector2i(x, y)
 			if not walls.has(cell):
 				cells.append(cell)
-	return AIGrid.new(cells)
+	return PathGrid.new(cells)
 
 
 ## Grid steps between two cells ignoring walls, which is how ability range is measured
@@ -33,7 +34,7 @@ func is_walkable(cell: Vector2i) -> bool:
 
 
 ## Steps to every cell reachable from from within max_steps, from itself included at 0
-## Blocked cells can't be entered or passed through.
+## Blocked cells can't be entered or passed through
 func reachable(from: Vector2i, max_steps: int, blocked: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, int]:
 	var sources: Array[Vector2i] = [from]
 	var parents: Dictionary[Vector2i, Vector2i] = {}
@@ -41,7 +42,7 @@ func reachable(from: Vector2i, max_steps: int, blocked: Dictionary[Vector2i, boo
 
 
 ## Steps from the nearest source to every cell it can walk to
-## Sources count as 0 even when blocked, so occupied cells like enemy positions work.
+## Sources count as 0 even when blocked, so occupied cells like enemy positions work
 func steps_from(sources: Array[Vector2i], blocked: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, int]:
 	var parents: Dictionary[Vector2i, Vector2i] = {}
 	return _flood(sources, -1, blocked, parents)
