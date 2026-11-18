@@ -18,6 +18,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
 - [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
+- [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
 - [ ] `AbilityCommand` / status tick stubs do not crash a battle loop.
 
 ## GameManager transitions
