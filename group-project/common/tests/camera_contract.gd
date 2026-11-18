@@ -14,7 +14,13 @@ var _failures: int = 0
 
 
 func _ready() -> void:
-	add_child(load("res://levels/world.tscn").instantiate())
+	var world: Node = load("res://levels/world.tscn").instantiate()
+	# The shipped tileset is flat stone with no cell border, which the pitch check below
+	# has nothing to measure against. Swap in the generated art, which exists for exactly
+	# this. Set before the node enters the tree, so its own `_ready` picks it up.
+	var grid: Node = world.get_node("FakeGrid")
+	grid.measurable_art = true
+	add_child(world)
 	# Two full frames, so the world is built and drawn before the buffer is read back.
 	await RenderingServer.frame_post_draw
 	await get_tree().process_frame

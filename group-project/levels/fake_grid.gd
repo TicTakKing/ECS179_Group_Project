@@ -1,6 +1,7 @@
 ## Placeholder floor for verifying the camera contract: a checkerboard of tiles built
-## as one mesh, one draw call, with runtime-generated art. Some cells are raised by one
-## cell unit, so the riser walls and the 2x1 tile artwork get exercised too.
+## as one mesh, one draw call, textured from the programmer-art ground sheet via
+## `TileAtlas`. Some cells are raised by one cell unit, so the riser walls and the 2x1
+## tile artwork get exercised too.
 ##
 ## Stand-in only. The real floor comes from the procedural dungeon (#10); this exists
 ## so the camera has something measurable to look at.
@@ -23,6 +24,13 @@ const RAISED: Array[Rect2i] = [
 const SIDES: Array[Vector2i] = [
 	Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0),
 ]
+
+## Swap the programmer-art tileset for `FakeArt`'s generated art, which is drawn with a
+## 1px lighter border on every cell specifically so `common/tests/camera_contract.gd` can
+## measure tile pitch off a screenshot. The shipped tileset is flat-shaded stone with no
+## border, so the contract test cannot find cell edges in it. Set this before the node
+## enters the tree; the contract test does.
+@export var measurable_art: bool = false
 
 ## Tiles built, in cells. Defaults to exactly one screenful.
 @export var size_cells: Vector2i = IsoMetrics.VIEW_TILES:
@@ -52,7 +60,8 @@ func _build() -> void:
 func _build_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://common/shaders/tile.gdshader")
-	material.set_shader_parameter(&"atlas", FakeArt.tile_atlas())
+	var atlas: Texture2D = FakeArt.tile_atlas() if measurable_art else TileAtlas.build()
+	material.set_shader_parameter(&"atlas", atlas)
 	return material
 
 
