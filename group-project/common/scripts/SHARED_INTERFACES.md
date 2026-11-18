@@ -28,6 +28,11 @@ Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `
 add new actions there rather than reading keys directly. `InputController.context` follows
 `GameManager`, so an intent only fires in the state it belongs to.
 
+Sprite sheets: a `Billboard`'s `size_px` is the full frame region, padding included, not
+the character's own size -- the archer's frames are 64x64 around a body that fits 32x32.
+Set `baseline_px` to the transparent rows under the feet (17 for the archer) or the sprite
+floats above its cell.
+
 Pixel art: set `detect_3d/compress_to=0` on any texture that will appear in the 3D world.
 Left at its default, Godot reimports it VRAM-compressed on first 3D use and the art comes
 out smeared.
