@@ -15,5 +15,40 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Boss cell | GameManager | `start_boss_encounter()` |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Audio #15 | AudioManager | fill `play_bgm` / `play_sfx` streams |
+| InputController | Everyone | single owner of raw input — subscribe, never read `Input` or add `_input` |
+| InputController | Camera rig | `camera_rotate_requested(steps)`, `camera_zoom_requested(steps)` |
+| InputController | Movement | `move_axis_changed(Vector2)`, screen-space, deadzoned |
+| InputController | Combat / exploration | `cell_hovered(cell)`, `cell_selected(cell)`, `confirm_pressed`, `cancel_pressed`, `pause_pressed` |
+| Anything that tweens | InputController | `lock(reason)` / `release(reason)` while a tween or transition owns the screen |
 
 Encounter dict keys: `id`, `enemies` (`id`,`name`,`max_hp`,`speed`), `is_boss`.
+
+Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `pause`,
+`select`, `camera_rotate_*`, `camera_zoom_*`. Bind to the action, never to a keycode, and
+add new actions there rather than reading keys directly. `InputController.context` follows
+`GameManager`, so an intent only fires in the state it belongs to.
+
+Sprite sheets: a `Billboard` has two sizes, and they are not the same number. `size_px` is
+the frame region, padding and all, which is 64x64 for the archer. `body_px` is the
+character inside it, which is `Rect2i(16, 15, 32, 32)` -- a 32x32 character, one cell.
+Characters are one cell unless someone says otherwise; a 64px frame is room for the attack
+poses to reach into, not a two-cell sprite. Set both, and read `footprint_px()` rather than
+`size_px` for anything that cares how much grid a sprite covers. Leave `body_px` empty for
+art drawn tight to the cell.
+
+Animating a billboard: set `frames` to a `SpriteFrames` and `animation` to the name to
+play, as `world.tscn` does with `archer_frames.tres`. The billboard steps the animation
+itself at the speed the resource declares, so there is no `AnimationPlayer` and nothing to
+call per frame. Do not expect an `AtlasTexture` to work anywhere else in 3D: binding one to
+a shader's `sampler2D` binds its whole sheet and silently drops the region, which is why
+`billboard_sprite.gdshader` takes the frame's window as a separate `region` uniform. Any
+other 3D shader that wants to draw one frame off a sheet needs the same treatment.
+
+Floor tiles: `TileAtlas` cuts the six tiles `FakeGrid` samples out of the old-prison pack
+by 32px cell coordinate -- the pack's sheets are scattered autotile blocks with transparent
+gutters, so nothing indexes into them directly. Cobble floor and cut-stone block tops come
+off `tileset_terrain.png`, riser faces off `wall_2_3_tiles_tall.png`.
+
+Pixel art: set `detect_3d/compress_to=0` on any texture that will appear in the 3D world.
+Left at its default, Godot reimports it VRAM-compressed on first 3D use and the art comes
+out smeared.
