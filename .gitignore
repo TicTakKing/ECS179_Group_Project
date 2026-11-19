@@ -109,3 +109,8 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/godot,linux,windows,osx,visualstudiocode
+### Project ###
+# Agent instructions and working spec, local only
+AGENTS.md
+CLAUDE.md
+SPEC.md
