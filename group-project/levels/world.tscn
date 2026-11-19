@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://dq3ax5lpps1ei" path="res://levels/camera_rig.gd" id="1_camera"]
 [ext_resource type="Script" uid="uid://clgfqlsiilqxl" path="res://levels/fake_grid.gd" id="2_grid"]
 [ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
+[ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/archer_frames.tres" id="4_archer"]
 
 [sub_resource type="Environment" id="Environment_world"]
 background_mode = 1
@@ -39,14 +40,26 @@ script = ExtResource("2_grid")
 
 [node name="Hero" type="MeshInstance3D" parent="Characters" unique_id=1900100202]
 script = ExtResource("3_billboard")
+size_px = Vector2i(64, 64)
+body_px = Rect2i(16, 15, 32, 32)
+frames = ExtResource("4_archer")
+animation = &"idle_down"
 cell = Vector2i(10, 7)
 
 [node name="Follower" type="MeshInstance3D" parent="Characters" unique_id=1900100203]
 script = ExtResource("3_billboard")
+size_px = Vector2i(64, 64)
+body_px = Rect2i(16, 15, 32, 32)
+frames = ExtResource("4_archer")
+animation = &"idle_right"
 cell = Vector2i(7, 9)
 
 [node name="Enemy" type="MeshInstance3D" parent="Characters" unique_id=1900100204]
 script = ExtResource("3_billboard")
+size_px = Vector2i(64, 64)
+body_px = Rect2i(16, 15, 32, 32)
+frames = ExtResource("4_archer")
+animation = &"idle_left"
 cell = Vector2i(14, 4)
 
 [node name="TileController" type="Node" parent="." unique_id=137734500]

@@ -16,6 +16,10 @@ uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.5;
 // *light's* view during a shadow pass, which would billboard (and shadow-cast) the
 // sprite toward the light instead of the camera.
 uniform vec3 camera_right = vec3(1.0, 0.0, 0.0);
+// The sheet region to draw, in UV space: origin in `xy`, size in `zw`. A sampler2D
+// uniform binds an `AtlasTexture`'s whole sheet and drops its region, so an animated
+// sprite hands the sheet over here and carries the frame's window itself.
+uniform vec4 region = vec4(0.0, 0.0, 1.0, 1.0);
 
 void vertex() {
 	// Camera right, flattened onto the grid plane: yaw only, no pitch, no roll.
@@ -31,7 +35,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 tex = texture(albedo, UV);
+	vec4 tex = texture(albedo, region.xy + UV * region.zw);
 	ALBEDO = tex.rgb;
 	ALPHA = tex.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;

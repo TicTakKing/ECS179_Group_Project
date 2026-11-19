@@ -52,11 +52,11 @@ func _ready() -> void:
 	print("free look: WASD move, Q/E down/up, Shift sprint, mouse look, Tab release mouse, Esc quit")
 
 
-## Stock material over the generated atlas: no `iso_clip()`, so what you see is the
+## Stock material over the floor atlas: no `iso_clip()`, so what you see is the
 ## mesh's real shape. `filter_nearest` keeps the 32px tiles crisp.
 func _debug_material() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
-	material.albedo_texture = FakeArt.tile_atlas()
+	material.albedo_texture = TileAtlas.build()
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	return material

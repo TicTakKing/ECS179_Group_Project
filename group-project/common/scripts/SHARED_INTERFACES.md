@@ -36,6 +36,19 @@ poses to reach into, not a two-cell sprite. Set both, and read `footprint_px()` 
 `size_px` for anything that cares how much grid a sprite covers. Leave `body_px` empty for
 art drawn tight to the cell.
 
+Animating a billboard: set `frames` to a `SpriteFrames` and `animation` to the name to
+play, as `world.tscn` does with `archer_frames.tres`. The billboard steps the animation
+itself at the speed the resource declares, so there is no `AnimationPlayer` and nothing to
+call per frame. Do not expect an `AtlasTexture` to work anywhere else in 3D: binding one to
+a shader's `sampler2D` binds its whole sheet and silently drops the region, which is why
+`billboard_sprite.gdshader` takes the frame's window as a separate `region` uniform. Any
+other 3D shader that wants to draw one frame off a sheet needs the same treatment.
+
+Floor tiles: `TileAtlas` cuts the six tiles `FakeGrid` samples out of the old-prison pack
+by 32px cell coordinate -- the pack's sheets are scattered autotile blocks with transparent
+gutters, so nothing indexes into them directly. Cobble floor and cut-stone block tops come
+off `tileset_terrain.png`, riser faces off `wall_2_3_tiles_tall.png`.
+
 Pixel art: set `detect_3d/compress_to=0` on any texture that will appear in the 3D world.
 Left at its default, Godot reimports it VRAM-compressed on first 3D use and the art comes
 out smeared.

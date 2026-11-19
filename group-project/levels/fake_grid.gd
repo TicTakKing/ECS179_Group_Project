@@ -1,5 +1,5 @@
 ## Placeholder floor for verifying the camera contract: a checkerboard of tiles built
-## as one mesh, one draw call, textured from the programmer-art ground sheet via
+## as one mesh, one draw call, textured out of the old-prison art pack via
 ## `TileAtlas`. Some cells are raised by one cell unit, so the riser walls and the 2x1
 ## tile artwork get exercised too.
 ##
@@ -25,10 +25,10 @@ const SIDES: Array[Vector2i] = [
 	Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0),
 ]
 
-## Swap the programmer-art tileset for `FakeArt`'s generated art, which is drawn with a
-## 1px lighter border on every cell specifically so `common/tests/camera_contract.gd` can
-## measure tile pitch off a screenshot. The shipped tileset is flat-shaded stone with no
-## border, so the contract test cannot find cell edges in it. Set this before the node
+## Swap the real tileset for `FakeArt`'s generated art, which is drawn with a 1px lighter
+## border on every cell specifically so `common/tests/camera_contract.gd` can measure tile
+## pitch off a screenshot. Real cobble has mortar between the stones and nothing at the
+## cell edge, so the contract test cannot find cell edges in it. Set this before the node
 ## enters the tree; the contract test does.
 @export var measurable_art: bool = false
 

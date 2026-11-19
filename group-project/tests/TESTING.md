@@ -18,8 +18,13 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
 - [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
-- [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
+- [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in, and steps a `SpriteFrames` at the timing the resource declares, including a frame held longer than its neighbours and a one-shot that stops on its last frame. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
 - [ ] `AbilityCommand` / status tick stubs do not crash a battle loop.
+- [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
+  three archers standing on their cells playing their idle cycles. Needs a window, since
+  `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
+  and look at the saved frame, remembering that the contract test itself forces the
+  placeholder art back on so it has corner marks and cell borders to measure.
 
 ## GameManager transitions
 

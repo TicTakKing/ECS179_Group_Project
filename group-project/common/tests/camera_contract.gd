@@ -20,6 +20,9 @@ func _ready() -> void:
 	# this. Set before the node enters the tree, so its own `_ready` picks it up.
 	var grid: Node = world.get_node("FakeGrid")
 	grid.measurable_art = true
+	# Same reason for the sprites: the archer carries no corner marks and sits inside a
+	# padded 64px frame, so `_check_sprites` has nothing to measure off him.
+	_use_measurable_art(world)
 	add_child(world)
 	# Two full frames, so the world is built and drawn before the buffer is read back.
 	await RenderingServer.frame_post_draw
@@ -109,6 +112,14 @@ func _check_risers(image: Image, scale: float) -> void:
 		else:
 			run = 0
 	_expect("height", longest / scale, IsoMetrics.TILE_PX)
+
+
+## Puts every billboard under `node` back on `FakeArt`'s one-cell marked character.
+func _use_measurable_art(node: Node) -> void:
+	if node is Billboard:
+		(node as Billboard).use_measurable_art()
+	for child: Node in node.get_children():
+		_use_measurable_art(child)
 
 
 func _count_billboards(node: Node) -> int:
