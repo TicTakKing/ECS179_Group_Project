@@ -9,9 +9,11 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | CombatManager | UI / Audio | `combat_ended(won)` |
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
-| Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` |
+| Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — A* over the world `GridModel` |
 | AIPort | Dominic #13 | map `AIAction` → `CommandQueue` |
-| Alex procgen | GameManager | `DungeonData` → `load_dungeon` |
+| Alex procgen | GameManager | `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid |
+| TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |
+| CellCursor | Combat / exploration | `EventBus.cell_clicked(cell, info)`, `cell_hovered(cell, info)`, `cell_hover_cleared` |
 | Boss cell | GameManager | `start_boss_encounter()` |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Audio #15 | AudioManager | fill `play_bgm` / `play_sfx` streams |
@@ -44,7 +46,24 @@ a shader's `sampler2D` binds its whole sheet and silently drops the region, whic
 `billboard_sprite.gdshader` takes the frame's window as a separate `region` uniform. Any
 other 3D shader that wants to draw one frame off a sheet needs the same treatment.
 
-Floor tiles: `TileAtlas` cuts the six tiles `FakeGrid` samples out of the old-prison pack
+Grid (`levels/grid/`): `GridModel` is the single source of truth for each cell's terrain
+(`TileType`: void / floor / wall) and who stands on it. Read it, never keep a copy.
+- **Generation** only fills `DungeonData` and calls `GameManager.load_dungeon(data)`.
+  `GridModel.from_dungeon_data` turns `walkable_cells` into floor and walls them in. Spawns
+  and encounters stay on `DungeonData`.
+- **Characters**: a `Billboard` or `Character` whose `grid` is set keeps the occupant registry
+  current through its `cell` setter. `TileController` sets it for everything under the
+  world's `Characters` node. A node leaving the tree drops off the grid by itself.
+- **Splash / ranges**: `grid.occupants_in(grid.cells_in_area(center, radius, shape))`.
+  The grid does the geometry, and combat applies the effect.
+- **Clicks** arrive on `EventBus.cell_clicked` already filtered to the map, with `info` from
+  `GridModel.describe(cell)`: `cell`, `in_bounds`, `terrain`, `walkable`, `occupants`.
+- **Pathfinding** treats walls and other occupants as blocked, but never the two ends.
+  With no grid loaded it falls back to the old direct-step stub, which combat relies on for now.
+- **Looks**: `TileAtlas` maps terrain to atlas rows (`TOP_ROW`) and picks the variant per
+  cell (`variant`). New art or autotiling goes there, not into `TileType`.
+
+Floor tiles: `TileAtlas` cuts the six tiles `GridRenderer` samples out of the old-prison pack
 by 32px cell coordinate -- the pack's sheets are scattered autotile blocks with transparent
 gutters, so nothing indexes into them directly. Cobble floor and cut-stone block tops come
 off `tileset_terrain.png`, riser faces off `wall_2_3_tiles_tall.png`.

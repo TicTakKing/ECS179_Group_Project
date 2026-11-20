@@ -18,7 +18,7 @@ func _ready() -> void:
 	# The shipped tileset is flat stone with no cell border, which the pitch check below
 	# has nothing to measure against. Swap in the generated art, which exists for exactly
 	# this. Set before the node enters the tree, so its own `_ready` picks it up.
-	var grid: Node = world.get_node("FakeGrid")
+	var grid: GridRenderer = world.get_node("GridRenderer")
 	grid.measurable_art = true
 	# Same reason for the sprites: the archer carries no corner marks and sits inside a
 	# padded 64px frame, so `_check_sprites` has nothing to measure off him.

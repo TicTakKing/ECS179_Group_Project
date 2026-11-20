@@ -6,8 +6,17 @@ signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
 
 var data: PartyMemberData
-## Grid cell for pathfinding / AI (stub until TileMap/GridMap wiring).
-var cell: Vector2i = Vector2i.ZERO
+## Grid cell for pathfinding / AI. While `grid` is set, every change keeps the grid's
+## occupant registry in step, so "who is on this cell" can never go stale.
+var cell: Vector2i = Vector2i.ZERO:
+	set(value):
+		cell = value
+		if grid != null:
+			grid.move_occupant(self, value)
+## The grid this character is registered on, if any. Set by whoever owns the grid
+## (`TileController`), never by the character itself: combat's fighters, for one, are not on
+## the world grid.
+var grid: GridModel = null
 var is_player_side: bool = true
 var status_effects: Array = []
 

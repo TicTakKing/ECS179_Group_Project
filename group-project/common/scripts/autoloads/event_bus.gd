@@ -21,3 +21,12 @@ signal action_chosen(actor_id: StringName, command_description: String)
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)
+
+## Grid hooks (`levels/grid/`). `grid_ready` fires whenever `TileController` creates or swaps
+## the world's `GridModel`; connect to the model's own `cell_changed` / `occupancy_changed`
+## for finer-grained updates. Cell intents arrive here already resolved against the grid:
+## `info` is `GridModel.describe(cell)` -- cell, in_bounds, terrain, walkable, occupants.
+signal grid_ready(grid: GridModel)
+signal cell_hovered(cell: Vector2i, info: Dictionary)
+signal cell_hover_cleared()
+signal cell_clicked(cell: Vector2i, info: Dictionary)

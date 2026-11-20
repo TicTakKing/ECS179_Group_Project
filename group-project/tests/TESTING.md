@@ -40,12 +40,17 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] `take_snapshot` / `restore_snapshot` deep-copies HP (mutating after snapshot does not change snapshot).
 - [ ] `heal_party_after_combat` restores full HP and emits `party_changed`.
 
-## Pathfinder stub
+## Grid and Pathfinder
 
-- [ ] `find_path(a, a)` → `[a]`.
-- [ ] `find_path(a, b)` returns a non-empty path (stub may be `[a, b]`).
-- [ ] `distance` is Manhattan.
-- [ ] When real grid lands, swap implementation **without** changing `MoveCommand` call sites.
+- [x] `GridModel` bounds, terrain, area queries (diamond / square / cross), the occupant
+  registry, `from_dungeon_data`, and `Pathfinder` over the grid are all covered by
+  `common/tests/grid_contract.tscn`. That includes routing around walls, `blocked`, occupants,
+  terrain changes, and the no-grid stub fallback. The same test covers the world wiring:
+  renderer mesh, character registration, `dungeon_loaded` swapping the grid, and click
+  resolution. Run `godot --headless --path . common/tests/grid_contract.tscn`, which exits
+  non-zero on failure.
+- [x] `find_path(a, a)` → `[a]`. `distance` is Manhattan.
+- [x] The real grid landed without changing `MoveCommand` call sites.
 
 ## Command pattern / TurnQueue
 
