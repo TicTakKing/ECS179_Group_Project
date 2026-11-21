@@ -25,7 +25,30 @@ func _init(template : Image, width : int, height : int, size : int) -> void:
 
 
 func run(limit : int, generator_seed : int = 0)-> bool:
-
+	_initialize_values()
+	
+	var rng := RandomNumberGenerator.new()
+	if generator_seed == 0:
+		rng.randomize()
+	else:
+		rng.seed = generator_seed
+	
+	for s in range(0, limit):
+		var node := _select_next_node(rng)
+		if node < 0:
+			break
+			
+		_collapse(node, rng)
+		if _propagate() == false:
+			return false
+			
+	for i in range(0, wave_area):
+		var c := Color(0, 0, 0, 0)
+		for p in analyzer.superpatterns:
+			if p.wave[i] == 0:
+				continue
+			c += p.to_color() / weight_counts[i]
+		output_image.set_pixel(i % wave_width, int(i / wave_width), c)
 			
 	return true
 
@@ -97,8 +120,55 @@ func _collapse(node : int, rng : RandomNumberGenerator):
 
 
 func _ban(node : int, p : Superpattern):
-	pass
+	p.wave[node] = 0
+	p.left.score[node] = 0
+	p.right.score[node] = 0
+	p.upper.score[node] = 0
+	p.lower.score[node] = 0
+	
+	if stack_size >= stack.size():
+		stack.resize(int(stack.size() * 1.5))
+	
+	stack[stack_size] = [node, p]
+	stack_size += 1
+	
+	weight_counts[node] -= 1
+	weight_sums[node] -= p.weight
+	w_log_w_sums[node] -= p.w_log_w
+	
+	entropies[node] = log(weight_sums[node]) - (w_log_w_sums[node] / weight_sums[node])
 
 
 func _propagate():
-	pass
+	while stack_size > 0:
+		var node : int = stack[stack_size - 1][0]
+		var p : Superpattern = stack[stack_size - 1][1]
+		var node2 : int
+		var x := node % wave_width
+		stack_size -= 1
+		
+		node2 = node - x + ((x + wave_width - 1) % wave_width)
+		for q in p.left.left_patterns:
+			q.right.score[node2] -= 1
+			if q.right.score[node2] == 0:
+				_ban(node2, q)
+		
+		node2 = node - x + ((x + 1) % wave_width)
+		for q in p.right.right_patterns:
+			q.left.score[node2] -= 1
+			if q.left.score[node2] == 0:
+				_ban(node2, q)
+		
+		node2 = (node + (wave_area - wave_width)) % wave_area
+		for q in p.upper.upper_patterns:
+			q.lower.score[node2] -= 1
+			if q.lower.score[node2] == 0:
+				_ban(node2, q)
+		
+		node2 = (node + wave_width) % wave_area
+		for q in p.lower.lower_patterns:
+			q.upper.score[node2] -= 1
+			if q.upper.score[node2] == 0:
+				_ban(node2, q)
+	
+	return (weight_counts[0] > 0)
