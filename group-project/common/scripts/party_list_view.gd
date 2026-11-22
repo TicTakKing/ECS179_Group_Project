@@ -10,6 +10,6 @@ func _refresh() -> void:
 	print("[PartyList] size=%d" % PartyManager.members.size())
 	for member in PartyManager.members:
 		print(
-			"  - %s hp=%d/%d"
-			% [member.display_name, member.hp, member.max_hp]
+			"  - %s (%s) hp=%d/%d"
+			% [member.display_name, member.stats.display_name, member.hp, member.max_hp]
 		)

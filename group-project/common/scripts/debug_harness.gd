@@ -15,7 +15,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				EventBus.encounter_started.emit({})
 			KEY_L:
 				EventBus.encounter_started.emit({
-					"enemies": [{"id": &"ogre", "name": "Ogre", "max_hp": 80}]
+					"enemies": [{"id": &"ogre", "name": "Ogre", "stats": EncounterData.BOSS}]
 				})
 			KEY_T:
 				var runner := get_parent().get_node_or_null("DialogueRunner")

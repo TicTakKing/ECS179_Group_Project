@@ -17,9 +17,15 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] `GameManager.request_pause` sets `get_tree().paused` and emits `pause_toggled`.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
-- [ ] `InputController` gates explore/combat/dialogue/pause by state.
 - [x] `AbilityCommand`: range check, uses per dungeon, heals capped, failed condition spends nothing (`test_flow.gd`).
 - [x] Status effects tick once per turn and expire after `duration_turns` (`test_flow.gd`).
+- [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
+- [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in, and steps a `SpriteFrames` at the timing the resource declares, including a frame held longer than its neighbours and a one-shot that stops on its last frame. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
+- [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
+  three archers standing on their cells playing their idle cycles. Needs a window, since
+  `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
+  and look at the saved frame, remembering that the contract test itself forces the
+  placeholder art back on so it has corner marks and cell borders to measure.
 
 ## GameManager transitions
 
@@ -43,7 +49,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## Command pattern / TurnQueue
 
-- [ ] `TurnQueue` orders by descending initiative (d20 + dex), skips knocked-out actors.
+- [ ] `TurnQueue` orders by descending DEX, skips knocked-out actors.
 - [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
 - [ ] `AbilityCommand` reduces target HP; respects KO.
 - [ ] `CommandQueue.execute_all` runs Move then Ability in order.
@@ -61,9 +67,9 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## AI port (integration with Dominic #13)
 
-- [ ] Stub builds Move (one tile, only when out of range) + basic-attack AbilityCommand.
+- [ ] Stub builds Move (only when out of range) + basic-attack AbilityCommand.
 - [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
-- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `AIGrid`.
+- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `PathGrid`.
 
 ## Combat Rules (11/10)
 
@@ -112,6 +118,9 @@ Automated (exits 1 on failure):
 
 ```bash
 Godot --headless --path group-project --script res://tests/test_flow.gd
+Godot --headless --path group-project --script res://tests/test_rules.gd
+Godot --headless --path group-project --script res://tests/test_dice.gd
+Godot --headless --path group-project --script res://tests/test_ai.gd
 ```
 
 Headless smoke (manual until CI):

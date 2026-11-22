@@ -38,7 +38,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_spawn_party()
 	_spawn_enemies(encounter_data)
 	for actor in _all_combatants():
-		actor.initiative = randi_range(1, 20) + actor.data.stats.get(&"dex", 0)
+		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
 	_queue.reset(_all_combatants())
 	_running = true
 	_battle_id += 1
@@ -149,9 +149,8 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 		var data := PartyMemberData.new(
 			spec.get("id", &"enemy"),
 			spec.get("name", "Enemy"),
-			int(spec.get("max_hp", 10)),
+			spec.get("stats", EncounterData.SLIME),
 		)
-		data.stats = spec.get("stats", {}).duplicate()
 		var actor := CHARACTER_SCENE.instantiate() as Character
 		add_child(actor)
 		actor.setup(data, Vector2i(col, 3), false)

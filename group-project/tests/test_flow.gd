@@ -3,15 +3,14 @@ extends SceneTree
 ## Run from the repo root: godot --headless --path group-project --script res://tests/test_flow.gd
 
 const CHARACTER_SCENE := preload("res://entities/Character.tscn")
-const AbilityCommandScript := preload("res://combat/commands/ability_command.gd")
 const TurnQueueScript := preload("res://combat/turn_queue.gd")
-const SWORD := preload("res://common/data/abilities/sword_attack.tres")
-const POTION := preload("res://common/data/abilities/health_potion.tres")
-const OGRE := {"enemies": [{"id": &"ogre", "name": "Ogre", "max_hp": 80}]}
+const SWORD := preload("res://combat/abilities/sword.tres")
+const POTION := preload("res://combat/abilities/health_potion.tres")
 
 var _failures := 0
-## Loaded at runtime: it uses the Pathfinder autoload, which --script mode registers after compile.
+## Loaded at runtime: they use the Pathfinder / EventBus autoloads, which --script mode registers after compile.
 var MoveCommandScript: GDScript
+var AbilityCommandScript: GDScript
 var gm: Node
 var bus: Node
 var party: Node
@@ -26,6 +25,7 @@ func _initialize() -> void:
 	bus = root.get_node("EventBus")
 	party = root.get_node("PartyManager")
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
+	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
 
 	_test_ability_rules()
 	_test_turn_resources()
@@ -50,30 +50,48 @@ func _check(passed: bool, label: String) -> void:
 		push_error("FAIL: " + label)
 
 
+## Test archetype: hp max HP, +2 STR, no armor, move 4, Sword plus 2 potions
+func _stats(hp := 20) -> CharacterStats:
+	var stats := CharacterStats.new()
+	stats.base_hp = hp - 2 * CharacterStats.HP_PER_STRENGTH
+	stats.strength = 2
+	stats.move_range = 4
+	stats.abilities = [SWORD, POTION]
+	stats.uses[POTION] = 2
+	return stats
+
+
+## Hits far harder than the starting Fighter and can't be killed in time, so a fight against it is always lost
+func _ogre() -> Dictionary:
+	var stats := _stats(400)
+	stats.strength = 10
+	return {"enemies": [{"id": &"ogre", "name": "Ogre", "stats": stats}]}
+
+
 func _fighter(display_name: String, cell: Vector2i, hp := 20) -> Character:
 	var actor := CHARACTER_SCENE.instantiate() as Character
 	root.add_child(actor)
-	actor.setup(PartyMemberData.new(StringName(display_name), display_name, hp), cell)
+	actor.setup(PartyMemberData.new(StringName(display_name), display_name, _stats(hp)), cell)
 	return actor
 
 
 func _test_ability_rules() -> void:
 	var a := _fighter("A", Vector2i(0, 0))
 	var b := _fighter("B", Vector2i(0, 2))
-	a.data.stats = {&"str": 2}
+	var rng := RandomNumberGenerator.new()
 
-	var far := AbilityCommandScript.new(a, b, SWORD)
+	var far = AbilityCommandScript.new(a, b, SWORD)
 	_check(not far.can_execute(), "sword can't hit 2 tiles away")
 	b.cell = Vector2i(0, 1)
 	for i in 50:
-		var roll := SWORD.roll(a.data.stats)
+		var roll: int = SWORD.roll(a.data.stats, rng).total
 		_check(roll >= 4 and roll <= 14, "2d6+2 rolls 4..14, got %d" % roll)
 	a.start_turn()
 	far.execute()
 	_check(b.data.hp < 20, "adjacent sword hit deals damage")
 
 	a.data.hp = 5
-	var potion := AbilityCommandScript.new(a, a, POTION)
+	var potion = AbilityCommandScript.new(a, a, POTION)
 	potion.execute()
 	a.start_turn()
 	potion.execute()
@@ -93,7 +111,7 @@ func _test_turn_resources() -> void:
 	var b := _fighter("B", Vector2i(0, 1), 100)
 	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "no actions before turn starts")
 	a.start_turn()
-	var sword := AbilityCommandScript.new(a, b, SWORD)
+	var sword = AbilityCommandScript.new(a, b, SWORD)
 	sword.execute()
 	_check(not sword.can_execute(), "only one action per turn")
 	_check(AbilityCommandScript.new(a, a, POTION).can_execute(), "bonus action still free after attacking")
@@ -140,15 +158,15 @@ func _test_snapshot_keeps_uses() -> void:
 	party.take_snapshot()
 	hero.spend_use(POTION)
 	party.restore_snapshot()
-	_check(party.members[0].uses_left[&"health_potion"] == 1, "retry restores potion count")
-	party.members[0].uses_left.clear()
+	_check(party.members[0].uses_left[POTION] == 1, "retry restores potion count")
+	party.members[0].refill_uses()
 
 
 func _test_dungeon_refills_uses() -> void:
 	var hero: PartyMemberData = party.members[0]
 	hero.spend_use(POTION)
 	gm.load_dungeon(DungeonData.new())
-	_check(hero.can_use(POTION) and hero.uses_left.is_empty(), "new dungeon refills ability uses")
+	_check(hero.uses_left[POTION] == 2, "new dungeon refills ability uses")
 
 
 func _test_talk_ignored_outside_exploration() -> void:
@@ -179,7 +197,7 @@ func _test_pause_mid_fight_resumes() -> void:
 
 
 func _test_retry_refights_same_enemy() -> void:
-	bus.encounter_started.emit(OGRE)
+	bus.encounter_started.emit(_ogre())
 	await _wait_until_not_combat()
 	_check(gm.current_state == gm.State.GAME_OVER, "hero loses to ogre")
 	current_scene.request_retry()
@@ -216,7 +234,7 @@ func _test_restart_game() -> void:
 	await process_frame
 	_check(gm.current_state == gm.State.EXPLORATION, "restart returns to exploration")
 	_check(current_scene != old_main and current_scene.name == "Main", "restart reloads main scene")
-	_check(party.members.size() == 1 and party.members[0].hp == 20, "restart resets the party")
+	_check(party.members.size() == 1 and party.members[0].hp == party.members[0].max_hp, "restart resets the party")
 	var menus := current_scene.get_node("UI/Menus")
 	_check(not menus.get_node("GameOverMenu").visible, "menus hidden after restart")
 
@@ -224,7 +242,7 @@ func _test_restart_game() -> void:
 func _test_player_turn_api() -> void:
 	var combat := current_scene.get_node("Combat")
 	combat.auto_play_party = false
-	bus.encounter_started.emit({"enemies": [{"id": &"dummy", "name": "Dummy", "max_hp": 999}]})
+	bus.encounter_started.emit({"enemies": [{"id": &"dummy", "name": "Dummy", "stats": _stats(999)}]})
 	for i in 100:
 		if combat.current_actor != null and combat.current_actor.is_player_side:
 			break

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_8os82"]
+[ext_resource type="Resource" path="res://combat/abilities/sword.tres" id="2_hkddo"]
+[ext_resource type="Resource" path="res://combat/abilities/health_potion.tres" id="3_2l7ii"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_qu6ur"]
+
+[resource]
+script = ExtResource("4_qu6ur")
+display_name = "Fighter"
+base_hp = 18
+strength = 3
+intelligence = -1
+move_range = 5
+armor = 4
+abilities = Array[ExtResource("1_8os82")]([ExtResource("2_hkddo"), ExtResource("3_2l7ii")])
+uses = Dictionary[ExtResource("1_8os82"), int]({
+ExtResource("3_2l7ii"): 2
+})

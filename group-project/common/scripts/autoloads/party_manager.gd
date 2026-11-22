@@ -1,7 +1,7 @@
 extends Node
 ## Singleton party roster.
 
-const HEALTH_POTION := preload("res://common/data/abilities/health_potion.tres")
+const FIGHTER := preload("res://entities/stats/fighter.tres")
 
 var members: Array[PartyMemberData] = []
 var _snapshot: Array[PartyMemberData] = []
@@ -17,10 +17,7 @@ func _ready() -> void:
 func reset() -> void:
 	members.clear()
 	_snapshot.clear()
-	var hero := PartyMemberData.new(&"hero", "Hero", 20)
-	hero.stats = {&"str": 2, &"dex": 1}  # placeholder until stat values are decided
-	hero.abilities.append(HEALTH_POTION)
-	add_member(hero)
+	add_member(PartyMemberData.new(&"hero", "Hero", FIGHTER))
 
 
 func add_member(member: PartyMemberData) -> void:
@@ -58,7 +55,8 @@ func has_snapshot() -> bool:
 	return not _snapshot.is_empty()
 
 
-## Ability uses (potions, Fireball) refill per dungeon.
-func _on_dungeon_loaded(_data: Resource) -> void:
+## A fresh dungeon, from the start or down the stairs, restocks every limited ability
+func _on_dungeon_loaded(_dungeon_data: Resource) -> void:
 	for member in members:
-		member.uses_left.clear()
+		member.refill_uses()
+	EventBus.party_changed.emit()

@@ -12,7 +12,7 @@ const CommandQueueScript := preload("res://combat/command_queue.gd")
 static func build_turn(actor: Character, foes: Array[Character]) -> RefCounted:
 	var queue = CommandQueueScript.new()
 	var target := _lowest_hp_living(foes)
-	if target == null:
+	if target == null or actor.data.abilities.is_empty():
 		queue.push(WaitCommandScript.new(actor))
 		return queue
 

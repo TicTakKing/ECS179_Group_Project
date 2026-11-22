@@ -1,6 +1,6 @@
 extends Node
 ## STUB pathfinding service.
-## Swap internals for AStarGrid2D / Dominic AIGrid / Logan grid without changing callers.
+## Swap internals for AStarGrid2D / PathGrid / Logan grid without changing callers.
 ## Call sites: MoveCommand, exploration click-to-move, AI port.
 
 func _ready() -> void:

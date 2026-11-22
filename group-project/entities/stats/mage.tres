@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_kknaf"]
+[ext_resource type="Resource" path="res://combat/abilities/zap.tres" id="2_76tlo"]
+[ext_resource type="Resource" path="res://combat/abilities/fireball.tres" id="3_j2v21"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_h5jvo"]
+
+[resource]
+script = ExtResource("4_h5jvo")
+display_name = "Mage"
+base_hp = 14
+strength = -1
+dexterity = 1
+intelligence = 3
+abilities = Array[ExtResource("1_kknaf")]([ExtResource("2_76tlo"), ExtResource("3_j2v21")])
+uses = Dictionary[ExtResource("1_kknaf"), int]({
+ExtResource("3_j2v21"): 1
+})

@@ -4,6 +4,8 @@ extends Node
 
 const OUTCOME_RECRUIT := &"recruit"
 const OUTCOME_COMBAT := &"combat"
+const ARCHER := preload("res://entities/stats/archer.tres")
+const MAGE := preload("res://entities/stats/mage.tres")
 
 var _active_npc_id: StringName = &""
 var _pending_member: PartyMemberData = null
@@ -54,11 +56,12 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 			GameManager.change_state(GameManager.State.EXPLORATION)
 		OUTCOME_COMBAT:
 			print("[Dialogue] %s turns hostile" % String(_active_npc_id))
+			# A hostile NPC fights with the same archetype it would have joined as
 			EventBus.encounter_started.emit({
 				"enemies": [{
 					"id": _active_npc_id,
 					"name": _pending_member.display_name if _pending_member else "NPC",
-					"max_hp": 14,
+					"stats": _pending_member.stats if _pending_member else ARCHER,
 				}]
 			})
 		_:
@@ -72,6 +75,6 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 func _member_for_npc(npc_id: StringName) -> PartyMemberData:
 	match npc_id:
 		&"rook":
-			return PartyMemberData.new(&"rook", "Rook", 16)
+			return PartyMemberData.new(&"rook", "Rook", ARCHER)
 		_:
-			return PartyMemberData.new(npc_id, String(npc_id).capitalize(), 12)
+			return PartyMemberData.new(npc_id, String(npc_id).capitalize(), MAGE)

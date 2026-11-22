@@ -10,7 +10,7 @@ var data: PartyMemberData
 var cell: Vector2i = Vector2i.ZERO
 var is_player_side: bool = true
 var status_effects: Array = []
-## Rolled once per battle by CombatManager (d20 + dex).
+## Rolled once per battle by CombatManager (d20 + DEX).
 var initiative: int = 0
 ## Per-turn resources (Combat Rules): reset by start_turn().
 var has_action: bool = false
@@ -59,6 +59,16 @@ func apply_damage(amount: int) -> void:
 	hp_changed.emit(data.hp, data.max_hp)
 	if data.is_knocked_out():
 		knocked_out.emit()
+
+
+## Lands an attack's raw damage after this unit's armor, returning what got through
+func take_hit(raw: int) -> int:
+	if data == null:
+		push_error("Character.take_hit: call setup() first")
+		return 0
+	var dealt := data.stats.damage_taken(raw)
+	apply_damage(dealt)
+	return dealt
 
 
 func heal(amount: int) -> void:

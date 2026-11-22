@@ -5,12 +5,16 @@ extends "res://combat/commands/combat_command.gd"
 var actor: Character
 var target: Character
 var ability: AbilityData
+var rng := RandomNumberGenerator.new()
+## Last roll made by execute, null before it runs
+var roll: Roll
 
 
 func _init(p_actor: Character, p_target: Character, p_ability: AbilityData) -> void:
 	actor = p_actor
 	target = p_target
 	ability = p_ability
+	rng.randomize()
 
 
 func can_execute() -> bool:
@@ -32,19 +36,25 @@ func execute() -> void:
 	if not can_execute():
 		return
 	var before := target.data.hp
-	var amount := ability.roll(actor.data.stats)
-	if ability.heals:
-		target.heal(amount)
+	roll = ability.roll(actor.data.stats, rng)
+	# Armor shrinks hits, never heals
+	var amount: int
+	if ability.effect == AbilityData.Effect.HEAL:
+		target.heal(roll.total)
+		# Heals cap at max HP, so report what actually came back rather than the raw roll
+		amount = target.data.hp - before
 	else:
-		target.apply_damage(amount)
+		amount = target.take_hit(roll.total)
 	actor.pay(ability.cost)
 	actor.data.spend_use(ability)
 	if ability.status:
 		target.apply_status(ability.status)
+	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
 	print(
-		"[Command] %s uses %s on %s for %d (hp %d→%d)"
-		% [actor.name, ability.display_name, target.name, amount, before, target.data.hp]
+		"[Command] ABILITY %s uses %s on %s, rolled %d for %d (hp %d→%d)"
+		% [actor.name, ability_name, target.name, roll.total, amount, before, target.data.hp]
 	)
+	EventBus.action_chosen.emit(actor.data.id, describe())
 
 
 func describe() -> String:
