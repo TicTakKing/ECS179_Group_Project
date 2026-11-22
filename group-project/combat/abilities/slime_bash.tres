@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_lxab5"]
+
+[resource]
+script = ExtResource("1_lxab5")
+id = &"slime_bash"
+display_name = "Slime Bash"
+stat = 1

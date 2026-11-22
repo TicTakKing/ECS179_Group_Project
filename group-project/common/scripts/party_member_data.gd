@@ -1,25 +1,25 @@
 class_name PartyMemberData
 extends RefCounted
-## Reusable class for a single party members data
+## One unit's state that outlasts a single fight, on top of the stats it shares with its archetype
+## Enemies use it too, so every combatant reads HP and uses the same way
 
 var id: StringName
 var display_name: String
-var max_hp: int
+var stats: CharacterStats
 var hp: int
-var speed: int
+var max_hp: int:
+	get:
+		return stats.max_hp()
+## Uses left this dungeon per limited ability, abilities left out are unlimited
+var uses_left: Dictionary[AbilityData, int] = {}
 
 
-func _init(
-	p_id: StringName = &"",
-	p_name: String = "",
-	p_max_hp: int = 10,
-	p_speed: int = 10,
-) -> void:
+func _init(p_id: StringName = &"", p_name: String = "", p_stats: CharacterStats = null) -> void:
 	id = p_id
 	display_name = p_name
-	max_hp = p_max_hp
-	hp = p_max_hp
-	speed = p_speed
+	stats = p_stats if p_stats != null else CharacterStats.new()
+	hp = max_hp
+	uses_left.assign(stats.uses)
 
 
 func is_knocked_out() -> bool:
@@ -30,11 +30,32 @@ func apply_damage(amount: int) -> void:
 	hp = maxi(0, hp - maxi(0, amount))
 
 
+func heal(amount: int) -> void:
+	hp = mini(max_hp, hp + maxi(0, amount))
+
+
+## Restores HP only, so limited abilities stay spent until the next dungeon
 func heal_full() -> void:
 	hp = max_hp
 
 
+func can_use(ability: AbilityData) -> bool:
+	return uses_left.get(ability, 1) > 0
+
+
+func spend_use(ability: AbilityData) -> void:
+	if uses_left.has(ability):
+		uses_left[ability] = maxi(0, uses_left[ability] - 1)
+
+
+## Back to the archetype's per-dungeon uses
+func refill_uses() -> void:
+	uses_left.assign(stats.uses)
+
+
+## Copy for battle snapshots, carrying HP and uses so a retry restores both
 func duplicate_data() -> PartyMemberData:
-	var copy := PartyMemberData.new(id, display_name, max_hp, speed)
+	var copy := PartyMemberData.new(id, display_name, stats)
 	copy.hp = hp
+	copy.uses_left.assign(uses_left)
 	return copy

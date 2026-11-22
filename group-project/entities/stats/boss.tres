@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_g2788"]
+[ext_resource type="Resource" path="res://combat/abilities/slime_bash.tres" id="2_lcrkc"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="3_05b4g"]
+
+[resource]
+script = ExtResource("3_05b4g")
+display_name = "Boss"
+base_hp = 56
+strength = 2
+dexterity = 1
+move_range = 3
+armor = 3
+abilities = Array[ExtResource("1_g2788")]([ExtResource("2_lcrkc")])

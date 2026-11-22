@@ -11,8 +11,14 @@ func _init(combatants: Array[Character] = []) -> void:
 
 func reset(combatants: Array[Character]) -> void:
 	_order = combatants.duplicate()
+	# sort_custom isn't stable, so ties fall back to spawn order to keep turn order repeatable
+	var spawn_index := {}
+	for i in combatants.size():
+		spawn_index[combatants[i]] = i
 	_order.sort_custom(func(a: Character, b: Character) -> bool:
-		return a.get_speed() > b.get_speed()
+		if a.get_speed() != b.get_speed():
+			return a.get_speed() > b.get_speed()
+		return spawn_index[a] < spawn_index[b]
 	)
 	_index = 0
 

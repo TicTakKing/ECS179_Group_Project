@@ -12,6 +12,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` |
 | AIPort | Dominic #13 | map `AIAction` → `CommandQueue` |
 | Alex procgen | GameManager | `DungeonData` → `load_dungeon` |
+| GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
 | Boss cell | GameManager | `start_boss_encounter()` |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Audio #15 | AudioManager | fill `play_bgm` / `play_sfx` streams |
@@ -21,7 +22,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | InputController | Combat / exploration | `cell_hovered(cell)`, `cell_selected(cell)`, `confirm_pressed`, `cancel_pressed`, `pause_pressed` |
 | Anything that tweens | InputController | `lock(reason)` / `release(reason)` while a tween or transition owns the screen |
 
-Encounter dict keys: `id`, `enemies` (`id`,`name`,`max_hp`,`speed`), `is_boss`.
+Encounter dict keys: `id`, `enemies` (`id`, `name`, `stats` as a `CharacterStats` preset from `entities/stats/`), `is_boss`.
 
 Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `pause`,
 `select`, `camera_rotate_*`, `camera_zoom_*`. Bind to the action, never to a keycode, and
