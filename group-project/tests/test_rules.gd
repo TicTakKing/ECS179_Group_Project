@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_member_uses()
 	_test_snapshot_copies_state()
 	_test_heal_keeps_uses()
+	_test_turn_order_ties_keep_spawn_order()
 	await _test_combat_loop_still_runs()
 	print("Rules tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	quit(1 if _failures > 0 else 0)
@@ -196,6 +197,25 @@ func _test_heal_keeps_uses() -> void:
 	hero.apply_damage(10)
 	hero.heal_full()
 	_check(hero.hp == 24 and hero.uses_left[POTION] == 1, "the after-combat heal refills HP but not uses")
+
+
+func _test_turn_order_ties_keep_spawn_order() -> void:
+	var scene := load("res://entities/Character.tscn")
+	var queue_script := load("res://combat/turn_queue.gd")
+	var hero: Character = scene.instantiate()
+	var slime: Character = scene.instantiate()
+	var archer: Character = scene.instantiate()
+	hero.setup(PartyMemberData.new(&"hero", "Hero", FIGHTER))
+	slime.setup(PartyMemberData.new(&"slime", "Slime", SLIME), Vector2i.ZERO, false)
+	archer.setup(PartyMemberData.new(&"rook", "Rook", ARCHER))
+	var combatants: Array[Character] = [hero, slime, archer]
+	for _i in 20:
+		var queue = queue_script.new(combatants)
+		var order := [queue.next_actor(), queue.next_actor(), queue.next_actor()]
+		_check(order == [archer, hero, slime], "highest DEX goes first and DEX ties keep spawn order")
+	hero.free()
+	slime.free()
+	archer.free()
 
 
 func _test_combat_loop_still_runs() -> void:

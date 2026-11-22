@@ -37,9 +37,11 @@ func execute() -> void:
 	var before := target.data.hp
 	roll = ability.roll(actor.data.stats, rng)
 	# Armor shrinks hits, never heals
-	var amount := roll.total
+	var amount: int
 	if ability.effect == AbilityData.Effect.HEAL:
-		target.heal(amount)
+		target.heal(roll.total)
+		# Heals cap at max HP, so report what actually came back rather than the raw roll
+		amount = target.data.hp - before
 	else:
 		amount = target.take_hit(roll.total)
 	actor.data.spend_use(ability)
