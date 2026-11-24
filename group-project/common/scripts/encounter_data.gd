@@ -29,14 +29,6 @@ func to_dict() -> Dictionary:
 	}
 
 
-static func from_dict(data: Dictionary) -> EncounterData:
-	return EncounterData.new(
-		data.get("id", &""),
-		data.get("enemies", []),
-		bool(data.get("is_boss", false)),
-	)
-
-
 static func slime_default() -> EncounterData:
 	return EncounterData.new(
 		&"slime_pack",

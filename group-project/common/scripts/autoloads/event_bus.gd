@@ -18,6 +18,8 @@ signal victory_reached()
 signal game_over_reached()
 signal boss_encounter_started(encounter_data: Dictionary)
 signal action_chosen(actor_id: StringName, command_description: String)
+## Combat: a fighter (Character) starts its turn. UI: highlight it; if is_player_side, show actions.
+signal turn_started(actor: Node)
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)

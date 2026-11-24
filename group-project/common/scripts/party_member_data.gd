@@ -10,6 +10,14 @@ var hp: int
 var max_hp: int:
 	get:
 		return stats.max_hp()
+## Grid steps per turn, from the archetype
+var move_range: int:
+	get:
+		return stats.move_range
+## The archetype's loadout, first entry being the basic attack. Shared with the preset, don't modify.
+var abilities: Array[AbilityData]:
+	get:
+		return stats.abilities
 ## Uses left this dungeon per limited ability, abilities left out are unlimited
 var uses_left: Dictionary[AbilityData, int] = {}
 

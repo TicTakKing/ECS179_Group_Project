@@ -117,7 +117,8 @@ func _test_ability_command_lands_through_armor() -> void:
 	var hero: Character = scene.instantiate()
 	var slime: Character = scene.instantiate()
 	hero.setup(PartyMemberData.new(&"hero", "Hero", FIGHTER))
-	slime.setup(PartyMemberData.new(&"slime", "Slime", SLIME), Vector2i.ZERO, false)
+	slime.setup(PartyMemberData.new(&"slime", "Slime", SLIME), Vector2i(1, 0), false)
+	hero.start_turn()
 
 	var swing = command.new(hero, slime, SWORD)
 	swing.execute()
@@ -208,11 +209,14 @@ func _test_turn_order_ties_keep_spawn_order() -> void:
 	hero.setup(PartyMemberData.new(&"hero", "Hero", FIGHTER))
 	slime.setup(PartyMemberData.new(&"slime", "Slime", SLIME), Vector2i.ZERO, false)
 	archer.setup(PartyMemberData.new(&"rook", "Rook", ARCHER))
+	hero.initiative = 10
+	slime.initiative = 10
+	archer.initiative = 15
 	var combatants: Array[Character] = [hero, slime, archer]
 	for _i in 20:
 		var queue = queue_script.new(combatants)
 		var order := [queue.next_actor(), queue.next_actor(), queue.next_actor()]
-		_check(order == [archer, hero, slime], "highest DEX goes first and DEX ties keep spawn order")
+		_check(order == [archer, hero, slime], "highest initiative goes first and ties keep spawn order")
 	hero.free()
 	slime.free()
 	archer.free()

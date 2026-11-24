@@ -3,7 +3,7 @@ extends Resource
 ## One thing a unit can do on its turn: what it costs, what it can reach and the dice it rolls
 
 ## ACTION is the turn's normal attack, BONUS_ACTION its special, each usable once per turn
-enum Cost { ACTION, BONUS_ACTION }
+enum Cost { ACTION, BONUS_ACTION, ACTION_AND_BONUS }
 enum Target { ENEMY, ALLY, SELF, CELL }
 enum Effect { DAMAGE, HEAL }
 
@@ -26,6 +26,8 @@ enum Effect { DAMAGE, HEAL }
 @export var area_radius := 0
 ## Hit chance in percent
 @export_range(0, 100) var accuracy := 100
+## Applied to the target on use, if set
+@export var status: StatusEffectData
 
 
 ## This ability's dice plus the user's modifier for its stat
@@ -36,3 +38,9 @@ func roll(user: CharacterStats, rng: RandomNumberGenerator) -> Roll:
 ## Mean of roll for user, what the AI scores options with
 func average(user: CharacterStats) -> float:
 	return Roll.average(dice_count, dice_sides) + user.modifier(stat)
+
+
+## Grid steps from from to to fall within min_range..max_range
+func in_range(from: Vector2i, to: Vector2i) -> bool:
+	var steps := absi(from.x - to.x) + absi(from.y - to.y)
+	return steps >= min_range and steps <= max_range

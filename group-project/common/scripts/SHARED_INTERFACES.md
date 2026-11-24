@@ -15,7 +15,10 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
 | Boss cell | GameManager | `start_boss_encounter()` |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
-| Audio #15 | AudioManager | fill `play_bgm` / `play_sfx` streams |
+| Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
+| Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
+| Audio #15 | AudioManager | drop files at `res://audio/music/<key>.ogg` / `res://audio/sfx/<key>.ogg` |
+| Anyone adding abilities | AbilityData / CharacterStats | new `.tres` in `combat/abilities/` (cost, dice, stat, range); add it to a preset in `entities/stats/` and set per-dungeon `uses` there |
 | InputController | Everyone | single owner of raw input — subscribe, never read `Input` or add `_input` |
 | InputController | Camera rig | `camera_rotate_requested(steps)`, `camera_zoom_requested(steps)` |
 | InputController | Movement | `move_axis_changed(Vector2)`, screen-space, deadzoned |

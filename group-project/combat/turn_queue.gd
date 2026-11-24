@@ -1,5 +1,5 @@
 extends RefCounted
-## Speed-sorted round robin over living Character actors.
+## Initiative-sorted round robin over living Character actors.
 
 var _order: Array[Character] = []
 var _index: int = 0
@@ -16,8 +16,8 @@ func reset(combatants: Array[Character]) -> void:
 	for i in combatants.size():
 		spawn_index[combatants[i]] = i
 	_order.sort_custom(func(a: Character, b: Character) -> bool:
-		if a.get_speed() != b.get_speed():
-			return a.get_speed() > b.get_speed()
+		if a.initiative != b.initiative:
+			return a.initiative > b.initiative
 		return spawn_index[a] < spawn_index[b]
 	)
 	_index = 0
