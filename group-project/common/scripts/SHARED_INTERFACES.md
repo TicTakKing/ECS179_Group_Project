@@ -9,14 +9,12 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | CombatManager | UI / Audio | `combat_ended(won)` |
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
-| Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — A* over the world `GridModel` |
+| Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — wraps `PathGrid` over the world `GridModel` |
 | AIPort | Dominic #13 | map `AIAction` → `CommandQueue`; stub walks the `Pathfinder` route, with other fighters' cells blocked |
 | Alex procgen | GameManager | `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid |
 | GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
 | TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |
 | CellCursor | Combat / exploration | `EventBus.cell_clicked(cell, info)`, `cell_hovered(cell, info)`, `cell_hover_cleared` |
-| Pathfinder | Logan combat UI | `reachable(from, max_steps, blocked)` → cell: steps, the move-range highlight |
-| GridOverlay | Logan combat UI | `show_cells(layer, cells, color)` / `clear(layer)` tints cells; see `common/tests/grid_sandbox.gd` for usage |
 | Boss cell | GameManager | `start_boss_encounter()` |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
@@ -65,17 +63,15 @@ Grid (`levels/grid/`): `GridModel` is the single source of truth for each cell's
 - **Clicks** arrive on `EventBus.cell_clicked` already filtered to the map, with `info` from
   `GridModel.describe(cell)`: `cell`, `in_bounds`, `terrain`, `walkable`, `occupants`.
 - **Pathfinding** treats walls and other occupants as blocked, but never the two ends.
-  With no grid loaded it falls back to a straight step-by-step route over open floor, one
-  cell per step, so `MoveCommand`'s per-step move budget still holds. `reachable` gives
-  every cell a move could end on within a budget, under the same rules.
-- **Highlights**: `GridOverlay` (in `levels/grid/`) draws tinted cells in named layers, each
-  on its cell's top face, through `grid_overlay.gdshader`, which uses `iso_clip()` like
-  every world material.
+  `Pathfinder` routes with Dominic's `PathGrid`, built from the model's walkable cells, so
+  there is one algorithm for combat, the AI and exploration. When the combat UI needs a
+  move-range query, expose `PathGrid.reachable` through `Pathfinder` rather than writing
+  another BFS. With no grid loaded it falls back to a straight step-by-step route over open
+  floor, one cell per step, so `MoveCommand`'s per-step move budget still holds. `blocked`
+  is a `Dictionary[Vector2i, bool]`, the same type `PathGrid` takes.
 - **Combat** has no battle grid yet: fighters path over the world grid, aren't on its
   occupant registry, and block each other only through the `blocked` cells `AIPort` passes.
   Loading a dungeon doesn't move anyone either; placing characters is spawn logic's job.
-- **Sandbox**: `common/tests/grid_sandbox.tscn` (F6) is the hands-on test bench for all of
-  the above.
 - **Looks**: `TileAtlas` maps terrain to atlas rows (`TOP_ROW`) and picks the variant per
   cell (`variant`). New art or autotiling goes there, not into `TileType`.
 

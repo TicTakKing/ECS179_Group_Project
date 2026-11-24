@@ -3,10 +3,10 @@ extends "res://combat/commands/combat_command.gd"
 
 var actor: Character
 var to_cell: Vector2i
-var blocked: Dictionary = {}
+var blocked: Dictionary[Vector2i, bool] = {}
 
 
-func _init(p_actor: Character, p_to: Vector2i, p_blocked: Dictionary = {}) -> void:
+func _init(p_actor: Character, p_to: Vector2i, p_blocked: Dictionary[Vector2i, bool] = {}) -> void:
 	actor = p_actor
 	to_cell = p_to
 	blocked = p_blocked

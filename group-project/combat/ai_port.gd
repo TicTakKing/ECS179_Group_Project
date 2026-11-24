@@ -35,7 +35,7 @@ static func build_turn(actor: Character, foes: Array[Character], allies: Array[C
 ## The furthest cell along the route to `target` the move budget reaches, stopping early at
 ## the first one in range and never on the target's own cell. The actor's cell when there
 ## is no route.
-static func _approach(actor: Character, target: Character, attack: AbilityData, blocked: Dictionary) -> Vector2i:
+static func _approach(actor: Character, target: Character, attack: AbilityData, blocked: Dictionary[Vector2i, bool]) -> Vector2i:
 	var path: Array[Vector2i] = Pathfinder.find_path(actor.cell, target.cell, blocked)
 	# path[0] is where the actor stands and path[-1] is the target's cell.
 	var last := mini(actor.moves_left, path.size() - 2)
@@ -48,8 +48,8 @@ static func _approach(actor: Character, target: Character, attack: AbilityData, 
 
 
 ## Cells of the living fighters in `fighters`, leaving out the mover and its target.
-static func _fighter_cells(fighters: Array[Character], actor: Character, target: Character) -> Dictionary:
-	var cells := {}
+static func _fighter_cells(fighters: Array[Character], actor: Character, target: Character) -> Dictionary[Vector2i, bool]:
+	var cells: Dictionary[Vector2i, bool] = {}
 	for fighter in fighters:
 		if fighter == actor or fighter == target or not is_instance_valid(fighter) or fighter.is_knocked_out():
 			continue

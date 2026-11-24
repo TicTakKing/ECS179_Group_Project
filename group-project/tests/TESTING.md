@@ -51,21 +51,8 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   non-zero on failure.
 - [x] `find_path(a, a)` → `[a]`. `distance` is Manhattan.
 - [x] The real grid landed without changing `MoveCommand` call sites.
-- [x] `Pathfinder.reachable` respects walls, occupants, `blocked` and the budget, and every
-  step count matches the shortest path. `GridOverlay` draws one quad per highlighted cell,
-  layers in order, wall highlights on the wall top. Both are in `grid_contract.tscn`.
-- [ ] Hands-on: `common/tests/grid_sandbox.tscn` (open it and press F6, or
-  `godot --path . common/tests/grid_sandbox.tscn`). Needs a window. It runs on the real
-  `world.tscn`, `InputController` and `CellCursor`, with an on-screen readout of the hovered
-  cell.
-  - **1 Move**: click a character, and blue cells show where it can walk within the budget.
-    Hovering shows the route, green in reach and red past it. Click a blue cell to walk.
-  - **2 Paint**: click toggles floor / wall, and routes update live.
-  - **3 Area**: shows the diamond / square / cross under the cursor (**F** cycles), and a
-    click lists who it hits.
-  - **[ / ]**: budget or radius. **G**: load a sample dungeon through
-    `GameManager.load_dungeon`. **R**: reset. **P**: print the grid as ASCII to paste into
-    tests. **H**: hide the readout. Right-click deselects, Esc quits.
+- [x] `Pathfinder` routes through `PathGrid`, so its BFS is covered by `tests/test_ai.gd` and
+  the world-grid wrapper (occupants, `blocked`, terrain changes) by `grid_contract.tscn`.
 
 ## Command pattern / TurnQueue
 
@@ -91,7 +78,8 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   the `Pathfinder` route, so it detours around walls, and other living fighters' cells are
   blocked. A fighter plugging the only gap means no move and nothing spent (`test_flow.gd`).
 - [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
-- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `PathGrid`.
+- [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
+- [ ] When the AI is wired in, build `AIBattle` from the same walkable set `Pathfinder` uses.
 
 ## Combat Rules (11/10)
 
