@@ -45,7 +45,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [x] `GridModel` bounds, terrain, area queries (diamond / square / cross), the occupant
   registry, `from_dungeon_data`, and `Pathfinder` over the grid are all covered by
   `common/tests/grid_contract.tscn`. That includes routing around walls, `blocked`, occupants,
-  terrain changes, and the no-grid stub fallback. The same test covers the world wiring:
+  terrain changes, and the no-grid open-floor fallback (one cell per step). The same test covers the world wiring:
   renderer mesh, character registration, `dungeon_loaded` swapping the grid, and click
   resolution. Run `godot --headless --path . common/tests/grid_contract.tscn`, which exits
   non-zero on failure.
@@ -72,7 +72,9 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## AI port (integration with Dominic #13)
 
-- [ ] Stub builds Move (only when out of range) + basic-attack AbilityCommand.
+- [x] Stub builds Move (only when out of range) + basic-attack AbilityCommand. The move walks
+  the `Pathfinder` route, so it detours around walls, and other living fighters' cells are
+  blocked. A fighter plugging the only gap means no move and nothing spent (`test_flow.gd`).
 - [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
 - [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `PathGrid`.
 

@@ -113,7 +113,8 @@ func _on_state_changed(new_state: int) -> void:
 
 func _take_turn(actor: Character) -> void:
 	var foes: Array[Character] = _enemies if actor.is_player_side else _party
-	AIPortScript.build_turn(actor, foes).execute_all()
+	var allies: Array[Character] = _party if actor.is_player_side else _enemies
+	AIPortScript.build_turn(actor, foes, allies).execute_all()
 
 
 func _finish(won: bool, was_boss: bool = false) -> void:

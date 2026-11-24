@@ -11,7 +11,9 @@ var _failures := 0
 ## Loaded at runtime: they use the Pathfinder / EventBus autoloads, which --script mode registers after compile.
 var MoveCommandScript: GDScript
 var AbilityCommandScript: GDScript
+var AIPortScript: GDScript
 var gm: Node
+var pathfinder: Node
 var bus: Node
 var party: Node
 
@@ -24,11 +26,14 @@ func _initialize() -> void:
 	gm = root.get_node("GameManager")
 	bus = root.get_node("EventBus")
 	party = root.get_node("PartyManager")
+	pathfinder = root.get_node("Pathfinder")
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
 	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
+	AIPortScript = load("res://combat/ai_port.gd")
 
 	_test_ability_rules()
 	_test_turn_resources()
+	_test_ai_paths_around_walls()
 	_test_initiative_order()
 	_test_status_ticks_and_expires()
 	_test_snapshot_keeps_uses()
@@ -125,6 +130,37 @@ func _test_turn_resources() -> void:
 	_check(not MoveCommandScript.new(a, Vector2i(2, 12)).can_execute(), "no moves left")
 	a.free()
 	b.free()
+
+
+## A wall down column 3 with one gap at the bottom, the enemy on the left, the hero on the
+## right. A straight-line walk would hit the wall; the AI has to take the detour.
+func _test_ai_paths_around_walls() -> void:
+	var world_grid: GridModel = pathfinder.get_grid()
+	var grid := GridModel.new(Rect2i(0, 0, 7, 5))
+	grid.fill_rect(Rect2i(3, 0, 1, 4), TileType.Id.WALL)
+	pathfinder.set_grid(grid)
+
+	var enemy := _fighter("Enemy", Vector2i(1, 1))
+	var hero := _fighter("Hero", Vector2i(5, 1))
+	var foes: Array[Character] = [hero]
+	enemy.start_turn()
+	AIPortScript.build_turn(enemy, foes).execute_all()
+	_check(enemy.cell == Vector2i(2, 4) and enemy.moves_left == 0,
+			"AI spends its 4 moves on the detour through the gap, got %s" % enemy.cell)
+	_check(grid.is_walkable(enemy.cell), "AI never ends on a wall")
+
+	# Another fighter standing in the only gap closes the route: no move, nothing spent.
+	var blocker := _fighter("Blocker", Vector2i(3, 4))
+	var allies: Array[Character] = [blocker]
+	enemy.cell = Vector2i(1, 1)
+	enemy.start_turn()
+	AIPortScript.build_turn(enemy, foes, allies).execute_all()
+	_check(enemy.cell == Vector2i(1, 1) and enemy.moves_left == 4, "a fighter in the gap blocks the AI's route")
+
+	pathfinder.set_grid(world_grid)
+	enemy.free()
+	hero.free()
+	blocker.free()
 
 
 func _test_initiative_order() -> void:
