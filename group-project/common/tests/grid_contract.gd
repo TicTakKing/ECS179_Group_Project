@@ -17,6 +17,8 @@ func _ready() -> void:
 	await _check_occupants()
 	_check_dungeon_data()
 	_check_pathfinder()
+	_check_reachable()
+	_check_overlay()
 	await _check_world()
 	Pathfinder.set_grid(null)
 	if _failures == 0:
@@ -151,6 +153,70 @@ func _check_pathfinder() -> void:
 	grid.set_terrain(Vector2i(3, 4), TileType.Id.WALL)
 	_expect(Pathfinder.find_path(start, goal).is_empty() and not Pathfinder.is_walkable(Vector2i(3, 4)),
 			"terrain changes reach the pathfinder")
+
+
+func _check_reachable() -> void:
+	print("-- reachable (move range)")
+	Pathfinder.set_grid(null)
+	var open := Pathfinder.reachable(Vector2i(0, 0), 2)
+	_expect(open.size() == 13 and open[Vector2i(0, 0)] == 0 and open[Vector2i(1, 1)] == 2,
+			"with no grid, range 2 is the 13-cell open diamond")
+
+	# The same wall down column 3, gap at the bottom.
+	var grid := GridModel.new(Rect2i(0, 0, 7, 5))
+	grid.fill_rect(Rect2i(3, 0, 1, 4), TileType.Id.WALL)
+	Pathfinder.set_grid(grid)
+	var start := Vector2i(2, 1)
+	var reach := Pathfinder.reachable(start, 4)
+	_expect(not reach.has(Vector2i(3, 1)), "walls are never reachable")
+	_expect(reach.get(Vector2i(3, 4), -1) == 4, "the gap is 4 steps away, the long way round")
+	_expect(not reach.has(Vector2i(4, 1)), "nothing past the wall within 4 steps")
+	var all_in_budget := true
+	for cell: Vector2i in reach:
+		all_in_budget = all_in_budget and reach[cell] <= 4 and reach[cell] == Pathfinder.find_path(start, cell).size() - 1
+	_expect(all_in_budget, "every reachable cell's step count matches its shortest path")
+
+	var blocker := Node.new()
+	add_child(blocker)
+	grid.move_occupant(blocker, Vector2i(2, 3))
+	reach = Pathfinder.reachable(start, 4)
+	_expect(not reach.has(Vector2i(2, 3)) and reach.get(Vector2i(3, 4), -1) == -1,
+			"an occupant is neither a destination nor passed through")
+	_expect(not Pathfinder.reachable(start, 4, {Vector2i(1, 1): true}).has(Vector2i(1, 1)), "blocked cells are left out")
+	grid.remove_occupant(blocker)
+	blocker.queue_free()
+	Pathfinder.set_grid(null)
+
+
+func _check_overlay() -> void:
+	print("-- overlay")
+	var grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	grid.set_terrain(Vector2i(2, 2), TileType.Id.WALL)
+	var layers: Array[Dictionary] = [
+		{"cells": [Vector2i(0, 0), Vector2i(1, 0)] as Array[Vector2i], "color": Color.BLUE},
+		{"cells": [Vector2i(1, 0), Vector2i(2, 2)] as Array[Vector2i], "color": Color.RED},
+	]
+	var mesh := GridOverlay.build_mesh(grid, layers)
+	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_expect(vertices.size() == 4 * 6, "one quad per highlighted cell, a cell in two layers drawn twice")
+	var colors: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	_expect(colors[0] == Color.BLUE and colors[-1] == Color.RED, "layers draw in order, later on top")
+	var top := -INF
+	for v: Vector3 in vertices:
+		top = maxf(top, v.y)
+	_expect(is_equal_approx(top, IsoMetrics.CELL + GridOverlay.LIFT), "a wall's highlight sits on top of the wall")
+	_expect(GridOverlay.build_mesh(grid, [] as Array[Dictionary]) == null, "nothing highlighted, no mesh")
+
+	var overlay := GridOverlay.new()
+	add_child(overlay)
+	overlay.model = grid
+	overlay.show_cells(&"a", [Vector2i(0, 0)] as Array[Vector2i], Color.WHITE)
+	overlay.rebuild()
+	_expect(overlay.mesh != null and overlay.has_layer(&"a"), "show_cells draws a layer")
+	overlay.clear_all()
+	overlay.rebuild()
+	_expect(overlay.mesh == null and not overlay.has_layer(&"a"), "clear_all empties it")
+	overlay.queue_free()
 
 
 func _is_valid_route(grid: GridModel, path: Array[Vector2i], start: Vector2i, goal: Vector2i) -> bool:

@@ -75,6 +75,28 @@ func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary = {}) -> Array[
 	return path
 
 
+## Every cell a mover on `from` can reach in at most `max_steps` steps, mapped to the steps it
+## takes, `from` itself included at 0. Walls, other occupants and cells keyed in `blocked`
+## are neither entered nor passed through, so these are exactly the cells a move could end
+## on -- the move-range highlight combat UI shows. With no grid it is the open diamond.
+func reachable(from: Vector2i, max_steps: int, blocked: Dictionary = {}) -> Dictionary[Vector2i, int]:
+	var steps: Dictionary[Vector2i, int] = {}
+	steps[from] = 0
+	var frontier: Array[Vector2i] = [from]
+	for step: int in range(1, max_steps + 1):
+		var next: Array[Vector2i] = []
+		for cell: Vector2i in frontier:
+			for side: Vector2i in neighbors(cell):
+				if steps.has(side) or not is_walkable(side) or blocked.has(side):
+					continue
+				if _has_grid() and _grid.is_occupied(side):
+					continue
+				steps[side] = step
+				next.append(side)
+		frontier = next
+	return steps
+
+
 func is_walkable(cell: Vector2i) -> bool:
 	return not _has_grid() or _grid.is_walkable(cell)
 
