@@ -120,8 +120,9 @@ func _check_dungeon_data() -> void:
 func _check_pathfinder() -> void:
 	print("-- pathfinder")
 	Pathfinder.set_grid(null)
-	_expect(Pathfinder.find_path(Vector2i(0, 0), Vector2i(3, 0)) == ([Vector2i(0, 0), Vector2i(3, 0)] as Array[Vector2i]),
-			"with no grid it falls back to the old direct-step stub")
+	_expect(Pathfinder.find_path(Vector2i(0, 0), Vector2i(3, 0))
+			== ([Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)] as Array[Vector2i]),
+			"with no grid it routes straight over open floor, one cell per step")
 
 	# A wall down column 3 with one gap at the bottom.
 	var grid := GridModel.new(Rect2i(0, 0, 7, 5))

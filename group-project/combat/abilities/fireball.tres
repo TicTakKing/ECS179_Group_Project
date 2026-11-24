@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_8n23n"]
+
+[resource]
+script = ExtResource("1_8n23n")
+id = &"fireball"
+display_name = "Fireball"
+cost = 1
+target = 3
+max_range = 8
+needs_clear_line = true
+dice_count = 8
+stat = 3
+area_radius = 1

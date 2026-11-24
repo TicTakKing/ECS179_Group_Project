@@ -7,9 +7,10 @@ extends Node
 ## touching them. The grid arrives on `EventBus.grid_ready`, and terrain changes are picked
 ## up from the model's `cell_changed`.
 ##
-## Until a grid has been handed over it behaves like the old stub -- every cell walkable,
-## a direct step to anywhere -- because combat has no battle grid of its own yet and must
-## keep working.
+## Until a grid has been handed over it routes over open floor -- every cell walkable, a
+## straight line one cell per step -- because some callers (headless tests, combat without
+## a battle grid) run with no world loaded. Every step is in the path, because
+## `MoveCommand` charges the move budget per step.
 
 var _grid: GridModel = null
 var _astar := AStarGrid2D.new()
@@ -20,7 +21,7 @@ func _ready() -> void:
 	EventBus.grid_ready.connect(set_grid)
 
 
-## The grid paths are routed over. Null puts the stub behaviour back.
+## The grid paths are routed over. Null puts the open-floor fallback back.
 func set_grid(grid: GridModel) -> void:
 	if _grid != null and _grid.cell_changed.is_connected(_on_cell_changed):
 		_grid.cell_changed.disconnect(_on_cell_changed)
@@ -54,7 +55,7 @@ func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary = {}) -> Array[
 	if from == to:
 		return [from] as Array[Vector2i]
 	if not _has_grid():
-		return [from, to] as Array[Vector2i]
+		return _straight_path(from, to)
 	if not _grid.in_bounds(from) or not _grid.in_bounds(to) or not _grid.is_walkable(to):
 		return [] as Array[Vector2i]
 
@@ -95,6 +96,17 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 
 func _has_grid() -> bool:
 	return _grid != null and _grid.rect.has_area()
+
+
+## Open-floor fallback: x first, then y, one cell per step.
+func _straight_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+	var path: Array[Vector2i] = [from]
+	var cell := from
+	while cell != to:
+		var d := to - cell
+		cell += Vector2i(signi(d.x), 0) if d.x != 0 else Vector2i(0, signi(d.y))
+		path.append(cell)
+	return path
 
 
 func _block(cell: Vector2i, from: Vector2i, to: Vector2i, added: Array[Vector2i]) -> void:

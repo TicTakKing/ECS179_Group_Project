@@ -12,18 +12,22 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — A* over the world `GridModel` |
 | AIPort | Dominic #13 | map `AIAction` → `CommandQueue` |
 | Alex procgen | GameManager | `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid |
+| GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
 | TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |
 | CellCursor | Combat / exploration | `EventBus.cell_clicked(cell, info)`, `cell_hovered(cell, info)`, `cell_hover_cleared` |
 | Boss cell | GameManager | `start_boss_encounter()` |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
-| Audio #15 | AudioManager | fill `play_bgm` / `play_sfx` streams |
+| Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
+| Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
+| Audio #15 | AudioManager | drop files at `res://audio/music/<key>.ogg` / `res://audio/sfx/<key>.ogg` |
+| Anyone adding abilities | AbilityData / CharacterStats | new `.tres` in `combat/abilities/` (cost, dice, stat, range); add it to a preset in `entities/stats/` and set per-dungeon `uses` there |
 | InputController | Everyone | single owner of raw input — subscribe, never read `Input` or add `_input` |
 | InputController | Camera rig | `camera_rotate_requested(steps)`, `camera_zoom_requested(steps)` |
 | InputController | Movement | `move_axis_changed(Vector2)`, screen-space, deadzoned |
 | InputController | Combat / exploration | `cell_hovered(cell)`, `cell_selected(cell)`, `confirm_pressed`, `cancel_pressed`, `pause_pressed` |
 | Anything that tweens | InputController | `lock(reason)` / `release(reason)` while a tween or transition owns the screen |
 
-Encounter dict keys: `id`, `enemies` (`id`,`name`,`max_hp`,`speed`), `is_boss`.
+Encounter dict keys: `id`, `enemies` (`id`, `name`, `stats` as a `CharacterStats` preset from `entities/stats/`), `is_boss`.
 
 Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `pause`,
 `select`, `camera_rotate_*`, `camera_zoom_*`. Bind to the action, never to a keycode, and
@@ -59,7 +63,8 @@ Grid (`levels/grid/`): `GridModel` is the single source of truth for each cell's
 - **Clicks** arrive on `EventBus.cell_clicked` already filtered to the map, with `info` from
   `GridModel.describe(cell)`: `cell`, `in_bounds`, `terrain`, `walkable`, `occupants`.
 - **Pathfinding** treats walls and other occupants as blocked, but never the two ends.
-  With no grid loaded it falls back to the old direct-step stub, which combat relies on for now.
+  With no grid loaded it falls back to a straight step-by-step route over open floor, one
+  cell per step, so `MoveCommand`'s per-step move budget still holds.
 - **Looks**: `TileAtlas` maps terrain to atlas rows (`TOP_ROW`) and picks the variant per
   cell (`variant`). New art or autotiling goes there, not into `TileType`.
 

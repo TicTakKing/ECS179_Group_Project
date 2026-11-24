@@ -1,15 +1,23 @@
 extends Node
 ## Singleton party roster.
 
+const FIGHTER := preload("res://entities/stats/fighter.tres")
+
 var members: Array[PartyMemberData] = []
 var _snapshot: Array[PartyMemberData] = []
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if members.is_empty():
-		add_member(PartyMemberData.new(&"hero", "Hero", 20, 12))
+	EventBus.dungeon_loaded.connect(_on_dungeon_loaded)
+	reset()
 
+
+## Back to the starting party (new game).
+func reset() -> void:
+	members.clear()
+	_snapshot.clear()
+	add_member(PartyMemberData.new(&"hero", "Hero", FIGHTER))
 
 
 func add_member(member: PartyMemberData) -> void:
@@ -19,23 +27,6 @@ func add_member(member: PartyMemberData) -> void:
 			return
 	members.append(member)
 	EventBus.party_changed.emit()
-
-
-func remove_member(member_id: StringName) -> void:
-	for i in members.size():
-		if members[i].id == member_id:
-			members.remove_at(i)
-			EventBus.party_changed.emit()
-			return
-
-
-func is_party_wiped() -> bool:
-	if members.is_empty():
-		return true
-	for member in members:
-		if not member.is_knocked_out():
-			return false
-	return true
 
 
 func heal_party_after_combat() -> void:
@@ -62,3 +53,10 @@ func restore_snapshot() -> void:
 
 func has_snapshot() -> bool:
 	return not _snapshot.is_empty()
+
+
+## A fresh dungeon, from the start or down the stairs, restocks every limited ability
+func _on_dungeon_loaded(_dungeon_data: Resource) -> void:
+	for member in members:
+		member.refill_uses()
+	EventBus.party_changed.emit()
