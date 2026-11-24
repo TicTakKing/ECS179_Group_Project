@@ -19,6 +19,24 @@ func _ready() -> void:
 	model_thread.start(_generate.bind(_input_image, _kernel_size,64, 64, 3))
 
 
+# Called every frame. 'delta' is the elapsed time since the previous frame.
+func _process(_delta: float) -> void:
+	if loaded:
+		return
+	
+	if not mutex.try_lock():
+		return
+	
+	if not generated:
+		mutex.unlock()
+		return
+	
+	model_thread.wait_to_finish()
+	mutex.unlock()
+	
+	loaded = true
+	return
+
 
 func _generate(template : Image, size : int, width : int, height : int, processor_seed : int):
 	mutex.lock()
