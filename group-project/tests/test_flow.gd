@@ -1,0 +1,267 @@
+extends SceneTree
+## Headless checks for game flow, combat rules, menus. Exits 1 on any failure.
+## Run from the repo root: godot --headless --path group-project --script res://tests/test_flow.gd
+
+const CHARACTER_SCENE := preload("res://entities/Character.tscn")
+const TurnQueueScript := preload("res://combat/turn_queue.gd")
+const SWORD := preload("res://combat/abilities/sword.tres")
+const POTION := preload("res://combat/abilities/health_potion.tres")
+
+var _failures := 0
+## Loaded at runtime: they use the Pathfinder / EventBus autoloads, which --script mode registers after compile.
+var MoveCommandScript: GDScript
+var AbilityCommandScript: GDScript
+var gm: Node
+var bus: Node
+var party: Node
+
+
+func _initialize() -> void:
+	seed(179)
+	change_scene_to_file("res://common/scenes/main.tscn")
+	await process_frame
+	await process_frame
+	gm = root.get_node("GameManager")
+	bus = root.get_node("EventBus")
+	party = root.get_node("PartyManager")
+	MoveCommandScript = load("res://combat/commands/move_command.gd")
+	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
+
+	_test_ability_rules()
+	_test_turn_resources()
+	_test_initiative_order()
+	_test_status_ticks_and_expires()
+	_test_snapshot_keeps_uses()
+	_test_dungeon_refills_uses()
+	_test_talk_ignored_outside_exploration()
+	await _test_pause_mid_fight_resumes()
+	await _test_retry_refights_same_enemy()
+	await _test_menus_follow_state()
+	await _test_restart_game()
+	await _test_player_turn_api()
+
+	print("Flow tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
+	quit(1 if _failures > 0 else 0)
+
+
+func _check(passed: bool, label: String) -> void:
+	if not passed:
+		_failures += 1
+		push_error("FAIL: " + label)
+
+
+## Test archetype: hp max HP, +2 STR, no armor, move 4, Sword plus 2 potions
+func _stats(hp := 20) -> CharacterStats:
+	var stats := CharacterStats.new()
+	stats.base_hp = hp - 2 * CharacterStats.HP_PER_STRENGTH
+	stats.strength = 2
+	stats.move_range = 4
+	stats.abilities = [SWORD, POTION]
+	stats.uses[POTION] = 2
+	return stats
+
+
+## Hits far harder than the starting Fighter and can't be killed in time, so a fight against it is always lost
+func _ogre() -> Dictionary:
+	var stats := _stats(400)
+	stats.strength = 10
+	return {"enemies": [{"id": &"ogre", "name": "Ogre", "stats": stats}]}
+
+
+func _fighter(display_name: String, cell: Vector2i, hp := 20) -> Character:
+	var actor := CHARACTER_SCENE.instantiate() as Character
+	root.add_child(actor)
+	actor.setup(PartyMemberData.new(StringName(display_name), display_name, _stats(hp)), cell)
+	return actor
+
+
+func _test_ability_rules() -> void:
+	var a := _fighter("A", Vector2i(0, 0))
+	var b := _fighter("B", Vector2i(0, 2))
+	var rng := RandomNumberGenerator.new()
+
+	var far = AbilityCommandScript.new(a, b, SWORD)
+	_check(not far.can_execute(), "sword can't hit 2 tiles away")
+	b.cell = Vector2i(0, 1)
+	for i in 50:
+		var roll: int = SWORD.roll(a.data.stats, rng).total
+		_check(roll >= 4 and roll <= 14, "2d6+2 rolls 4..14, got %d" % roll)
+	a.start_turn()
+	far.execute()
+	_check(b.data.hp < 20, "adjacent sword hit deals damage")
+
+	a.data.hp = 5
+	var potion = AbilityCommandScript.new(a, a, POTION)
+	potion.execute()
+	a.start_turn()
+	potion.execute()
+	_check(a.data.hp > 5 and a.data.hp <= 20, "potions heal, capped at max HP")
+	_check(not a.data.can_use(POTION), "2 potions used up")
+	var hp_before := a.data.hp
+	a.start_turn()
+	potion.execute()
+	_check(a.data.hp == hp_before, "third potion does nothing")
+	_check(not AbilityCommandScript.new(a, b, POTION).can_execute(), "potion is self-only (range 0)")
+	a.free()
+	b.free()
+
+
+func _test_turn_resources() -> void:
+	var a := _fighter("A", Vector2i(0, 0))
+	var b := _fighter("B", Vector2i(0, 1), 100)
+	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "no actions before turn starts")
+	a.start_turn()
+	var sword = AbilityCommandScript.new(a, b, SWORD)
+	sword.execute()
+	_check(not sword.can_execute(), "only one action per turn")
+	_check(AbilityCommandScript.new(a, a, POTION).can_execute(), "bonus action still free after attacking")
+
+	a.cell = Vector2i(5, 5)
+	_check(not MoveCommandScript.new(a, Vector2i(10, 5)).can_execute(), "can't move 5 with move range 4")
+	MoveCommandScript.new(a, Vector2i(7, 5)).execute()
+	MoveCommandScript.new(a, Vector2i(7, 7)).execute()
+	_check(a.cell == Vector2i(7, 7) and a.moves_left == 0, "move, then move again, within budget")
+	_check(not MoveCommandScript.new(a, Vector2i(7, 8)).can_execute(), "no moves left")
+	a.free()
+	b.free()
+
+
+func _test_initiative_order() -> void:
+	var slow := _fighter("Slow", Vector2i.ZERO)
+	var fast := _fighter("Fast", Vector2i.ZERO)
+	slow.initiative = 3
+	fast.initiative = 18
+	var queue = TurnQueueScript.new([slow, fast] as Array[Character])
+	_check(queue.next_actor() == fast and queue.next_actor() == slow, "higher initiative goes first")
+	slow.free()
+	fast.free()
+
+
+func _test_status_ticks_and_expires() -> void:
+	var a := _fighter("A", Vector2i.ZERO)
+	var poison := StatusEffectData.new()
+	poison.hp_per_turn = -3
+	poison.duration_turns = 2
+	a.apply_status(poison)
+	a.tick_status_effects()
+	a.tick_status_effects()
+	a.tick_status_effects()
+	_check(a.data.hp == 14, "poison 3/turn for 2 turns = 6 damage, got %d" % (20 - a.data.hp))
+	_check(a.status_effects.is_empty(), "expired status is removed")
+	_check(poison.duration_turns == 2, "shared status resource untouched")
+	a.free()
+
+
+func _test_snapshot_keeps_uses() -> void:
+	var hero: PartyMemberData = party.members[0]
+	hero.spend_use(POTION)
+	party.take_snapshot()
+	hero.spend_use(POTION)
+	party.restore_snapshot()
+	_check(party.members[0].uses_left[POTION] == 1, "retry restores potion count")
+	party.members[0].refill_uses()
+
+
+func _test_dungeon_refills_uses() -> void:
+	var hero: PartyMemberData = party.members[0]
+	hero.spend_use(POTION)
+	gm.load_dungeon(DungeonData.new())
+	_check(hero.uses_left[POTION] == 2, "new dungeon refills ability uses")
+
+
+func _test_talk_ignored_outside_exploration() -> void:
+	var runner := current_scene.get_node("DialogueRunner")
+	gm.change_state(gm.State.COMBAT)
+	runner.request_talk(&"rook")
+	_check(gm.current_state == gm.State.COMBAT, "talk request ignored mid-fight")
+	gm.change_state(gm.State.EXPLORATION)
+
+
+func _test_pause_mid_fight_resumes() -> void:
+	bus.encounter_started.emit({})
+	await create_timer(0.3).timeout
+	gm.request_pause()
+	var combat := current_scene.get_node("Combat")
+	var fighters := combat.get_child_count()
+	var hp_paused: int = party.members[0].hp
+	await create_timer(0.6).timeout
+	_check(fighters > 0 and combat.get_child_count() == fighters, "fighters survive pause")
+	_check(party.members[0].hp == hp_paused, "no turns run while paused")
+	gm.resume_from_pause()
+	_check(gm.current_state == gm.State.COMBAT, "resume returns to combat")
+	_check(await _wait_until_not_combat(), "fight finishes after resume (no soft-lock)")
+	if gm.current_state == gm.State.GAME_OVER:
+		current_scene.request_retry()
+		await _wait_until_not_combat()
+	party.heal_party_after_combat()
+
+
+func _test_retry_refights_same_enemy() -> void:
+	bus.encounter_started.emit(_ogre())
+	await _wait_until_not_combat()
+	_check(gm.current_state == gm.State.GAME_OVER, "hero loses to ogre")
+	current_scene.request_retry()
+	await process_frame
+	var enemies: Array = current_scene.get_node("Combat")._enemies
+	_check(enemies.size() == 1 and enemies[0].data.display_name == "Ogre", "retry re-fights the ogre")
+
+
+func _wait_until_not_combat() -> bool:
+	for i in 200:
+		if gm.current_state != gm.State.COMBAT:
+			return true
+		await create_timer(0.05).timeout
+	return false
+
+
+func _test_menus_follow_state() -> void:
+	await _wait_until_not_combat()  # the retried ogre fight ends in GAME_OVER
+	var menus := current_scene.get_node("UI/Menus")
+	_check(menus.get_node("GameOverMenu").visible, "game over menu shows on GAME_OVER")
+	_check(not menus.get_node("PauseMenu").visible, "pause menu hidden on GAME_OVER")
+	var esc := InputEventAction.new()
+	esc.action = &"ui_cancel"
+	esc.pressed = true
+	menus._unhandled_input(esc)
+	_check(gm.current_state == gm.State.GAME_OVER, "Esc does nothing on game over")
+
+
+func _test_restart_game() -> void:
+	party.members[0].hp = 3
+	var old_main := current_scene
+	gm.restart_game()
+	await process_frame
+	await process_frame
+	_check(gm.current_state == gm.State.EXPLORATION, "restart returns to exploration")
+	_check(current_scene != old_main and current_scene.name == "Main", "restart reloads main scene")
+	_check(party.members.size() == 1 and party.members[0].hp == party.members[0].max_hp, "restart resets the party")
+	var menus := current_scene.get_node("UI/Menus")
+	_check(not menus.get_node("GameOverMenu").visible, "menus hidden after restart")
+
+
+func _test_player_turn_api() -> void:
+	var combat := current_scene.get_node("Combat")
+	combat.auto_play_party = false
+	bus.encounter_started.emit({"enemies": [{"id": &"dummy", "name": "Dummy", "stats": _stats(999)}]})
+	for i in 100:
+		if combat.current_actor != null and combat.current_actor.is_player_side:
+			break
+		await create_timer(0.05).timeout
+	var hero: Character = combat.current_actor
+	_check(hero != null and hero.is_player_side, "combat waits on the player's turn")
+	if hero == null:
+		return
+	var dummy: Character = combat._enemies[0]
+	dummy.cell = hero.cell + Vector2i(0, 3)  # fixed spot, whoever rolled higher initiative
+	_check(not combat.use_ability(SWORD, dummy), "out-of-range attack refused")
+	_check(combat.move_current(hero.cell + Vector2i(0, 2)), "move next to the enemy")
+	var hp_before := dummy.data.hp
+	_check(combat.use_ability(SWORD, dummy) and dummy.data.hp < hp_before, "attack after moving")
+	_check(not combat.use_ability(SWORD, dummy), "second attack refused")
+	await create_timer(0.5).timeout
+	_check(combat.current_actor == hero, "turn holds until end_turn")
+	combat.end_turn()
+	await create_timer(0.1).timeout
+	_check(combat.current_actor != hero, "end_turn passes the turn")
+	gm.change_state(gm.State.EXPLORATION)
+	combat.auto_play_party = true

@@ -10,6 +10,12 @@ var data: PartyMemberData
 var cell: Vector2i = Vector2i.ZERO
 var is_player_side: bool = true
 var status_effects: Array = []
+## Rolled once per battle by CombatManager (d20 + DEX).
+var initiative: int = 0
+## Per-turn resources (Combat Rules): reset by start_turn().
+var has_action: bool = false
+var has_bonus_action: bool = false
+var moves_left: int = 0
 
 
 func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_side: bool = true) -> void:
@@ -21,24 +27,23 @@ func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_s
 	hp_changed.emit(data.hp, data.max_hp)
 
 
-func apply_status(effect) -> void:
+func apply_status(effect: StatusEffectData) -> void:
 	if effect == null:
 		return
-	status_effects.append(effect)
+	# Copy so counting down duration doesn't change the shared resource.
+	status_effects.append(effect.duplicate())
 	print("[Character] %s gained status %s" % [name, String(effect.id)])
 
 
-
+## Called once at the start of this character's turn.
 func tick_status_effects() -> void:
-	## Call once per turn from CombatManager when status logic is filled in.
 	for effect in status_effects:
-		if effect.hp_per_turn != 0:
-			if effect.hp_per_turn < 0:
-				apply_damage(-effect.hp_per_turn)
-			else:
-				if data:
-					data.hp = mini(data.max_hp, data.hp + effect.hp_per_turn)
-					hp_changed.emit(data.hp, data.max_hp)
+		if effect.hp_per_turn < 0:
+			apply_damage(-effect.hp_per_turn)
+		elif effect.hp_per_turn > 0:
+			heal(effect.hp_per_turn)
+		effect.duration_turns -= 1
+	status_effects = status_effects.filter(func(e): return e.duration_turns > 0)
 
 
 
@@ -56,12 +61,41 @@ func apply_damage(amount: int) -> void:
 		knocked_out.emit()
 
 
-func heal_full() -> void:
+## Lands an attack's raw damage after this unit's armor, returning what got through
+func take_hit(raw: int) -> int:
+	if data == null:
+		push_error("Character.take_hit: call setup() first")
+		return 0
+	var dealt := data.stats.damage_taken(raw)
+	apply_damage(dealt)
+	return dealt
+
+
+func heal(amount: int) -> void:
 	if data == null:
 		return
-	data.heal_full()
+	data.heal(amount)
 	hp_changed.emit(data.hp, data.max_hp)
 
 
-func get_speed() -> int:
-	return data.speed if data else 0
+func start_turn() -> void:
+	has_action = true
+	has_bonus_action = true
+	moves_left = data.move_range
+
+
+func can_pay(cost: AbilityData.Cost) -> bool:
+	match cost:
+		AbilityData.Cost.ACTION:
+			return has_action
+		AbilityData.Cost.BONUS_ACTION:
+			return has_bonus_action
+		_:
+			return has_action and has_bonus_action
+
+
+func pay(cost: AbilityData.Cost) -> void:
+	if cost != AbilityData.Cost.BONUS_ACTION:
+		has_action = false
+	if cost != AbilityData.Cost.ACTION:
+		has_bonus_action = false

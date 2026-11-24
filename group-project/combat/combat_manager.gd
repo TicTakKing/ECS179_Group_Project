@@ -1,15 +1,27 @@
 extends Node3D
-## Runs battles via TurnQueue + CommandQueue. Actions come from AIPort (stub → real AI later).
+## Runs battles via TurnQueue + CommandQueue (Combat Rules 11/10: initiative, action / bonus / move).
+## Enemy turns come from AIPort. Player turns: combat UI calls move_current / use_ability / end_turn.
 
 const CHARACTER_SCENE := preload("res://entities/Character.tscn")
 const TurnQueueScript := preload("res://combat/turn_queue.gd")
 const AIPortScript := preload("res://combat/ai_port.gd")
+const MoveCommandScript := preload("res://combat/commands/move_command.gd")
+const AbilityCommandScript := preload("res://combat/commands/ability_command.gd")
 const TURN_DELAY_SEC := 0.2
 
+signal _player_turn_ended
+
+## Until combat UI exists, party members auto-act like enemies. Combat UI sets this false.
+@export var auto_play_party: bool = true
+
+## Whose turn it is (null between turns). UI reads this.
+var current_actor: Character
 var _party: Array[Character] = []
 var _enemies: Array[Character] = []
 var _queue = TurnQueueScript.new()
 var _running: bool = false
+## Bumped per battle so a stale loop from an aborted battle can't keep running.
+var _battle_id: int = 0
 
 
 func _ready() -> void:
@@ -25,19 +37,23 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_clear_fighters()
 	_spawn_party()
 	_spawn_enemies(encounter_data)
+	for actor in _all_combatants():
+		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
 	_queue.reset(_all_combatants())
 	_running = true
+	_battle_id += 1
+	var battle := _battle_id
 	var is_boss := bool(encounter_data.get("is_boss", false))
 	print(
 		"[Combat] start | party=%d enemies=%d boss=%s"
 		% [_party.size(), _enemies.size(), is_boss]
 	)
 
-	while _running:
+	while _running and battle == _battle_id:
 		if _living_count(_enemies) == 0:
 			_finish(true, is_boss)
 			return
-		if _living_count(_party) == 0 or PartyManager.is_party_wiped():
+		if _living_count(_party) == 0:
 			_finish(false, is_boss)
 			return
 
@@ -46,28 +62,58 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			_finish(false, is_boss)
 			return
 
+		current_actor = actor
+		actor.start_turn()
 		actor.tick_status_effects()
-		_take_turn(actor)
-		await get_tree().create_timer(TURN_DELAY_SEC).timeout
+		if not actor.is_knocked_out():
+			EventBus.turn_started.emit(actor)
+			if actor.is_player_side and not auto_play_party:
+				await _player_turn_ended
+			else:
+				_take_turn(actor)
+		current_actor = null
+		# process_always=false: the timer freezes while the game is paused.
+		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
 
+
+## Player turn API (combat UI). Each returns false and spends nothing if the move/ability isn't allowed.
+func move_current(cell: Vector2i) -> bool:
+	return _run_player_command(MoveCommandScript.new(current_actor, cell))
+
+
+func use_ability(ability: AbilityData, target: Character) -> bool:
+	return _run_player_command(AbilityCommandScript.new(current_actor, target, ability))
+
+
+func end_turn() -> void:
+	if _is_player_turn():
+		_player_turn_ended.emit()
+
+
+func _is_player_turn() -> bool:
+	return _running and current_actor != null and current_actor.is_player_side and not auto_play_party
+
+
+func _run_player_command(command) -> bool:
+	if not _is_player_turn() or not command.can_execute():
+		return false
+	command.execute()
+	if _living_count(_enemies) == 0:
+		end_turn()
+	return true
 
 
 func _on_state_changed(new_state: int) -> void:
-	if new_state != GameManager.State.COMBAT and _running:
+	# PAUSE keeps the fight alive; it resumes on unpause.
+	if new_state not in [GameManager.State.COMBAT, GameManager.State.PAUSE] and _running:
 		_running = false
+		_player_turn_ended.emit()  # release a loop waiting on the player
 		_clear_fighters()
 
 
 func _take_turn(actor: Character) -> void:
 	var foes: Array[Character] = _enemies if actor.is_player_side else _party
-	var allies: Array[Character] = _party if actor.is_player_side else _enemies
-	var commands
-	if actor.is_player_side:
-		# Until combat UI exists, auto-act like a simple ally AI.
-		commands = AIPortScript.build_player_auto_turn(actor, foes)
-	else:
-		commands = AIPortScript.build_turn(actor, allies, foes)
-	commands.execute_all()
+	AIPortScript.build_turn(actor, foes).execute_all()
 
 
 func _finish(won: bool, was_boss: bool = false) -> void:
@@ -97,17 +143,13 @@ func _spawn_party() -> void:
 
 
 func _spawn_enemies(encounter_data: Dictionary) -> void:
-	var specs: Array = encounter_data.get(
-		"enemies",
-		[{"id": &"slime_1", "name": "Slime", "max_hp": 12, "speed": 8}]
-	)
+	var specs: Array = encounter_data.get("enemies", EncounterData.slime_default().enemies)
 	var col := 0
 	for spec in specs:
 		var data := PartyMemberData.new(
 			spec.get("id", &"enemy"),
 			spec.get("name", "Enemy"),
-			int(spec.get("max_hp", 10)),
-			int(spec.get("speed", 8)),
+			spec.get("stats", EncounterData.SLIME),
 		)
 		var actor := CHARACTER_SCENE.instantiate() as Character
 		add_child(actor)

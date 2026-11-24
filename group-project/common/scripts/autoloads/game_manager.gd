@@ -100,6 +100,14 @@ func declare_game_over() -> bool:
 	return change_state(State.GAME_OVER)
 
 
+## New game from the start: fresh party, scene reloaded, back to exploring.
+func restart_game() -> void:
+	PartyManager.reset()
+	change_state(State.MAIN_MENU)
+	get_tree().reload_current_scene()
+	change_state(State.EXPLORATION)
+
+
 func load_dungeon(data) -> void:
 	current_dungeon = data
 	EventBus.dungeon_loaded.emit(data)
