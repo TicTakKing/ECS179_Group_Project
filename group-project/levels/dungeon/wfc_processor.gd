@@ -1,4 +1,5 @@
 class_name WFCProcessor extends Node
+
 var _input_image: Image
 var _kernel_size : int
 var _output_image : Image
@@ -8,6 +9,9 @@ var mutex : Mutex
 var generated : bool
 var loaded : bool
 
+
+
+# Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	model_thread = Thread.new()
 	mutex = Mutex.new()
@@ -16,7 +20,6 @@ func _ready() -> void:
 	mutex.lock()
 	generated = false
 	mutex.unlock()
-	model_thread.start(_generate.bind(_input_image, _kernel_size,64, 64, 3))
 
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
@@ -36,6 +39,17 @@ func _process(_delta: float) -> void:
 	
 	loaded = true
 	return
+
+
+func set_inputs(input_image: Image, kernel_size : int):
+	mutex.lock()
+	_input_image = input_image
+	_kernel_size = kernel_size
+	mutex.unlock()
+
+
+func generate(width : int, height : int, processor_seed : int):
+	model_thread.start(_generate.bind(_input_image, _kernel_size, width, height, processor_seed))
 
 
 func _generate(template : Image, size : int, width : int, height : int, processor_seed : int):
