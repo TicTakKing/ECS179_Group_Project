@@ -13,12 +13,20 @@ extends Node
 ##   runner.play()
 ##
 ## A choice's function runs when it's picked, and can queue more lines (they play next).
+##
+## NPC conversations live in dialogue/<npc_id>.json instead of code; request_talk loads them into
+## this same queue. See dialogue/README.md for the format.
 
 const ARCHER := preload("res://entities/stats/archer.tres")
 const MAGE := preload("res://entities/stats/mage.tres")
 const OUTCOME_RECRUIT := &"recruit"
 const OUTCOME_COMBAT := &"combat"
 const OUTCOME_LEAVE := &"leave"
+## One file per NPC, same id as their character file. NPCs without one use DEFAULT_DIALOGUE.
+const DIALOGUE_FILE := "res://dialogue/%s.json"
+const DEFAULT_DIALOGUE := "res://dialogue/default.json"
+## The dialogue box has room for two choices on its row.
+const MAX_CHOICES := 2
 
 var _queue: Array[Dictionary] = []
 var _current: Dictionary = {}
@@ -26,6 +34,11 @@ var _current: Dictionary = {}
 var _npc_id: StringName = &""
 var _npc: PartyMemberData = null
 var _outcome: StringName = OUTCOME_LEAVE
+## The loaded dialogue file's sections, for "goto".
+var _sections: Dictionary = {}
+var _file := ""
+## True from play() until the talk ends, so ending twice is harmless.
+var _active := false
 
 
 # -- queueing ----------------------------------------------------------------------------
@@ -37,6 +50,9 @@ func say(speaker: String, text: String) -> void:
 
 ## Queues a line with choices: options is [[label, function or null], ...].
 func ask(speaker: String, text: String, options: Array) -> void:
+	if options.size() > MAX_CHOICES:
+		push_error("DialogueRunner: \"%s\" has %d choices, the box fits %d" % [text, options.size(), MAX_CHOICES])
+		options = options.slice(0, MAX_CHOICES)
 	_queue.append({"speaker": speaker, "text": text, "options": options})
 
 
@@ -51,21 +67,35 @@ func play() -> bool:
 		_queue.clear()
 		return false
 	_outcome = OUTCOME_LEAVE
+	_active = true
 	EventBus.dialogue_started.emit(_npc_id)
 	_next()
 	return true
 
 
-## Talk to an NPC from entities/characters/<npc_id>.tres: queues the default join-or-fight
-## conversation and plays it. Queue your own lines first and call play() instead to customize.
+## Talk to an NPC: loads dialogue/<npc_id>.json (or dialogue/default.json) into the queue and plays it.
+## The NPC comes from entities/characters/<npc_id>.tres.
 func request_talk(npc_id: StringName) -> void:
 	if not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
 	talk_to(npc_id)
-	var npc_name := _npc.display_name
-	say(npc_name, "Another one lost down here? I could watch your back... if you're worth following.")
-	ask(npc_name, "So, what'll it be?", [["Yeah, join me", recruit], ["I don't need you", fight]])
-	play()
+	if queue_file(DIALOGUE_FILE % String(npc_id)) or queue_file(DEFAULT_DIALOGUE):
+		play()
+
+
+## Queues a dialogue file's "start" section. False if the file is missing or broken.
+## Format: see dialogue/README.md.
+func queue_file(path: String) -> bool:
+	if not ResourceLoader.exists(path):
+		return false
+	var file := load(path) as JSON
+	if file == null or not file.data is Dictionary or not file.data.has("start"):
+		push_error("DialogueRunner: %s needs a \"start\" section" % path)
+		return false
+	_sections = file.data
+	_file = path
+	_queue_section("start")
+	return true
 
 
 ## Sets who recruit() and fight() act on, without queueing anything.
@@ -142,6 +172,11 @@ func fight() -> void:
 	})
 
 
+## Ends the talk after the current line, back to exploring. Use as a choice: ["Bye", runner.leave].
+func leave() -> void:
+	_queue.clear()
+
+
 ## Shortcuts that skip the rest of the conversation (tests, debug keys).
 func choose_recruit() -> void:
 	if is_talking():
@@ -169,12 +204,58 @@ func _next() -> void:
 	EventBus.dialogue_line.emit(current_line())
 
 
+# -- dialogue files ------------------------------------------------------------------------
+
+## Replaces whatever is still queued with a section of the loaded file.
+func _goto(section: String) -> void:
+	_queue.clear()
+	_queue_section(section)
+
+
+func _queue_section(section: String) -> void:
+	if not _sections.has(section):
+		push_error("DialogueRunner: %s has no section \"%s\"" % [_file, section])
+		return
+	for step in _sections[section]:
+		if not step is Dictionary:
+			continue
+		var speaker := String(step.get("speaker", _npc.display_name if _npc else ""))
+		if step.has("say"):
+			say(speaker, String(step["say"]))
+		elif step.has("ask"):
+			var options: Array = []
+			for choice in step.get("choices", []):
+				options.append([String(choice.get("label", "...")), _action(choice)])
+			ask(speaker, String(step["ask"]), options)
+		elif step.has("do") or step.has("goto"):
+			run(_action(step))
+
+
+## What a choice or step does: "do" (recruit / fight / leave), then "goto" another section.
+func _action(entry: Dictionary) -> Callable:
+	var actions: Dictionary = {"recruit": recruit, "fight": fight, "leave": leave}
+	var deed := String(entry.get("do", ""))
+	var target := String(entry.get("goto", ""))
+	if deed != "" and not actions.has(deed):
+		push_error("DialogueRunner: %s uses unknown \"do\": \"%s\"" % [_file, deed])
+	return func() -> void:
+		if actions.has(deed):
+			actions[deed].call()
+		if target != "" and GameManager.is_state(GameManager.State.DIALOGUE):
+			_goto(target)
+
+
 ## Clears the talk. Leaves the state to the caller (exploring after a talk, combat after fight()).
 func _end() -> void:
+	if not _active:
+		_queue.clear()
+		return
+	_active = false
 	_queue.clear()
 	_current = {}
 	_npc = null
 	_npc_id = &""
+	_sections = {}
 	EventBus.dialogue_finished.emit(_outcome)
 
 

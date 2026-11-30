@@ -42,6 +42,7 @@ func _initialize() -> void:
 	_test_talk_ignored_outside_exploration()
 	_test_pause_party_panel()
 	_test_dialogue_queue()
+	_test_dialogue_files()
 	_test_character_definitions()
 	await _test_pause_mid_fight_resumes()
 	await _test_retry_refights_same_enemy()
@@ -293,13 +294,35 @@ func _test_dialogue_queue() -> void:
 	_check(gm.current_state == gm.State.EXPLORATION and not box.visible, "the talk ends when the queue runs out")
 	_check(party.members.size() == 1, "nobody joins unless you pick recruit")
 
+	bus.dialogue_line.disconnect(on_line)
+	party.reset()
+
+
+## NPC conversations come from dialogue/<id>.json, with goto between sections and do-actions.
+func _test_dialogue_files() -> void:
+	party.reset()
+	var runner := current_scene.get_node("DialogueRunner")
 	runner.request_talk(&"rook")
-	_check(runner.current_line()["speaker"] == "Rook", "request_talk queues the NPC's default lines")
+	_check(runner.current_line()["speaker"] == "Rook" and runner.current_line()["text"].begins_with("Easy."),
+			"request_talk plays dialogue/rook.json from its start section")
+	runner.advance()
+	_check(runner.current_line()["choices"] == ["Yeah, join me", "Who are you?"], "choices come from the file")
+	runner.choose(1)
+	_check(runner.current_line()["text"].begins_with("Name's Rook"), "goto jumps to another section")
 	runner.advance()
 	runner.choose(0)
-	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2 and party.members[1].display_name == "Rook",
-			"picking recruit adds them and ends the talk")
-	bus.dialogue_line.disconnect(on_line)
+	_check(runner.current_line()["text"] == "Good. Stay out of my line of fire.", "a choice can goto a section that keeps talking")
+	runner.advance()
+	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: recruit adds them, then the talk ends")
+
+	runner.request_talk(&"mira")
+	runner.advance()
+	runner.choose(1)
+	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: leave ends the talk without recruiting")
+
+	runner.request_talk(&"slime")
+	_check(runner.current_line()["text"].begins_with("Another one lost"), "an NPC without a file uses dialogue/default.json")
+	runner.choose_recruit()
 	party.reset()
 
 
