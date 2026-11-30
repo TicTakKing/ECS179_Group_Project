@@ -4,12 +4,17 @@ extends Node
 @onready var world: Node = $World
 @onready var combat: Node = $Combat
 @onready var dialogue_runner: Node = $DialogueRunner
+@onready var input_controller: InputController = $InputController
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}
 
 
 func _ready() -> void:
+	# Main owns both the world and the input, so it is the one place that joins them.
+	var cursor := world.get_node_or_null(^"CellCursor") as CellCursor
+	if cursor != null:
+		cursor.bind_input(input_controller)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)

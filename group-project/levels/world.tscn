@@ -1,7 +1,9 @@
 [gd_scene format=3 uid="uid://b018wjslgodn2"]
 
 [ext_resource type="Script" uid="uid://dq3ax5lpps1ei" path="res://levels/camera_rig.gd" id="1_camera"]
-[ext_resource type="Script" uid="uid://clgfqlsiilqxl" path="res://levels/fake_grid.gd" id="2_grid"]
+[ext_resource type="Script" path="res://levels/grid/grid_renderer.gd" id="2_grid"]
+[ext_resource type="Script" path="res://levels/grid/tile_controller.gd" id="5_tiles"]
+[ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
 [ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
 [ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/archer_frames.tres" id="4_archer"]
 
@@ -33,7 +35,7 @@ script = ExtResource("1_camera")
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=277084582]
 
-[node name="FakeGrid" type="MeshInstance3D" parent="." unique_id=1900100201]
+[node name="GridRenderer" type="MeshInstance3D" parent="." unique_id=1900100201]
 script = ExtResource("2_grid")
 
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
@@ -62,4 +64,11 @@ frames = ExtResource("4_archer")
 animation = &"idle_left"
 cell = Vector2i(14, 4)
 
-[node name="TileController" type="Node" parent="." unique_id=137734500]
+[node name="TileController" type="Node" parent="." node_paths=PackedStringArray("renderer", "characters") unique_id=137734500]
+script = ExtResource("5_tiles")
+renderer = NodePath("../GridRenderer")
+characters = NodePath("../Characters")
+
+[node name="CellCursor" type="Node" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734501]
+script = ExtResource("6_cursor")
+tile_controller = NodePath("../TileController")
