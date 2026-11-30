@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_ability_rules()
 	_test_turn_resources()
 	_test_ai_paths_around_walls()
+	_test_moves_blocked_by_fighters()
 	_test_initiative_order()
 	_test_status_ticks_and_expires()
 	_test_snapshot_keeps_uses()
@@ -161,6 +162,24 @@ func _test_ai_paths_around_walls() -> void:
 	enemy.free()
 	hero.free()
 	blocker.free()
+
+
+## A player move can't end on another fighter, and routes around one standing in the way.
+func _test_moves_blocked_by_fighters() -> void:
+	var world_grid: GridModel = pathfinder.get_grid()
+	pathfinder.set_grid(GridModel.new(Rect2i(0, 0, 7, 5)))
+
+	var hero := _fighter("Hero", Vector2i(0, 2))
+	var blocked: Dictionary[Vector2i, bool] = {Vector2i(1, 2): true}
+	hero.start_turn()
+	_check(not MoveCommandScript.new(hero, Vector2i(1, 2), blocked).can_execute(), "can't end a move on another fighter")
+	var around = MoveCommandScript.new(hero, Vector2i(2, 2), blocked)
+	_check(around.can_execute(), "can walk around a fighter in the way")
+	around.execute()
+	_check(hero.cell == Vector2i(2, 2) and hero.moves_left == 0, "the detour costs 4 moves, got %d left" % hero.moves_left)
+
+	pathfinder.set_grid(world_grid)
+	hero.free()
 
 
 func _test_initiative_order() -> void:
