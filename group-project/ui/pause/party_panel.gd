@@ -13,8 +13,10 @@ const SLOT_WIDTH := 160
 ## The strip of four small boxes, and where it sits on screen.
 const STRIP_REGION := Rect2(0, 16, 640, 33)
 const STRIP_Y := 447
-## A small box's name plate, inside its 160px slot.
-const PLATE_RECT := Rect2(10, 7, 114, 21)
+## A small box's name plate, inside its 160px slot. Text sits left-aligned like the mockup.
+const PLATE_RECT := Rect2(13, 7, 110, 21)
+## The "Stats" caption above the strip's left end.
+const CAPTION_RECT := Rect2(5, 424, 100, 20)
 
 ## Big boxes: the leftmost has no left edge, the rightmost no right edge.
 const BIG_LEFT := Rect2(16, 80, 161, 241)
@@ -144,11 +146,16 @@ func _on_visibility_changed() -> void:
 
 
 func _build_strip() -> void:
+	var caption := _label(HORIZONTAL_ALIGNMENT_LEFT)
+	caption.text = "Stats"
+	caption.position = CAPTION_RECT.position
+	caption.size = CAPTION_RECT.size
+	add_child(caption)
 	var strip := _sprite(STRIP_REGION)
 	strip.position = Vector2(0, STRIP_Y)
 	add_child(strip)
 	for i in SLOTS:
-		var label := _label(HORIZONTAL_ALIGNMENT_CENTER)
+		var label := _label(HORIZONTAL_ALIGNMENT_LEFT)
 		label.position = Vector2(i * SLOT_WIDTH, STRIP_Y) + PLATE_RECT.position
 		label.size = PLATE_RECT.size
 		add_child(label)
@@ -210,8 +217,7 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	]
 	for i in lines.size():
 		_stat_labels[slot][i].text = lines[i]
-	# No portrait art yet: the frame stays empty until Macie's dialogue sprites land.
-	_portraits[slot].texture = null
+	_portraits[slot].texture = member.portrait  # null until the character file has one
 
 
 func _signed(value: int) -> String:

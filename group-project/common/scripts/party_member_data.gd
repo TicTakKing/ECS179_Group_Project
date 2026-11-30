@@ -6,6 +6,8 @@ extends RefCounted
 var id: StringName
 var display_name: String
 var stats: CharacterStats
+## Face for the pause menu and dialogue box, from the CharacterDefinition. Null = no art yet.
+var portrait: Texture2D
 var hp: int
 var max_hp: int:
 	get:
@@ -64,6 +66,7 @@ func refill_uses() -> void:
 ## Copy for battle snapshots, carrying HP and uses so a retry restores both
 func duplicate_data() -> PartyMemberData:
 	var copy := PartyMemberData.new(id, display_name, stats)
+	copy.portrait = portrait
 	copy.hp = hp
 	copy.uses_left.assign(uses_left)
 	return copy

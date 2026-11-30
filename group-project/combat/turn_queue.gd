@@ -34,3 +34,17 @@ func next_actor() -> Character:
 		if actor != null and is_instance_valid(actor) and not actor.is_knocked_out():
 			return actor
 	return null
+
+
+## Living fighters in turn order, for the combat UI's initiative bar.
+func order() -> Array[Character]:
+	var out: Array[Character] = []
+	for actor in _order:
+		if actor != null and is_instance_valid(actor) and not actor.is_knocked_out():
+			out.append(actor)
+	return out
+
+
+## Where actor sits in the full turn order, or -1.
+func position_of(actor: Character) -> int:
+	return _order.find(actor)
