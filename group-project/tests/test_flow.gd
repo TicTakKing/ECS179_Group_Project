@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_snapshot_keeps_uses()
 	_test_dungeon_refills_uses()
 	_test_talk_ignored_outside_exploration()
+	_test_pause_party_panel()
 	await _test_pause_mid_fight_resumes()
 	await _test_retry_refights_same_enemy()
 	await _test_menus_follow_state()
@@ -223,6 +224,26 @@ func _test_dungeon_refills_uses() -> void:
 	hero.spend_use(POTION)
 	gm.load_dungeon(DungeonData.new())
 	_check(hero.uses_left[POTION] == 2, "new dungeon refills ability uses")
+
+
+## Pause screen party strip: one plate per member in join order, empty slots stay blank and won't open.
+func _test_pause_party_panel() -> void:
+	party.reset()
+	var panel: Control = load("res://ui/pause/party_panel.gd").new()
+	root.add_child(panel)
+	panel.set_process(false)  # hover follows the real mouse; drive open() directly instead
+	party.add_member(PartyMemberData.new(&"rook", "Rook", _stats()))
+	_check(panel._plate_labels[0].text == "Hero" and panel._plate_labels[1].text == "Rook", "slots fill in join order")
+	_check(panel._plate_labels[2].text == "" and not panel.is_slot_filled(2), "empty slot has no name")
+	panel.open(2)
+	_check(panel.open_slot() == -1, "an empty slot doesn't open")
+	panel.open(1)
+	_check(panel.open_slot() == 1 and panel._boxes[1].visible, "hovering a member opens their box")
+	_check(panel._stat_labels[1][0].text == "HP: 20/20", "box shows the member's HP, got %s" % panel._stat_labels[1][0].text)
+	panel.close(false)
+	_check(panel.open_slot() == -1 and not panel._boxes[1].visible, "closing hides the box")
+	panel.free()
+	party.reset()
 
 
 func _test_talk_ignored_outside_exploration() -> void:
