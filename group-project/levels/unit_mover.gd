@@ -52,6 +52,9 @@ const FACING := {
 var _selected: Node = null
 var _marker: MeshInstance3D = null
 var _input: InputController = null
+## The last non-PAUSE state seen, so a pause round trip can be told from a real move to
+## somewhere else. `PAUSE -> MAIN_MENU` is a real move and still clears.
+var _context_state: int = -1
 var _walking: bool = false
 ## Bumped per walk so a walk abandoned by a context change cannot keep stepping a unit
 ## that a later walk is already moving.
@@ -59,6 +62,7 @@ var _walk_id: int = 0
 
 
 func _ready() -> void:
+	_context_state = GameManager.current_state
 	_marker = _build_marker()
 	add_child(_marker)
 	EventBus.cell_clicked.connect(_on_cell_clicked)
@@ -234,9 +238,14 @@ static func _last_direction(unit: Node, path: Array[Vector2i]) -> Vector2i:
 ## The selection is per-context and does not survive leaving it: a unit still marked on
 ## return from a menu would be one the player did not choose.
 func _on_state_changed(new_state: int) -> void:
-	# PAUSE leaves the world as it was underneath, so the selection outlives it.
-	if new_state == GameManager.State.PAUSE:
+	# PAUSE leaves the world as it was underneath, so the selection outlives it -- and a
+	# pause is two state changes, not one. Guarding only the way in cleared the selection
+	# on the way back out, which is the opposite of what the guard was for. Coming back to
+	# the state we were already in is a round trip and nothing has moved; the walk is still
+	# in flight, having been held with the tree, and it goes on from where it stopped.
+	if new_state == GameManager.State.PAUSE or new_state == _context_state:
 		return
+	_context_state = new_state
 	_abandon_walk()
 	# Cleared on every change, not only on leaving exploration. Combat marks the actor
 	# through `turn_started`, and that mark used to ride back out into the world on the

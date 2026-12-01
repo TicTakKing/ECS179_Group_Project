@@ -38,6 +38,7 @@ func _ready() -> void:
 	await _check_unreachable_is_refused()
 	await _check_selection_gesture()
 	await _check_context_gating()
+	await _check_pause_round_trip()
 	await _check_combat_mark_does_not_escape()
 	await _check_input_is_released()
 	if _failures.is_empty():
@@ -244,6 +245,34 @@ func _check_combat_mark_does_not_escape() -> void:
 	await get_tree().process_frame
 	if _mover.selected() != null:
 		_fail("combat's mark followed the actor out into exploration")
+
+
+## A pause is two state changes, not one. The selection is meant to outlive it, and
+## guarding only the way in cleared it on the way back out. A move from PAUSE to somewhere
+## that is not where it paused from is a real move and still clears.
+func _check_pause_round_trip() -> void:
+	_reset_hero(Vector2i(1, 1))
+	_click(Vector2i(1, 1))
+	if _mover.selected() != _hero():
+		_fail("could not select before pausing")
+	GameManager.request_pause()
+	await get_tree().process_frame
+	if _mover.selected() != _hero():
+		_fail("the selection was cleared on the way into PAUSE")
+	GameManager.resume_from_pause()
+	await get_tree().process_frame
+	if _mover.selected() != _hero():
+		_fail("the selection was cleared on the way out of PAUSE")
+
+	# Out of pause to somewhere else is a real move.
+	GameManager.request_pause()
+	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	await get_tree().process_frame
+	if _mover.selected() != null:
+		_fail("the selection survived PAUSE -> MAIN_MENU")
+	_enter(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
 
 
 ## A walk locks input and gives it back -- including a walk abandoned by leaving the
