@@ -189,3 +189,32 @@ Godot --path group-project --headless --quit-after 2
 ```
 
 Expect boot lines for AudioManager + Main with no SCRIPT ERROR.
+
+## Tester rig (#35)
+
+`ui/tests/state_rig.tscn` walks the game through every `GameManager` state by clicking,
+hosting the real `common/scenes/main.tscn` so each state shows the shipping UI:
+
+```
+godot --path . ui/tests/state_rig.tscn
+```
+
+The drawer on the right drives it. A state more than one hop away is reached by walking
+the shortest legal route through `GameManager.TRANSITIONS` — the rig never writes
+`current_state`, so anything illegal in the game is illegal there. Its Sheets tab shows
+Macie's combat, dialogue and pause sheets with every region the code names boxed over the
+art, read live out of the project `Theme` and `TurnOrderBar`.
+
+- [x] Routing reaches every state, proposes no transition the table disallows, and never
+  routes a state to itself; the sheet overlay reads its regions off the live theme and
+  every one falls inside the sheet it came from. Covered automatically by
+  `ui/tests/state_rig_contract.tscn` — run
+  `godot --headless --path . ui/tests/state_rig_contract.tscn`, which exits non-zero on
+  failure.
+- `ui/tests/state_rig_look.tscn` saves a frame of each mode to `user://state_rig_*.png`,
+  for the parts no assertion can judge: whether the drawer leaves room for the game, and
+  whether a boxed region sits over the art it names. Needs a window.
+
+The dialogue and pause sheets are vijit's and land with PR #33. The rig resolves each
+sheet across `ui/assets/` and `common/assets/ui/` and reports a missing one rather than
+failing, so it needs no edit at that merge.
