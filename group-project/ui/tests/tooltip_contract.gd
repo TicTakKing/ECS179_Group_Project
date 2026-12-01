@@ -1,0 +1,274 @@
+## Checks the tooltip contract (board item #25): every figure a tooltip shows is read from
+## the same data the command layer checks, the figures are composed per hover rather than
+## cached, and the tooltip never claims an ability is available when `use_ability()` would
+## refuse it.
+##
+## Run it from the project root:
+##     godot --headless --path . ui/tests/tooltip_contract.tscn
+##
+## Headless is fine: the composition is pure string work and the layout checks only need a
+## viewport, not a window. What this catches is the failure that matters -- a tooltip that
+## has gone stale or been written against a stat the ability does not actually roll, which
+## reads as the game lying about its own numbers.
+extends Node
+
+const BOW: AbilityData = preload("res://combat/abilities/bow.tres")
+const POTION: AbilityData = preload("res://combat/abilities/health_potion.tres")
+const FIREBALL: AbilityData = preload("res://combat/abilities/fireball.tres")
+const ARCHER: CharacterStats = preload("res://entities/stats/archer.tres")
+const MAGE: CharacterStats = preload("res://entities/stats/mage.tres")
+
+var _failures: int = 0
+
+
+func _ready() -> void:
+	_check_figures()
+	_check_uses()
+	_check_payable()
+	_check_no_actor()
+	_check_refusals()
+	await _check_layout()
+	if _failures == 0:
+		print("tooltip contract: all checks passed")
+	else:
+		printerr("tooltip contract: %d check(s) FAILED" % _failures)
+	get_tree().quit(1 if _failures > 0 else 0)
+
+
+func _fail(message: String) -> void:
+	_failures += 1
+	printerr("  FAIL: %s" % message)
+
+
+func _expect(condition: bool, message: String) -> void:
+	if condition:
+		print("  ok: %s" % message)
+	else:
+		_fail(message)
+
+
+## A fresh combatant on its own turn, which is the state a tooltip is read in.
+func _actor(stats: CharacterStats) -> Character:
+	var character := Character.new()
+	add_child(character)
+	character.setup(PartyMemberData.new(StringName(stats.display_name), stats.display_name, stats))
+	character.start_turn()
+	return character
+
+
+func _figures_of(ability: AbilityData, actor: Character) -> String:
+	return TooltipText.for_ability(ability, actor).figures_text()
+
+
+func _check_figures() -> void:
+	print("-- figures come from the ability and the actor holding it")
+	var archer := _actor(ARCHER)
+	var lines := TooltipText.for_ability(BOW, archer)
+	_expect(lines.name == "Bow", "name is the ability's display name")
+	var figures := lines.figures_text()
+	# Bow is 2d4 and rolls DEX; the archer's DEX is 3, so the span is 5-11. If the stat or
+	# the dice are read from the wrong place this is the line that moves.
+	var span_low := BOW.dice_count + ARCHER.modifier(BOW.stat)
+	var span_high := BOW.dice_count * BOW.dice_sides + ARCHER.modifier(BOW.stat)
+	_expect(
+		figures.contains("%dd%d" % [BOW.dice_count, BOW.dice_sides]),
+		"the dice are spelled out"
+	)
+	_expect(
+		figures.contains("(%d-%d)" % [span_low, span_high]),
+		"the damage span is the dice plus the actor's own modifier (%d-%d)" % [span_low, span_high]
+	)
+	_expect(
+		figures.contains("%d-%d cells" % [BOW.min_range, BOW.max_range]),
+		"range is the ability's own min..max in cells"
+	)
+	_expect(figures.contains("Needs a clear line"), "a line-of-sight requirement is stated")
+	_expect(figures.contains("Cost  Action"), "cost is named, not numbered")
+	_expect(lines.description != "", "there is prose as well as figures")
+
+	# The same ability in different hands must not produce the same span, or the tooltip is
+	# reporting the resource rather than the situation.
+	var mage := _actor(MAGE)
+	_expect(
+		_figures_of(BOW, mage) != figures,
+		"the same ability reads differently for a different actor"
+	)
+
+	# A roll that can total below zero deals nothing; it must not read as negative damage.
+	var weak: AbilityData = BOW.duplicate()
+	weak.dice_count = 1
+	weak.dice_sides = 6
+	weak.stat = CharacterStats.Stat.STRENGTH
+	var weakling := _actor(MAGE)
+	_expect(
+		weakling.data.stats.modifier(weak.stat) < 0,
+		"the mage's STR modifier is negative, which is what makes this case reachable"
+	)
+	_expect(
+		not TooltipText.for_ability(weak, weakling).figures_text().contains("(-"),
+		"a span that would go below zero is floored instead of showing negative damage"
+	)
+
+	var fireball := TooltipText.for_ability(FIREBALL, mage).figures_text()
+	_expect(
+		fireball.contains("Area  %d cells around" % FIREBALL.area_radius),
+		"an area ability says how far the splash reaches"
+	)
+	_expect(fireball.contains("Cost  Bonus action"), "a bonus-action ability says so")
+
+
+func _check_uses() -> void:
+	print("-- uses remaining, not a cooldown")
+	var archer := _actor(ARCHER)
+	var maximum := int(ARCHER.uses.get(POTION, 0))
+	_expect(maximum > 0, "the archer's potion is a limited ability in the preset")
+	_expect(
+		_figures_of(POTION, archer).contains("Uses  %d of %d left" % [maximum, maximum]),
+		"a limited ability reports uses left over its maximum"
+	)
+	_expect(
+		not _figures_of(BOW, archer).contains("Uses"),
+		"an unlimited ability carries no uses line at all"
+	)
+	# Spending a use has to move the tooltip, because the text is built per hover and never
+	# cached. A cached string is exactly how a tooltip starts lying.
+	archer.data.spend_use(POTION)
+	_expect(
+		_figures_of(POTION, archer).contains("Uses  %d of %d left" % [maximum - 1, maximum]),
+		"spending a use changes the next tooltip"
+	)
+
+
+func _check_payable() -> void:
+	print("-- the tooltip agrees with the command layer")
+	var archer := _actor(ARCHER)
+	_expect(
+		TooltipText.is_payable(BOW, archer) == (archer.can_pay(BOW.cost) and archer.data.can_use(BOW)),
+		"payability is the command layer's own two checks, not a copy of the rules"
+	)
+	_expect(TooltipText.is_payable(BOW, archer), "a fresh turn can pay for its action")
+	archer.pay(BOW.cost)
+	_expect(not TooltipText.is_payable(BOW, archer), "a spent action is not payable")
+	var fresh := _actor(ARCHER)
+	while fresh.data.can_use(POTION):
+		fresh.data.spend_use(POTION)
+	_expect(
+		not TooltipText.is_payable(POTION, fresh),
+		"an ability out of uses is not payable even with the action in hand"
+	)
+	_expect(not TooltipText.is_payable(BOW, null), "no actor means nothing is payable")
+
+
+func _check_no_actor() -> void:
+	print("-- no current actor")
+	var figures := _figures_of(BOW, null)
+	_expect(
+		not figures.contains("Uses"),
+		"with no actor the uses are left out rather than guessed at"
+	)
+	_expect(
+		figures.contains("%dd%d" % [BOW.dice_count, BOW.dice_sides]) and not figures.contains("("),
+		"with no actor the dice are shown without a span, since the modifier is unknown"
+	)
+	var empty := TooltipText.for_ability(null, null)
+	_expect(empty.figures.is_empty(), "a null ability composes to nothing rather than erroring")
+
+
+## A greyed-out button that does not say why is a button that is lying, so every refusal
+## the command layer can produce has to come back with words on it.
+func _check_refusals() -> void:
+	print("-- a refusal says why")
+	var archer := _actor(ARCHER)
+	_expect(
+		TooltipText.refusal(BOW, archer) == "",
+		"an ability that can be used carries no refusal"
+	)
+	_expect(
+		TooltipText.for_ability(BOW, archer).unavailable == "",
+		"and the tooltip's danger register is empty for it"
+	)
+	archer.pay(BOW.cost)
+	_expect(
+		TooltipText.refusal(BOW, archer) != "",
+		"a spent action produces a refusal rather than silence"
+	)
+	_expect(
+		TooltipText.for_ability(BOW, archer).unavailable == TooltipText.refusal(BOW, archer),
+		"the tooltip shows that same refusal"
+	)
+	var out_of_uses := _actor(ARCHER)
+	while out_of_uses.data.can_use(POTION):
+		out_of_uses.data.spend_use(POTION)
+	_expect(
+		TooltipText.refusal(POTION, out_of_uses) == "No uses left",
+		"running out of uses is told apart from running out of actions"
+	)
+	# Every cost the rules define has to have a sentence, or some refusal renders blank.
+	for cost in [
+		AbilityData.Cost.ACTION,
+		AbilityData.Cost.BONUS_ACTION,
+		AbilityData.Cost.ACTION_AND_BONUS,
+	]:
+		var ability: AbilityData = BOW.duplicate()
+		ability.cost = cost
+		var spent := _actor(ARCHER)
+		spent.has_action = false
+		spent.has_bonus_action = false
+		_expect(
+			TooltipText.refusal(ability, spent) != "",
+			"cost %d has a refusal sentence" % cost
+		)
+
+
+func _check_layout() -> void:
+	print("-- layout")
+	# The engine parents whatever `_make_custom_tooltip()` returns into a PopupPanel of its
+	# own and styles that from the theme's TooltipPanel entry. A panel here would draw a
+	# second frame inside the engine's, which is the one layout bug a screenshot would
+	# catch and no assertion about sizes would.
+	var probe := GameTooltip.new()
+	_expect(
+		not probe.is_class("Panel") and not probe.is_class("PanelContainer"),
+		"the tooltip is contents only, so the engine's popup draws the single frame"
+	)
+	probe.free()
+	var tooltip := GameTooltip.build(TooltipText.for_ability(BOW, _actor(ARCHER)))
+	# Before it is in the tree, nothing has been written to the labels -- so the scene's
+	# placeholder text can never be measured or drawn.
+	_expect(
+		(tooltip.get_node("Name") as Label).text == "Ability",
+		"the scene still holds its placeholder text until the tooltip is in the tree"
+	)
+	add_child(tooltip)
+	await get_tree().process_frame
+	_expect(
+		(tooltip.get_node("Name") as Label).text == "Bow",
+		"entering the tree applies the lines, with no frame of placeholder text in between"
+	)
+	_expect(
+		tooltip.size.x <= UiDesign.DESIGN_SIZE.x / 3,
+		"a tooltip is at most a third of the 640px viewport wide, so it fits beside any edge"
+	)
+	_expect(
+		int(tooltip.custom_minimum_size.x) == GameTooltip.MAX_WIDTH,
+		"the scene's width is the one declared in GameTooltip.MAX_WIDTH"
+	)
+	_expect(
+		tooltip.theme == null,
+		"the tooltip carries no theme of its own; it inherits the project theme"
+	)
+	var prose_only := GameTooltip.build_text("Just prose.")
+	add_child(prose_only)
+	await get_tree().process_frame
+	_expect(
+		not (prose_only.get_node("Rule") as HSeparator).visible,
+		"the register rule is hidden when there is only one register"
+	)
+	_expect(
+		not (prose_only.get_node("Figures") as Label).visible,
+		"an empty figures block takes no vertical space"
+	)
+	_expect(
+		not (prose_only.get_node("Unavailable") as Label).visible,
+		"so does an empty refusal"
+	)

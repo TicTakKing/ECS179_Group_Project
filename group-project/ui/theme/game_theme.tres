@@ -1,0 +1,134 @@
+[gd_resource type="Theme" load_steps=9 format=3 uid="uid://cbu8n2qk0vt1y"]
+
+
+[sub_resource type="StyleBoxFlat" id="panel_frame"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.1137, 0.1412, 0.1882, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.2902, 0.3373, 0.4078, 1)
+
+[sub_resource type="StyleBoxFlat" id="dialogue_fill"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.0784, 0.0941, 0.1294, 0.902)
+border_width_left = 0
+border_width_top = 0
+border_width_right = 0
+border_width_bottom = 0
+
+[sub_resource type="StyleBoxFlat" id="btn_normal"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.1137, 0.1412, 0.1882, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.2902, 0.3373, 0.4078, 1)
+
+[sub_resource type="StyleBoxFlat" id="btn_hover"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.1608, 0.1961, 0.2549, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.8784, 0.698, 0.3529, 1)
+
+[sub_resource type="StyleBoxFlat" id="btn_pressed"]
+content_margin_left = 6.0
+content_margin_top = 7.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.0784, 0.0941, 0.1294, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.8784, 0.698, 0.3529, 1)
+
+[sub_resource type="StyleBoxFlat" id="btn_disabled"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.0941, 0.1098, 0.1451, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.3373, 0.3765, 0.4471, 1)
+
+[sub_resource type="StyleBoxFlat" id="btn_focus"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.8784, 0.698, 0.3529, 1)
+expand_margin_left = 1.0
+expand_margin_top = 1.0
+expand_margin_right = 1.0
+expand_margin_bottom = 1.0
+
+[sub_resource type="StyleBoxFlat" id="tooltip_panel"]
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0784, 0.0941, 0.1294, 0.961)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.2902, 0.3373, 0.4078, 1)
+
+[resource]
+default_font_size = 10
+Button/colors/font_color = Color(0.8039, 0.8392, 0.8941, 1)
+Button/colors/font_disabled_color = Color(0.3373, 0.3765, 0.4471, 1)
+Button/colors/font_focus_color = Color(0.8784, 0.698, 0.3529, 1)
+Button/colors/font_hover_color = Color(0.8784, 0.698, 0.3529, 1)
+Button/colors/font_hover_pressed_color = Color(0.8784, 0.698, 0.3529, 1)
+Button/colors/font_pressed_color = Color(0.8784, 0.698, 0.3529, 1)
+Button/styles/disabled = SubResource("btn_disabled")
+Button/styles/focus = SubResource("btn_focus")
+Button/styles/hover = SubResource("btn_hover")
+Button/styles/hover_pressed = SubResource("btn_pressed")
+Button/styles/normal = SubResource("btn_normal")
+Button/styles/pressed = SubResource("btn_pressed")
+DialoguePanel/base_type = &"PanelContainer"
+DialoguePanel/styles/panel = SubResource("dialogue_fill")
+Figures/base_type = &"Label"
+Figures/colors/font_color = Color(0.4902, 0.5412, 0.6196, 1)
+HSeparator/colors/color = Color(0.2902, 0.3373, 0.4078, 1)
+HSeparator/constants/separation = 4
+Label/colors/font_color = Color(0.8039, 0.8392, 0.8941, 1)
+Panel/styles/panel = SubResource("panel_frame")
+PanelContainer/styles/panel = SubResource("panel_frame")
+SpeakerName/base_type = &"Label"
+SpeakerName/colors/font_color = Color(0.8784, 0.698, 0.3529, 1)
+TooltipLabel/base_type = &"Label"
+TooltipLabel/colors/font_color = Color(0.8039, 0.8392, 0.8941, 1)
+TooltipName/base_type = &"Label"
+TooltipName/colors/font_color = Color(0.8784, 0.698, 0.3529, 1)
+TooltipPanel/styles/panel = SubResource("tooltip_panel")
+Unavailable/base_type = &"Label"
+Unavailable/colors/font_color = Color(0.7686, 0.3333, 0.2471, 1)

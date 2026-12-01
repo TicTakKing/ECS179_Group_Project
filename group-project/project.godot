@@ -32,6 +32,10 @@ window/size/window_height_override=960
 window/stretch/mode="canvas_items"
 window/stretch/scale_mode="integer"
 
+[gui]
+
+theme/custom="res://ui/theme/game_theme.tres"
+
 [input]
 
 move_left={

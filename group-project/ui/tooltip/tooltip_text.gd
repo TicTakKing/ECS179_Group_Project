@@ -1,0 +1,175 @@
+class_name TooltipText
+extends RefCounted
+## Composes the text of an ability tooltip from live data, every time a tooltip opens.
+##
+## All dynamic context and numeric figures live in tooltips rather than on the control
+## faces, so the 640x480 layout is never driven by text length and the frame art never
+## needs a number plate baked into it. That only works if the figures are true at the
+## moment of the hover: `Control._make_custom_tooltip()` fires per hover, so these are
+## built fresh from the current `AbilityData` plus the acting unit and never cached.
+##
+## A tooltip must never show a figure the command layer would not honour, so the numbers
+## here are read from the same places `AbilityCommand` checks: `AbilityData` for dice,
+## range and cost, `CharacterStats.modifier()` for the stat bonus, `PartyMemberData`'s
+## `uses_left` for the uses, and `Character`'s `has_action` / `has_bonus_action` for
+## whether it is payable right now.
+
+## Returned by `for_ability()`. Three registers, separated by colour rather than by size,
+## because the theme has exactly one font size.
+class Lines extends RefCounted:
+	## Ability name, accent colour.
+	var name: String = ""
+	## The figures block: dice, range, cost, uses. Dim colour, one figure per line.
+	var figures: PackedStringArray = []
+	## Why the command layer would refuse this ability right now, or empty if it would
+	## accept it. Danger colour, so a greyed-out button says what is wrong with it.
+	var unavailable: String = ""
+	## Prose. Body colour.
+	var description: String = ""
+
+	func figures_text() -> String:
+		return "\n".join(figures)
+
+
+const COST_LABELS := {
+	AbilityData.Cost.ACTION: "Action",
+	AbilityData.Cost.BONUS_ACTION: "Bonus action",
+	AbilityData.Cost.ACTION_AND_BONUS: "Action + bonus action",
+}
+
+## `CharacterStats.uses` leaves unlimited abilities out, so a lookup miss is what "no
+## limit" looks like. Negative, because zero is a real -- if degenerate -- use count.
+const UNLIMITED := -1
+
+const TARGET_LABELS := {
+	AbilityData.Target.ENEMY: "an enemy",
+	AbilityData.Target.ALLY: "an ally",
+	AbilityData.Target.SELF: "yourself",
+	AbilityData.Target.CELL: "a cell",
+}
+
+
+## Tooltip for `ability` as `actor` would use it now. `actor` may be null on a screen with
+## no current actor, in which case the stat modifier and the uses are left out rather than
+## guessed at.
+static func for_ability(ability: AbilityData, actor: Character) -> Lines:
+	var lines := Lines.new()
+	if ability == null:
+		lines.name = "—"
+		return lines
+	lines.name = ability.display_name if ability.display_name != "" else String(ability.id)
+	var stats: CharacterStats = (
+		actor.data.stats if actor != null and actor.data != null else null
+	)
+	lines.figures = _figures(ability, actor, stats)
+	lines.unavailable = refusal(ability, actor)
+	lines.description = _description(ability)
+	return lines
+
+
+static func _figures(
+	ability: AbilityData, actor: Character, stats: CharacterStats
+) -> PackedStringArray:
+	var out: PackedStringArray = []
+	out.append("%s  %s" % [_effect_word(ability), _amount(ability, stats)])
+	out.append("Range  %s" % _range(ability))
+	if ability.area_radius > 0:
+		out.append("Area  %d cells around" % ability.area_radius)
+	if ability.accuracy < 100:
+		out.append("Accuracy  %d%%" % ability.accuracy)
+	if ability.needs_clear_line:
+		out.append("Needs a clear line")
+	out.append("Cost  %s" % COST_LABELS.get(ability.cost, "—"))
+	var uses := _uses_text(ability, actor)
+	if uses != "":
+		out.append("Uses  %s" % uses)
+	if ability.status != null:
+		out.append("Applies  %s" % String(ability.status.id))
+	return out
+
+
+static func _effect_word(ability: AbilityData) -> String:
+	return "Heals" if ability.effect == AbilityData.Effect.HEAL else "Damage"
+
+
+## The dice spelled out, then the span they can actually roll. `AbilityData.roll()` adds
+## the user's modifier for `stat`, so the span shifts with whoever is holding it -- which
+## is the whole reason this is composed per hover instead of written on the button.
+static func _amount(ability: AbilityData, stats: CharacterStats) -> String:
+	var dice := "%dd%d" % [ability.dice_count, ability.dice_sides]
+	if stats == null:
+		return dice
+	var modifier := stats.modifier(ability.stat)
+	var label := String(CharacterStats.STAT_LABELS.get(ability.stat, &""))
+	# `Roll.total` is unclamped, but `CharacterStats.damage_taken` floors a non-positive
+	# total at zero, so a negative low end is a figure nothing could ever produce. The span
+	# is before the target's armor either way, which is how the rules doc states damage.
+	var low := maxi(0, ability.dice_count + modifier)
+	var high := maxi(0, ability.dice_count * ability.dice_sides + modifier)
+	if modifier == 0:
+		return "%s  (%d-%d)" % [dice, low, high]
+	return "%s%+d %s  (%d-%d)" % [dice, modifier, label, low, high]
+
+
+static func _range(ability: AbilityData) -> String:
+	if ability.max_range == 0:
+		return "self"
+	if ability.min_range == ability.max_range:
+		return "%d cell" % ability.max_range if ability.max_range == 1 else "%d cells" % ability.max_range
+	return "%d-%d cells" % [ability.min_range, ability.max_range]
+
+
+## Empty for an unlimited ability, so the figures block does not carry a line that says
+## nothing. Limited abilities are spell slots refilled at pyres, not cooldowns, so what
+## the player needs is a count left, not a timer.
+static func _uses_text(ability: AbilityData, actor: Character) -> String:
+	if actor == null or actor.data == null or actor.data.stats == null:
+		return ""
+	# Absent from the preset means unlimited, which earns no line at all. Present and zero
+	# means a limited ability nobody gave any uses, which is worth saying out loud.
+	var maximum := int(actor.data.stats.uses.get(ability, UNLIMITED))
+	if maximum == UNLIMITED:
+		return ""
+	var left := int(actor.data.uses_left.get(ability, maximum))
+	return "%d of %d left" % [left, maximum]
+
+
+## AbilityData carries no description field yet (see SPEC, Open questions), so the prose is
+## derived from the ability's own shape rather than invented. Swap this for the resource's
+## text the moment the field exists -- the tooltip is already the only place prose is read.
+static func _description(ability: AbilityData) -> String:
+	var verb := "Restores" if ability.effect == AbilityData.Effect.HEAL else "Strikes"
+	var target := String(TARGET_LABELS.get(ability.target, "a target"))
+	if ability.target == AbilityData.Target.SELF:
+		return "%s your own health." % verb if ability.effect == AbilityData.Effect.HEAL else "Used on yourself."
+	if ability.area_radius > 0:
+		return "%s %s and everything within %d cells of it." % [verb, target, ability.area_radius]
+	return "%s %s." % [verb, target]
+
+
+## Whether the command layer would accept `ability` from `actor` right now, ignoring the
+## target. The ability bar greys a button out on this, and the tooltip must agree with it:
+## the UI does not duplicate the rules, it reflects what `use_ability()` would return.
+static func is_payable(ability: AbilityData, actor: Character) -> bool:
+	if ability == null or actor == null or actor.data == null:
+		return false
+	return actor.can_pay(ability.cost) and actor.data.can_use(ability)
+
+
+## Why `use_ability()` would refuse right now, or empty if it would not. A greyed-out
+## button that does not say why is the same as a button that is lying, so this is the line
+## the tooltip shows in the danger colour.
+static func refusal(ability: AbilityData, actor: Character) -> String:
+	if ability == null or actor == null or actor.data == null:
+		return ""
+	if is_payable(ability, actor):
+		return ""
+	if not actor.data.can_use(ability):
+		return "No uses left"
+	match ability.cost:
+		AbilityData.Cost.BONUS_ACTION:
+			return "Bonus action already spent"
+		AbilityData.Cost.ACTION_AND_BONUS:
+			return "Needs both the action and the bonus action"
+		_:
+			return "Action already spent"

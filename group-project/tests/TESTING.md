@@ -21,6 +21,18 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [x] Status effects tick once per turn and expire after `duration_turns` (`test_flow.gd`).
 - [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
 - [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in, and steps a `SpriteFrames` at the timing the resource declares, including a frame held longer than its neighbours and a one-shot that stops on its last frame. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
+- [x] The UI theme is the project's custom theme, agrees with the numbers in
+  `ui/theme/ui_design.gd`, has all five button states visually distinct from each other,
+  carries frame margins that match the border width the 9-patch art will imply, and no
+  scene anywhere sets a `theme_override_*` property. Covered automatically by
+  `ui/tests/theme_contract.tscn` — run `godot --headless --path . ui/tests/theme_contract.tscn`,
+  which exits non-zero on failure.
+- [x] Ability tooltips read their figures from the same data the command layer checks, are
+  composed per hover rather than cached (spending a use moves the next tooltip), never
+  report an ability as available when `use_ability()` would refuse it, and drop the uses
+  line entirely for an unlimited ability. Covered automatically by
+  `ui/tests/tooltip_contract.tscn` — run `godot --headless --path . ui/tests/tooltip_contract.tscn`,
+  which exits non-zero on failure.
 - [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
   three archers standing on their cells playing their idle cycles. Needs a window, since
   `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
@@ -131,6 +143,8 @@ Godot --headless --path group-project --script res://tests/test_flow.gd
 Godot --headless --path group-project --script res://tests/test_rules.gd
 Godot --headless --path group-project --script res://tests/test_dice.gd
 Godot --headless --path group-project --script res://tests/test_ai.gd
+Godot --headless --path group-project ui/tests/theme_contract.tscn
+Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 ```
 
 Headless smoke (manual until CI):
