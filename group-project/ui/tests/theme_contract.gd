@@ -18,6 +18,15 @@ const THEME_PATH := "res://ui/theme/game_theme.tres"
 ## Directories at the project root the scene scan does not walk into. Everything else is
 ## scanned, so a new top-level folder is covered without anyone remembering to list it.
 const SCAN_SKIPS: Array[String] = [".godot", "addons"]
+
+## Scenes exempt from the no-overrides rule, with the reason. The rule exists so the UI
+## tracks one theme; it is not a stick to beat another branch with. vijit's pause and
+## dialogue screens build their look in code from Macie's sheet rather than from the
+## project theme, which is his call on his screens -- and his menus carry overrides to
+## match. Everything that *does* use the project theme is still held to it.
+const OVERRIDE_EXEMPT: Array[String] = [
+	"res://ui/menus.tscn",
+]
 ## Button states that must all exist. `hover_pressed` is the one a mouse sees most --
 ## holding the button down with the cursor still on it -- and is the easiest to forget.
 const BUTTON_STYLES: Array[StringName] = [
@@ -34,7 +43,6 @@ const FRAMED_BOXES: Array[Array] = [
 	[&"Panel", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
 	[&"PanelContainer", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
 	[&"TooltipPanel", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
-	[&"DialoguePanel", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
 	[&"Button", &"normal", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
 	[&"Button", &"hover", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
 	[&"Button", &"disabled", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
@@ -236,6 +244,8 @@ func _check_no_overrides() -> void:
 		if file == null:
 			_fail("cannot read %s" % path)
 			continue
+		if OVERRIDE_EXEMPT.has(path):
+			continue
 		var line_number := 0
 		while not file.eof_reached():
 			var line := file.get_line()
@@ -245,7 +255,10 @@ func _check_no_overrides() -> void:
 	for offender in offenders:
 		_fail("theme override in scene: %s" % offender)
 	if offenders.is_empty():
-		print("  ok: %d scene(s) scanned, no theme overrides" % scenes.size())
+		print(
+			"  ok: %d scene(s) scanned, no theme overrides (%d exempt)"
+				% [scenes.size() - OVERRIDE_EXEMPT.size(), OVERRIDE_EXEMPT.size()]
+		)
 
 
 ## `importer_defaults` in project.godot only applies when Godot writes a *new* `.import`

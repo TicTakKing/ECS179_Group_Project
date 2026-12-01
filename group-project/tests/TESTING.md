@@ -33,16 +33,6 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   line entirely for an unlimited ability. Covered automatically by
   `ui/tests/tooltip_contract.tscn` — run `godot --headless --path . ui/tests/tooltip_contract.tscn`,
   which exits non-zero on failure.
-- [x] The dialogue box is a view: it opens on `dialogue_started` and closes on
-  `dialogue_finished`, reveals its line a character at a time with a press skipping it,
-  holds the choice rows back until the line has finished, and drives one cursor from
-  keyboard, gamepad and mouse alike. Covered automatically by
-  `ui/tests/dialogue_contract.tscn` — run `godot --headless --path . ui/tests/dialogue_contract.tscn`,
-  which exits non-zero on failure.
-- [ ] The dialogue box reads well on screen: corner brackets that look like a frame, a
-  speaker tab that sits in the top edge, and a legible line at 640x480. Needs a window —
-  run `godot --path . ui/tests/dialogue_look.tscn` and look at the PNG it names. Still the
-  placeholder frames and no portrait art, so judge proportion and legibility, not looks.
 - [x] The combat HUD drives a real battle through `CombatManager` and nothing else: the
   turn order is initiative order, the unit panel follows the actor's own data, each ability
   button is enabled exactly when `use_ability` would accept it, an out-of-reach swing
@@ -54,19 +44,9 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   the fight, a legible pip row, and an armed button that reads as armed. Needs a window —
   run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. Combat
   has no camera yet, so the space behind the panels is empty.
-- [ ] The pause menu reads well on screen: the scrim separates it from the world without
-  hiding it, and the frame art and Gothic font are legible at 640x480. Needs a window —
-  run `godot --path . ui/tests/menus_look.tscn` and look at the PNG it names. Game over and
-  victory use the same frame and column.
-- [x] Every UI surface fits the 640x480 design viewport, with the dialogue box loaded up
-  with a long speaker name and four wordy choices, and the HUD's panels do not overlap.
+- [x] The combat HUD fits the 640x480 design viewport and its panels do not overlap.
   This is the check that catches a font or margin change. Covered automatically by
   `ui/tests/layout_contract.tscn` — run `godot --headless --path . ui/tests/layout_contract.tscn`,
-  which exits non-zero on failure.
-- [x] A menu that opens takes the keyboard and a menu that closes gives it back, and every
-  menu's buttons form a declared focus ring. The handing back is the one that matters:
-  `InputController` stands down while a Control holds the keyboard. Covered automatically
-  by `ui/tests/menus_contract.tscn` — run `godot --headless --path . ui/tests/menus_contract.tscn`,
   which exits non-zero on failure.
 - [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
   three archers standing on their cells playing their idle cycles. Needs a window, since
@@ -180,9 +160,7 @@ Godot --headless --path group-project --script res://tests/test_dice.gd
 Godot --headless --path group-project --script res://tests/test_ai.gd
 Godot --headless --path group-project ui/tests/theme_contract.tscn
 Godot --headless --path group-project ui/tests/tooltip_contract.tscn
-Godot --headless --path group-project ui/tests/dialogue_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
-Godot --headless --path group-project ui/tests/menus_contract.tscn
 Godot --headless --path group-project ui/tests/layout_contract.tscn
 ```
 

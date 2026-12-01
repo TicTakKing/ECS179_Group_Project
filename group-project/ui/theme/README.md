@@ -18,7 +18,7 @@ placed behind it. Regions, measured off the sheet:
 
 | Stylebox | Region | Patch margin |
 |---|---|---|
-| `panel_frame` (`Panel`, `PanelContainer`, `DialoguePanel`) | `32, 48, 48, 48` | 8 |
+| `panel_frame` (`Panel`, `PanelContainer`) | `32, 48, 48, 48` | 8 |
 | `tooltip_panel` (`TooltipPanel`) | `336, 48, 48, 48` | 8 |
 | `btn_normal` | `144, 48, 48, 48` | 6 |
 | `btn_hover` / `btn_focus` | `208, 48, 48, 48` | 6 |
@@ -43,11 +43,14 @@ no disabled state. Ask Macie for one if it reads badly.
 Still unused from the sheet: the 16x16 turn-status icons, the three hover-state circles,
 and the 32x32 dashed grid selector. They are in SPEC.
 
-The dialogue sheet (`common/assets/ui/dialogue_ui.png`) gives up its divider
-(`160, 192, 402, 8`) and its sword selector (`160, 224, 43, 17`), both used directly as
-textures rather than as styleboxes. Its dialogue box frame and sprite box cannot be cut:
-they overlap in the export, so the box's top-left corner is painted over. Both borrow the
-panel frame above until Macie exports them separately.
+The dialogue and pause sheets are not here: those screens are vijit's (PR #33) and draw
+themselves from his own copies under `ui/assets/`. His sheet files are byte-identical to
+the ones that were here; only the paths differ. When #33 lands on `dev`, this theme should
+point at `ui/assets/combat_sheet.png` and `ui/assets/fonts/simplified_gothic.otf` and the
+copies under `common/assets/` should go, so the project holds one of each.
+
+The regions above were measured independently of his and came out the same, which is worth
+knowing before anyone "fixes" one set to match the other.
 
 ## Theme types
 
@@ -56,8 +59,6 @@ panel frame above until Macie exports them separately.
 | `Panel`, `PanelContainer` | — | The standard framed panel |
 | `Button` | — | `normal` / `hover` / `pressed` / `focus` / `disabled`, all five distinct. `focus` is a centreless accent border drawn over `normal`, because gamepad and keyboard navigation have no hover and must not look unfocused |
 | `Figures` | `Label` | The numeric register inside a tooltip. Separated from prose by colour, not by size — there is one font size |
-| `SpeakerName` | `Label` | The dialogue box's speaker tab |
-| `DialoguePanel` | `PanelContainer` | Dialogue fill only, no border |
 | `TooltipPanel`, `TooltipLabel` | — | Themed so even Godot's built-in tooltip is in-world; the custom tooltip scene uses the same entries |
 
 ## Font

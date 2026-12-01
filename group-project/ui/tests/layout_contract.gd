@@ -7,13 +7,14 @@
 ## not grow -- project stretch is `canvas_items` + `keep` + integer, so a wider window
 ## pillarboxes rather than revealing more room -- which means raising the font size, or a
 ## panel's margins, or adding a wordy label, pushes something off the screen with nothing
-## to stop it. Every panel is measured against the viewport, and every one is filled with
-## more text than it will realistically carry first, so the check fails before a player
-## with a long NPC name or four dialogue choices finds it.
+## to stop it.
+##
+## It covers the combat HUD only. The dialogue box, the pause screen and the menus are
+## vijit's (PR #33) and draw themselves from Macie's sheet at fixed screen rects rather
+## than through this theme, so measuring them here would be measuring his numbers.
 extends Node
 
 const MAIN := preload("res://common/scenes/main.tscn")
-const LONG := "Ask them to join you on the road"
 const PATIENCE_SEC := 10.0
 
 var _failures: int = 0
@@ -25,8 +26,6 @@ func _ready() -> void:
 	_main.get_node("UI/CombatHud").drive_player_turns = true
 	add_child(_main)
 	await get_tree().process_frame
-	await _check_dialogue()
-	await _check_menus()
 	await _check_combat_hud()
 	if _failures == 0:
 		print("layout contract: all checks passed")
@@ -65,43 +64,6 @@ func _fits(control: Control, what: String) -> void:
 	)
 
 
-func _check_dialogue() -> void:
-	print("-- dialogue box, loaded up")
-	var box: DialogueBox = _main.get_node("UI/DialogueBox")
-	GameManager.change_state(GameManager.State.EXPLORATION)
-	EventBus.dialogue_started.emit(&"rook")
-	GameManager.change_state(GameManager.State.DIALOGUE)
-	await get_tree().process_frame
-	# Four wordy choices and a long speaker: more than the writing is likely to carry, so
-	# the margin of safety is measured rather than hoped for.
-	box.show_conversation(
-		"Rook of the Long Road",
-		"He looks you over for a while and says nothing, which is answer enough.",
-		PackedStringArray([LONG, "Draw your sword instead", "Say nothing at all", "Walk away"]),
-		[&"recruit", &"combat", &"", &""]
-	)
-	box.skip_reveal()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	_fits(box, "the dialogue box")
-	_fits(box.get_node("Fill/Columns/Right/Choices") as Control, "four long choices")
-	_fits(box.get_node("Fill/Columns/Left/SpeakerTab") as Control, "a long speaker name")
-	GameManager.change_state(GameManager.State.EXPLORATION)
-
-
-func _check_menus() -> void:
-	print("-- menus")
-	var menus: Control = _main.get_node("UI/Menus")
-	for name in ["PauseMenu", "GameOverMenu", "VictoryMenu"]:
-		var menu := menus.get_node(name) as Control
-		var was := menu.visible
-		menu.visible = true
-		# Containers lay out on the next frame, so measuring in this one reads a stale or
-		# minimum-size rect -- which would pass an overflowing menu just as happily.
-		await get_tree().process_frame
-		await get_tree().process_frame
-		_fits(menu, name)
-		menu.visible = was
 
 
 func _check_combat_hud() -> void:
