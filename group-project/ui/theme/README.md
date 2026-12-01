@@ -10,6 +10,13 @@ anything does. If a control needs to look different, it gets a theme *variation*
 frame border width, press offset, and the scale factor each UI surface is drawn at. Read
 from it rather than retyping a colour.
 
+## Before anything loads
+
+This theme is `gui/theme/custom`, so it loads on every run, and it pulls a texture and a
+font. On a checkout with no `.godot/` yet, both are unimported and the theme fails to load
+— you get an unstyled UI and a wall of errors, or a hang. Run
+`Godot --headless --path group-project --editor --quit` once first. See `tests/TESTING.md`.
+
 ## The frames
 
 Every stylebox is a 9-patch cut out of `common/assets/ui/combat_ui.png`, Macie's GUI sheet.

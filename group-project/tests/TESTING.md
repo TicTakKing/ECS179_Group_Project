@@ -151,6 +151,24 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 | `test_dialogue_runner.gd` | recruit/fight |
 | `test_retry.gd` | snapshot restore then re-fight |
 
+## Run the import pass first, or nothing will work
+
+`.godot/` is generated and gitignored, so a fresh clone — or any checkout where you have
+not opened the project in the editor yet — has no global script class cache. Without it
+every `class_name` in the project is an unknown identifier, the scene fails to parse, the
+autoloads come up `Nil`, and Godot **hangs instead of exiting**. You get a command that
+never returns and no useful error, which is the worst way to lose twenty minutes.
+
+Run this once after cloning, after switching branches onto new scripts, and after adding
+any `class_name`:
+
+```bash
+Godot --headless --path group-project --editor --quit
+```
+
+It also imports the textures and fonts, which the project theme needs at load time. Then
+the commands below work.
+
 Automated (exits 1 on failure):
 
 ```bash
