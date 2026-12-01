@@ -1,24 +1,27 @@
 class_name ChoiceList
-extends VBoxContainer
-## The dialogue box's choice rows: one row per choice, with a cursor marking the current
-## one, the selected row at full brightness and the rest dimmed.
+extends HBoxContainer
+## The dialogue box's choices: one per row, side by side, with a sword cursor marking the
+## current one, that one at full brightness and the rest dimmed.
 ##
-## This is the one place in the UI that does not use the three-state tileset button,
-## because the rows are text with a cursor rather than framed controls. Keyboard, gamepad
-## and mouse all drive the same `selected` index -- hovering a row moves the cursor to it
-## rather than running a second highlight of its own, so what the player sees and what
-## `confirm` would commit can never disagree.
+## Side by side rather than stacked, and a sword rather than a caret, because that is what
+## Macie's mockup shows. It is the one place in the UI that does not use the three-state
+## tileset button: the choices are text with a cursor, not framed controls.
+##
+## Keyboard, gamepad and mouse all drive the same `selected` index -- hovering a choice
+## moves the cursor to it rather than running a second highlight of its own -- so what the
+## player sees and what `confirm` would commit can never disagree.
 
-## Emitted when a row is committed, with its index and the outcome it carries.
+## Emitted when a choice is committed, with its index and the outcome it carries.
 signal chosen(index: int, outcome: StringName)
-## Emitted when the cursor moves, so the box can drop a stale tooltip or play a blip.
+## Emitted when the cursor moves, so the box can play a blip or drop a stale tooltip.
 signal selection_changed(index: int)
 
-## Marks the current row. A character rather than art for now; it becomes a TextureRect
-## when the GUI tileset lands.
-const CURSOR := "▶"
-## How far an unselected row is faded. Dimming rather than recoloring, so one value covers
-## however many rows there are.
+## The large dialogue selector off Macie's sheet. She drew two and said only one is
+## needed; this is the one her mockup uses.
+const CURSOR_REGION := Rect2(160, 224, 43, 17)
+const SHEET := preload("res://common/assets/ui/dialogue_ui.png")
+## How far an unselected choice is faded. Dimming rather than recolouring, so one value
+## covers however many choices there are.
 const DIM := 0.45
 
 var selected: int = 0:
@@ -37,14 +40,14 @@ var _outcomes: Array[StringName] = []
 var _committed: bool = false
 
 
-## Replaces the rows. `labels` and `outcomes` are parallel; a row with no outcome is still
-## shown, so a tree with more branches than the runner can deliver reads as unfinished
-## rather than silently vanishing.
+## Replaces the choices. `labels` and `outcomes` are parallel; a choice with no outcome is
+## still shown, so a tree with more branches than the runner can deliver reads as
+## unfinished rather than silently losing rows.
 func set_choices(labels: PackedStringArray, outcomes: Array[StringName]) -> void:
 	for row in _rows:
 		# Unparented before it is freed, not just queued: `queue_free` runs at the end of
 		# the frame, so until then the old rows are still children and the list would both
-		# lay out and report twice as many rows as it has.
+		# lay out and report twice as many choices as it has.
 		remove_child(row)
 		row.queue_free()
 	_rows.clear()
@@ -60,7 +63,7 @@ func is_empty() -> bool:
 	return _rows.is_empty()
 
 
-## Moves the cursor by `step` rows. Wraps, because a list short enough to fit in the
+## Moves the cursor by `step` choices. Wraps, because a list short enough to fit across the
 ## dialogue box is short enough that running off the end is just annoying.
 func navigate(step: int) -> void:
 	if _rows.size() < 2 or step == 0:
@@ -68,9 +71,9 @@ func navigate(step: int) -> void:
 	selected = posmod(selected + step, _rows.size())
 
 
-## Commits the current row, once. Does nothing with no rows, so a press during a line with
-## no choices cannot fire a phantom outcome, and nothing after the first, so a double press
-## cannot answer the same question twice.
+## Commits the current choice, once. Does nothing with no choices, so a press during a line
+## that asks nothing cannot fire a phantom outcome, and nothing after the first, so a
+## double press cannot answer the same question twice.
 func commit() -> void:
 	if _rows.is_empty() or _committed:
 		return
@@ -84,16 +87,20 @@ func _outcome_at(index: int) -> StringName:
 
 func _build_row(index: int, text: String) -> Control:
 	var row := HBoxContainer.new()
-	# Containers pass the mouse through by default, and a row that cannot be hovered
+	# Containers pass the mouse through by default, and a choice that cannot be hovered
 	# cannot move the cursor.
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
-	var cursor := Label.new()
+	var cursor := TextureRect.new()
 	cursor.name = "Cursor"
-	cursor.text = CURSOR
+	var atlas := AtlasTexture.new()
+	atlas.atlas = SHEET
+	atlas.region = CURSOR_REGION
+	cursor.texture = atlas
+	cursor.custom_minimum_size = CURSOR_REGION.size
+	cursor.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	var label := Label.new()
 	label.name = "Label"
 	label.text = text
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(cursor)
 	row.add_child(label)
 	add_child(row)
@@ -114,10 +121,10 @@ func _apply_selection() -> void:
 		var row := _rows[i]
 		var is_current := i == selected
 		row.modulate.a = 1.0 if is_current else DIM
-		# The cursor marks one row, so it is invisible rather than dimmed on the others --
-		# four faint arrows read as four cursors. Faded rather than hidden, because hiding
-		# it would shrink the row and shunt every other row's text sideways as the cursor
-		# moves.
-		var cursor := row.get_node_or_null("Cursor") as Label
+		# The sword marks one choice, so it is invisible rather than dimmed on the others
+		# -- three faint swords read as three cursors. Faded rather than hidden, because
+		# hiding it would shrink the row and shunt every other choice sideways as the
+		# cursor moved.
+		var cursor := row.get_node_or_null("Cursor") as TextureRect
 		if cursor != null:
 			cursor.modulate.a = 1.0 if is_current else 0.0

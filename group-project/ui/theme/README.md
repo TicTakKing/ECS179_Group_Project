@@ -10,19 +10,44 @@ anything does. If a control needs to look different, it gets a theme *variation*
 frame border width, press offset, and the scale factor each UI surface is drawn at. Read
 from it rather than retyping a colour.
 
-## Placeholder styleboxes
+## The frames
 
-Every stylebox is a `StyleBoxFlat` standing in for the GUI pixel-art tileset that has not
-landed yet. When it does, each one becomes a `StyleBoxTexture` with a `region_rect` per
-frame piece, `axis_stretch_horizontal/vertical` set to tile on the edge pieces, and
-`content_margin_*` left exactly as they are now — the margins already match the border
-width the frame art implies, so the swap moves no layout. Panels stay `Panel` /
-`PanelContainer` inheriting the frame from this file; never a hand-placed `NinePatchRect`
-behind a control.
+Every stylebox is a 9-patch cut out of `common/assets/ui/combat_ui.png`, Macie's GUI sheet.
+Panels and buttons inherit theirs from here, so a control never needs a `NinePatchRect`
+placed behind it. Regions, measured off the sheet:
 
-The dialogue box's detached corner brackets are the one frame that is not a 9-patch, so it
-is not a stylebox here: `DialoguePanel` is only the dark fill, and the four L-shaped corner
-pieces are placed by the box's own `Control`.
+| Stylebox | Region | Patch margin |
+|---|---|---|
+| `panel_frame` (`Panel`, `PanelContainer`, `DialoguePanel`) | `32, 48, 48, 48` | 8 |
+| `tooltip_panel` (`TooltipPanel`) | `336, 48, 48, 48` | 8 |
+| `btn_normal` | `144, 48, 48, 48` | 6 |
+| `btn_hover` / `btn_focus` | `208, 48, 48, 48` | 6 |
+| `btn_pressed` | `272, 48, 48, 48` | 6 |
+| `btn_disabled` | `144, 48, 48, 48`, modulated down | 6 |
+| `end_turn_*` (`EndTurnButton`) | `400 / 464 / 528, 48, 48, 32` | 6 |
+
+The patch margins are the art's own corner radius: the panel rounds over about 6px and the
+buttons about 3, so stretching a corner past that visibly ovals it. The contract test
+holds both the patch margins and the content margins, and fails if a stylebox stops naming
+a region.
+
+The panel fill is translucent (alpha 202), which is deliberate — a combat panel shows the
+fight through it. Do not "fix" it to opaque.
+
+`focus` reuses the hover art. Hover and focus mean the same thing — this is the one you are
+on — and a gamepad or keyboard user never produces a hover, so they must not be told apart.
+
+`btn_disabled` is the normal art with `modulate_color` pulled down, because the sheet has
+no disabled state. Ask Macie for one if it reads badly.
+
+Still unused from the sheet: the 16x16 turn-status icons, the three hover-state circles,
+and the 32x32 dashed grid selector. They are in SPEC.
+
+The dialogue sheet (`common/assets/ui/dialogue_ui.png`) gives up its divider
+(`160, 192, 402, 8`) and its sword selector (`160, 224, 43, 17`), both used directly as
+textures rather than as styleboxes. Its dialogue box frame and sprite box cannot be cut:
+they overlap in the export, so the box's top-left corner is painted over. Both borrow the
+panel frame above until Macie exports them separately.
 
 ## Theme types
 
@@ -37,9 +62,12 @@ pieces are placed by the box's own `Control`.
 
 ## Font
 
-Still the engine fallback. The selected `.otf` is not in the repo yet. When it arrives,
-import it with antialiasing off, hinting off, `subpixel_positioning` disabled and
-`multichannel_signed_distance_field` off, then set it as this theme's `default_font` and
-set `default_font_size` to its design size. Fractional sizes are what break a pixel font;
-whole multiples are fine. Scale text by scaling the control, never by asking for an
-in-between size.
+CraftPix Simplified Gothic, `common/assets/fonts/simplified_gothic.otf`, at a design size
+of 16. Antialiasing, hinting and subpixel positioning are all off and MSDF is off — each
+of them puts a pixel font between pixels — but none of that is set on the file: it comes
+from `importer_defaults/font_data_dynamic` in `project.godot`, so every font added later
+gets it without anyone remembering. The same applies to textures through
+`importer_defaults/texture`.
+
+Fractional sizes are what break a pixel font; whole multiples are fine. Scale text by
+scaling the control, never by asking for an in-between size.

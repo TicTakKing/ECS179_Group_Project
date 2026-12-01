@@ -16,17 +16,28 @@ extends RefCounted
 ## the camera contract (#17) fixed.
 const DESIGN_SIZE := Vector2i(640, 480)
 
-## Theme default font size. A pixel font has exactly one correct size and whole multiples
-## of it; scale text by scaling the control, never by asking for an in-between size.
-const FONT_SIZE := 10
+## Theme default font size: the size Simplified Gothic was drawn at. A pixel font has
+## exactly one correct size and whole multiples of it; scale text by scaling the control,
+## never by asking for an in-between size.
+const FONT_SIZE := 16
 
-## Border width the panel frame art implies, in design pixels. Content margins are set to
-## this so swapping StyleBoxFlat for the real 9-patch StyleBoxTexture does not move
-## anything.
+## Border width the frame art draws, in design pixels.
 const FRAME_BORDER := 2
 
 ## Gap between the frame border and its contents, and between sibling controls.
 const PAD := 4
+
+## Content margin inside a panel. Larger than a button's, because the panel art's corners
+## round over about 6px and text tucked into that curve reads as misaligned.
+const PANEL_MARGIN := 8
+
+## Content margin inside a button. Its corners round over about 3px.
+const BUTTON_MARGIN := FRAME_BORDER + PAD
+
+## 9-patch margins: how far in from each edge of the source rect the stretchable middle
+## begins. Measured off the art's own corner radius.
+const PANEL_PATCH := 8
+const BUTTON_PATCH := 6
 
 ## Source size every NPC portrait is drawn at, in pixels. Square, and shared by all of
 ## them so the dialogue box's portrait frame is a fixed rect rather than one that resizes

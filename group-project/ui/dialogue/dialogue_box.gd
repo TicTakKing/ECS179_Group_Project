@@ -36,10 +36,11 @@ const OUTCOME_COMBAT := &"combat"
 ## which is what keeps rebinding a key a project-settings change (#14).
 @export var input_path: NodePath = ^"../../InputController"
 
-@onready var _speaker_tab: SpeakerTab = $SpeakerTab
-@onready var _portrait: TextureRect = $Fill/Columns/PortraitFrame/Portrait
+@onready var _speaker_tab: PanelContainer = $Fill/Columns/Left/SpeakerTab
+@onready var _speaker_name: Label = $Fill/Columns/Left/SpeakerTab/Name
+@onready var _portrait: TextureRect = $Fill/Columns/Left/PortraitFrame/Portrait
 @onready var _line: Label = $Fill/Columns/Right/Line
-@onready var _rule: HSeparator = $Fill/Columns/Right/Rule
+@onready var _rule: TextureRect = $Fill/Columns/Right/Rule
 @onready var _choices: ChoiceList = $Fill/Columns/Right/Choices
 
 var _runner: Node = null
@@ -99,7 +100,7 @@ func show_conversation(
 	outcomes: Array[StringName] = [],
 	portrait: Texture2D = null
 ) -> void:
-	_speaker_tab.set_speaker(speaker)
+	_set_speaker(speaker)
 	_portrait.texture = portrait
 	_line.text = text
 	_line_length = text.length()
@@ -112,6 +113,13 @@ func show_conversation(
 	set_process(_line_length > 0)
 	if _line_length == 0:
 		_on_line_finished()
+
+
+## An empty name hides the whole tab: an empty framed box reads as a graphical glitch
+## rather than as a speaker with no name.
+func _set_speaker(speaker: String) -> void:
+	_speaker_name.text = speaker
+	_speaker_tab.visible = speaker != ""
 
 
 ## One press: finish the line if it is still appearing, otherwise commit the current row.
@@ -135,9 +143,12 @@ func skip_reveal() -> void:
 
 
 func _on_navigate(step: Vector2i) -> void:
-	if not visible or step.y == 0 or not _choices.visible:
+	# The choices run across the box, so left and right walk them; up and down are kept
+	# working too, because a player reaching for a d-pad should not have to know which.
+	var walk := step.x if step.x != 0 else step.y
+	if not visible or walk == 0 or not _choices.visible:
 		return
-	_choices.navigate(step.y)
+	_choices.navigate(walk)
 
 
 func _on_line_finished() -> void:

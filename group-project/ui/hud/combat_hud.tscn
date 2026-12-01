@@ -85,4 +85,5 @@ script = ExtResource("4_ability_bar")
 
 [node name="EndTurn" type="Button" parent="Actions/Bar"]
 layout_mode = 2
+theme_type_variation = &"EndTurnButton"
 text = "End turn"

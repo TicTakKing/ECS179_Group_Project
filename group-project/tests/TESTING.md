@@ -54,6 +54,10 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   the fight, a legible pip row, and an armed button that reads as armed. Needs a window —
   run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. Combat
   has no camera yet, so the space behind the panels is empty.
+- [ ] The pause menu reads well on screen: the scrim separates it from the world without
+  hiding it, and the frame art and Gothic font are legible at 640x480. Needs a window —
+  run `godot --path . ui/tests/menus_look.tscn` and look at the PNG it names. Game over and
+  victory use the same frame and column.
 - [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
   three archers standing on their cells playing their idle cycles. Needs a window, since
   `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`

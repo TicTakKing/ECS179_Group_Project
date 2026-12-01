@@ -105,8 +105,8 @@ func _check_choices_wait_for_the_line() -> void:
 	_box.skip_reveal()
 	_expect(not _choices().visible, "a line with no choices shows no rows")
 	_expect(
-		not (_box.get_node("Fill/Columns/Right/Rule") as HSeparator).visible,
-		"and no rule either"
+		not (_box.get_node("Fill/Columns/Right/Rule") as TextureRect).visible,
+		"and no divider either"
 	)
 
 
@@ -118,12 +118,12 @@ func _check_cursor() -> void:
 	var list := _choices()
 	_expect(list.selected == 0, "the cursor starts on the first row")
 	list.navigate(1)
-	_expect(list.selected == 1, "a step down moves it one row")
+	_expect(list.selected == 1, "a step moves it one choice along")
 	list.navigate(-1)
 	list.navigate(-1)
 	_expect(
 		list.selected == 2,
-		"stepping off the top wraps to the bottom rather than sticking"
+		"stepping off the near end wraps to the far one rather than sticking"
 	)
 	# Hover is the mouse path into the same index. Without this the mouse would light one
 	# row while confirm committed another.
@@ -139,10 +139,10 @@ func _check_cursor() -> void:
 	# every row's text sideways.
 	for i in 3:
 		var row := list.get_child(i) as Control
-		var cursor := row.get_node("Cursor") as Label
+		var cursor := row.get_node("Cursor") as TextureRect
 		_expect(
 			cursor.visible and is_equal_approx(cursor.modulate.a, 1.0 if i == 0 else 0.0),
-			"row %d keeps its cursor in the layout, visible only when selected" % i
+			"choice %d keeps its cursor in the layout, visible only when selected" % i
 		)
 	# Navigating a single-row list is a no-op rather than a wrap onto itself.
 	_show(PackedStringArray(["Only"]), [DialogueBox.OUTCOME_RECRUIT])
@@ -196,7 +196,7 @@ func _check_event_driven() -> void:
 	await get_tree().process_frame
 	_expect(_box.visible, "the box opens when the game actually enters DIALOGUE")
 	_expect(
-		(_box.get_node("SpeakerTab/Name") as Label).text == "Rook",
+		(_box.get_node("Fill/Columns/Left/SpeakerTab/Name") as Label).text == "Rook",
 		"the speaker is named the same way DialogueRunner names it"
 	)
 	_expect(
@@ -298,7 +298,7 @@ func _check_layout() -> void:
 		_box.position.x > 0.0 and _box.position.x + _box.size.x < float(UiDesign.DESIGN_SIZE.x),
 		"inset on both sides rather than bled to the edge"
 	)
-	var portrait := _box.get_node("Fill/Columns/PortraitFrame/Portrait") as TextureRect
+	var portrait := _box.get_node("Fill/Columns/Left/PortraitFrame/Portrait") as TextureRect
 	_expect(
 		int(portrait.custom_minimum_size.x) == UiDesign.PORTRAIT_SIZE
 		and int(portrait.custom_minimum_size.y) == UiDesign.PORTRAIT_SIZE,
@@ -307,17 +307,22 @@ func _check_layout() -> void:
 	)
 	# "A separate inner square border": a frame that is taller than it is wide reads as a
 	# layout accident, and every portrait shares one source size precisely so it cannot be.
-	var frame := _box.get_node("Fill/Columns/PortraitFrame") as PanelContainer
+	var frame := _box.get_node("Fill/Columns/Left/PortraitFrame") as PanelContainer
 	_expect(
 		is_equal_approx(frame.size.x, frame.size.y),
 		"the portrait frame is square (%dx%d)" % [frame.size.x, frame.size.y]
 	)
-	var tab := _box.get_node("SpeakerTab") as SpeakerTab
+	var tab := _box.get_node("Fill/Columns/Left/SpeakerTab") as PanelContainer
+	_expect(tab.visible, "the speaker tab is up when there is a name")
 	_expect(
-		tab.position.y < 0.0,
-		"the speaker tab overlaps the box's top edge rather than sitting inside it"
+		tab.get_rect().end.y <= frame.position.y + 1.0,
+		"and sits above the portrait frame, as the mockup has it"
 	)
+	# The choices run across the box, so the cursor is a sword beside each one rather
+	# than a caret down a column.
+	var cursor := _choices().get_child(0).get_node("Cursor") as TextureRect
 	_expect(
-		tab.size.x >= tab.min_tab_width,
-		"and is never narrower than its minimum, however short the name"
+		cursor.texture is AtlasTexture
+		and (cursor.texture as AtlasTexture).region == ChoiceList.CURSOR_REGION,
+		"the cursor is the sword selector cut from Macie's sheet"
 	)

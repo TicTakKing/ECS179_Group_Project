@@ -26,13 +26,18 @@ const BUTTON_STYLES: Array[StringName] = [
 ## Theme types whose styleboxes carry the standard frame, and so must share its margins.
 ## The tooltip frame is deliberately tighter and the dialogue fill has no border at all,
 ## so neither is in here.
+## type, stylebox, expected content margin. Panels and buttons have different margins
+## because the art's corners round over different radii; `pressed` is left out because it
+## shifts its margins by PRESS_OFFSET on purpose, which is checked separately.
 const FRAMED_BOXES: Array[Array] = [
-	[&"Panel", &"panel"],
-	[&"PanelContainer", &"panel"],
-	[&"Button", &"normal"],
-	[&"Button", &"hover"],
-	[&"Button", &"disabled"],
-	[&"Button", &"focus"],
+	[&"Panel", &"panel", UiDesign.PANEL_MARGIN],
+	[&"PanelContainer", &"panel", UiDesign.PANEL_MARGIN],
+	[&"TooltipPanel", &"panel", UiDesign.PANEL_MARGIN],
+	[&"Button", &"normal", UiDesign.BUTTON_MARGIN],
+	[&"Button", &"hover", UiDesign.BUTTON_MARGIN],
+	[&"Button", &"disabled", UiDesign.BUTTON_MARGIN],
+	[&"Button", &"focus", UiDesign.BUTTON_MARGIN],
+	[&"EndTurnButton", &"normal", UiDesign.BUTTON_MARGIN],
 ]
 
 var _failures: int = 0
@@ -95,6 +100,21 @@ func _check_font(theme: Theme) -> void:
 		theme.default_font_size == UiDesign.FONT_SIZE,
 		"default font size is the design size %d" % UiDesign.FONT_SIZE
 	)
+	_expect(theme.default_font != null, "the theme carries the project font, not the fallback")
+	if theme.default_font is FontFile:
+		var font := theme.default_font as FontFile
+		# A pixel font has one correct size and whole multiples of it. Antialiasing,
+		# hinting and subpixel positioning each put it between pixels.
+		_expect(font.antialiasing == TextServer.FONT_ANTIALIASING_NONE, "antialiasing is off")
+		_expect(font.hinting == TextServer.HINTING_NONE, "hinting is off")
+		_expect(
+			font.subpixel_positioning == TextServer.SUBPIXEL_POSITIONING_DISABLED,
+			"subpixel positioning is off"
+		)
+		_expect(
+			not font.multichannel_signed_distance_field,
+			"the glyphs are pixels, not a distance field"
+		)
 	# One size throughout: registers are separated by colour, not by size. A variation that
 	# sets its own font size is how that rule gets broken first.
 	for type in theme.get_font_size_type_list():
@@ -107,10 +127,10 @@ func _check_font(theme: Theme) -> void:
 ## contents jump when the art lands.
 func _check_frames(theme: Theme) -> void:
 	print("-- panel frames")
-	var expected := float(UiDesign.FRAME_BORDER + UiDesign.PAD)
 	for entry in FRAMED_BOXES:
 		var type: StringName = entry[0]
 		var state: StringName = entry[1]
+		var expected := float(entry[2])
 		var box: StyleBox = theme.get_stylebox(state, type)
 		if box == null:
 			_fail("%s has no %s stylebox" % [type, state])
@@ -124,14 +144,25 @@ func _check_frames(theme: Theme) -> void:
 					"%s/%s content margin on side %d is %.1f, expected %.1f"
 					% [type, state, side, margin, expected]
 				)
-		if box is StyleBoxFlat:
-			var flat := box as StyleBoxFlat
-			if flat.border_width_left != UiDesign.FRAME_BORDER:
-				_fail(
-					"%s/%s border is %d px, expected the frame's %d"
-					% [type, state, flat.border_width_left, UiDesign.FRAME_BORDER]
-				)
+		# The frames are 9-patches cut from the GUI sheet. The patch margins have to match
+		# the art's corner radius, or the corners stretch and the rounding goes oval.
+		if box is StyleBoxTexture:
+			var patch := box as StyleBoxTexture
+			if patch.texture == null:
+				_fail("%s/%s has no texture" % [type, state])
 				continue
+			var wanted := (
+				UiDesign.PANEL_PATCH if expected == float(UiDesign.PANEL_MARGIN)
+				else UiDesign.BUTTON_PATCH
+			)
+			for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+				if not is_equal_approx(patch.get_texture_margin(side), float(wanted)):
+					_fail(
+						"%s/%s patch margin on side %d is %.1f, expected %.1f"
+						% [type, state, side, patch.get_texture_margin(side), wanted]
+					)
+			if patch.region_rect.size == Vector2.ZERO:
+				_fail("%s/%s does not name a region of the sheet" % [type, state])
 		if bad_margins == 0:
 			print("  ok: %s/%s matches the frame's border and margins" % [type, state])
 
