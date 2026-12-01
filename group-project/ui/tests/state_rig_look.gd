@@ -19,12 +19,35 @@ func _ready() -> void:
 	add_child(_rig)
 	await _settle()
 
-	await _shot("states_exploration")
-
-	# Into a real fight, so the combat HUD is on screen behind the drawer.
-	_rig._start_encounter(false)
+	# Every state, by the rig's own routing, so the shot set proves each one is reachable
+	# and shows what is actually on screen there.
+	for state in GameManager.State.values():
+		if state == GameManager.State.COMBAT:
+			# Entering COMBAT starts no battle; the HUD needs a fight to show anything.
+			_rig._start_encounter(false)
+		else:
+			await _rig._go_to(state)
+		await _settle()
+		await _settle()
+		await _shot("state_%s" % _rig.state_name(state).to_lower())
+	await _rig._go_to(GameManager.State.EXPLORATION)
 	await _settle()
-	await _shot("states_combat")
+
+	# Each UI surface, including the two that belong to no state and had no way to be
+	# seen before: the theme board and the dice overlay.
+	_rig._set_mode(_rig.Mode.SURFACES)
+	for key in ["hud", "tooltip", "theme", "dice", "menus"]:
+		await _rig._show_surface(StringName(key))
+		await _settle()
+		await _settle()
+		# The dice take their own time to tumble and be held up; a shot taken four frames
+		# in catches an empty tray.
+		if key == "dice":
+			await get_tree().create_timer(2.0).timeout
+		await _shot("ui_%s" % key)
+	_rig._set_mode(_rig.Mode.STATES)
+	await _rig._go_to(GameManager.State.EXPLORATION)
+	await _settle()
 
 	_rig._set_mode(_rig.Mode.SHEETS)
 	for sheet in _rig.SHEETS:

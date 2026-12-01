@@ -62,7 +62,36 @@ const CHECKER_SIZE := 8
 const CHECKER_A := Color(0.14, 0.15, 0.18)
 const CHECKER_B := Color(0.10, 0.11, 0.14)
 
-enum Mode { STATES, SHEETS }
+## What a tester should be looking at in each state, and what is still missing there. Every
+## state in `GameManager.State` has an entry -- a state with nothing to show is a finding,
+## not a gap in this list, and saying so is the point of the line.
+const STATE_NOTES := {
+	GameManager.State.MAIN_MENU: (
+		"World hidden, no panel. `ui/menus.tscn` has pause / game over / victory and no "
+		+ "main menu; that is vijit's menus item, not built here."
+	),
+	GameManager.State.EXPLORATION: (
+		"The world, the grid and three archers. Click an archer to select it, click a "
+		+ "floor cell to walk it there (#36)."
+	),
+	GameManager.State.DIALOGUE: (
+		"World visible, nobody speaking. The dialogue box is vijit's and lands with "
+		+ "PR #33; until then this state has no surface of its own."
+	),
+	GameManager.State.COMBAT: (
+		"The combat HUD: turn order bar, unit panel, ability bar with uses pips, End "
+		+ "turn. Empty behind it -- combat has no camera yet. Use Start encounter; "
+		+ "entering the state alone starts no battle."
+	),
+	GameManager.State.PAUSE: (
+		"Pause menu over whatever was underneath, tree paused. The party panel for this "
+		+ "screen is vijit's and lands with PR #33."
+	),
+	GameManager.State.GAME_OVER: "Game over menu: Retry and Restart, both live.",
+	GameManager.State.VICTORY: "Victory menu: Play again.",
+}
+
+enum Mode { STATES, SHEETS, SURFACES }
 
 var _main: Node = null
 var _hud: CombatHud = null
@@ -78,11 +107,20 @@ var _readout: Label = null
 var _trail: Label = null
 var _states_panel: VBoxContainer = null
 var _sheets_panel: VBoxContainer = null
-var _mode_states: Button = null
-var _mode_sheets: Button = null
+var _surfaces_panel: VBoxContainer = null
+var _mode_buttons: Dictionary = {}
 var _mode: Mode = Mode.STATES
 
 var _state_buttons: Dictionary = {}
+var _state_note: Label = null
+
+var _surface_view: Control = null
+var _surface_host: Control = null
+var _surface_note: Label = null
+var _surface_buttons: Dictionary = {}
+var _surface: StringName = &""
+var _dice: DiceOverlay = null
+var _sample_actor: Character = null
 var _sheet_view: Control = null
 var _sheet_image: TextureRect = null
 var _sheet_overlay: Control = null
@@ -169,6 +207,8 @@ func _build_drawer() -> void:
 	# shows a 640-wide sheet whole.
 	_sheet_view = _build_sheet_view()
 	layer.add_child(_sheet_view)
+	_surface_view = _build_surface_view()
+	layer.add_child(_surface_view)
 
 	_drawer = PanelContainer.new()
 	_drawer.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
@@ -224,21 +264,21 @@ func _build_drawer() -> void:
 
 	var modes := HBoxContainer.new()
 	_body.add_child(modes)
-	_mode_states = Button.new()
-	_mode_states.text = "States"
-	_mode_states.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mode_states.pressed.connect(_set_mode.bind(Mode.STATES))
-	modes.add_child(_mode_states)
-	_mode_sheets = Button.new()
-	_mode_sheets.text = "Sheets"
-	_mode_sheets.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mode_sheets.pressed.connect(_set_mode.bind(Mode.SHEETS))
-	modes.add_child(_mode_sheets)
+	for entry in [[Mode.STATES, "States"], [Mode.SHEETS, "Sheets"], [Mode.SURFACES, "UI"]]:
+		var button := Button.new()
+		button.text = entry[1]
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.clip_text = true
+		button.pressed.connect(_set_mode.bind(entry[0]))
+		modes.add_child(button)
+		_mode_buttons[entry[0]] = button
 
 	_states_panel = _build_states_panel()
 	_body.add_child(_states_panel)
 	_sheets_panel = _build_sheets_panel()
 	_body.add_child(_sheets_panel)
+	_surfaces_panel = _build_surfaces_panel()
+	_body.add_child(_surfaces_panel)
 	_set_mode(Mode.STATES)
 
 
@@ -256,9 +296,11 @@ func _set_mode(mode: Mode) -> void:
 	_mode = mode
 	_states_panel.visible = mode == Mode.STATES
 	_sheets_panel.visible = mode == Mode.SHEETS
+	_surfaces_panel.visible = mode == Mode.SURFACES
 	_sheet_view.visible = mode == Mode.SHEETS
-	_mode_states.disabled = mode == Mode.STATES
-	_mode_sheets.disabled = mode == Mode.SHEETS
+	_surface_view.visible = mode == Mode.SURFACES
+	for key in _mode_buttons:
+		(_mode_buttons[key] as Button).disabled = key == mode
 
 
 # -- States --------------------------------------------------------------------
@@ -266,6 +308,12 @@ func _set_mode(mode: Mode) -> void:
 func _build_states_panel() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", UiDesign.PAD)
+
+	# What the tester should be looking at here, and what is missing from it.
+	_state_note = Label.new()
+	_state_note.theme_type_variation = &"Figures"
+	_state_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_state_note)
 
 	# Two columns: seven full-width buttons plus the actions below them overflow 480px.
 	var grid := GridContainer.new()
@@ -324,7 +372,7 @@ func _go_to(state: int) -> void:
 			state_name(GameManager.current_state), state_name(state)
 		]
 		return
-	_walk(hops)
+	await _walk(hops)
 
 
 func _walk(hops: Array[int]) -> void:
@@ -391,6 +439,237 @@ func _set_drive_player_turns(on: bool) -> void:
 
 
 # -- Sheets --------------------------------------------------------------------
+
+# -- Surfaces ------------------------------------------------------------------
+# Every UI surface the project has, each reachable in one click. Three of them -- the
+# combat HUD, the tooltips and the menus -- are only ever on screen in one state, so
+# reaching them means getting the game into that state first; the button does that rather
+# than asking the tester to know it. The theme board and the dice overlay belong to no
+# state at all and had no way to be seen before this.
+
+func _build_surfaces_panel() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", UiDesign.PAD)
+
+	for entry in [
+		[&"hud", "Combat HUD"],
+		[&"tooltip", "Tooltips"],
+		[&"theme", "Theme board"],
+		[&"dice", "Dice overlay"],
+		[&"menus", "Menus"],
+	]:
+		var button := Button.new()
+		button.text = entry[1]
+		button.pressed.connect(_show_surface.bind(entry[0]))
+		box.add_child(button)
+		_surface_buttons[entry[0]] = button
+
+	box.add_child(HSeparator.new())
+
+	_surface_note = Label.new()
+	_surface_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_surface_note)
+
+	return box
+
+
+## Host for the surfaces that are not part of any state: the theme board and the dice
+## overlay. The ones that are -- HUD, tooltips, menus -- are shown by putting the game in
+## their state and leaving this empty, so what the tester sees is the shipping surface and
+## not a copy of it built here.
+func _build_surface_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.visible = false
+	root.process_mode = Node.PROCESS_MODE_ALWAYS
+	_surface_host = Control.new()
+	_surface_host.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_surface_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_surface_host)
+	return root
+
+
+func _show_surface(key: StringName) -> void:
+	_surface = key
+	for child in _surface_host.get_children():
+		_surface_host.remove_child(child)
+		child.queue_free()
+	for surface_key in _surface_buttons:
+		(_surface_buttons[surface_key] as Button).disabled = surface_key == key
+	match key:
+		&"hud":
+			_surface_note.text = (
+				"Turn order bar, unit panel, ability bar with uses pips, End turn. "
+				+ "Starting a fight so there is an actor to show."
+			)
+			_start_encounter(false)
+		&"tooltip":
+			await _clear_screen()
+			_surface_note.text = (
+				"Every figure the UI shows lives in a tooltip, not on a control face. "
+				+ "Hover or focus a button below. The figures are composed per hover "
+				+ "from the same data the command layer checks."
+			)
+			_surface_host.add_child(_build_tooltip_demo())
+		&"theme":
+			await _clear_screen()
+			_surface_note.text = (
+				"Every stylebox and text colour in `game_theme.tres`, drawn directly, "
+				+ "so the five button states can be compared side by side instead of "
+				+ "one at a time under a cursor."
+			)
+			_surface_host.add_child(_build_theme_board())
+		&"dice":
+			await _clear_screen()
+			_surface_note.text = (
+				"Dominic's overlay: a 272x150 art target in a SubViewport, upscaled by "
+				+ "the largest whole factor that fits. Press to roll again."
+			)
+			_surface_host.add_child(_build_dice_demo())
+		&"menus":
+			_surface_note.text = (
+				"Pause, game over and victory are states, so the States tab is where "
+				+ "they live. Routing to PAUSE now. There is no main menu panel: that "
+				+ "is vijit's menus item."
+			)
+			_go_to(GameManager.State.PAUSE)
+
+
+## The three surfaces that belong to no state are shown over an empty screen rather than
+## over whatever the last one left up -- a demo of the tooltips with the combat HUD still
+## behind them is a demo of two things at once.
+func _clear_screen() -> void:
+	if GameManager.is_state(GameManager.State.EXPLORATION):
+		return
+	await _go_to(GameManager.State.EXPLORATION)
+
+
+## A row of real `AbilityButton`s on a real actor, so the tooltips are the shipping ones
+## rather than a sample of the same words.
+func _build_tooltip_demo() -> Control:
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", UiDesign.PAD)
+	panel.add_child(rows)
+
+	var heading := Label.new()
+	heading.text = "Hover an ability"
+	rows.add_child(heading)
+
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", UiDesign.PAD)
+	rows.add_child(bar)
+	var actor := _tooltip_actor()
+	for path in [
+		"res://combat/abilities/sword.tres",
+		"res://combat/abilities/bow.tres",
+		"res://combat/abilities/fireball.tres",
+		"res://combat/abilities/health_potion.tres",
+	]:
+		if not ResourceLoader.exists(path):
+			continue
+		var button := AbilityButton.new()
+		button.setup(load(path) as AbilityData, actor)
+		bar.add_child(button)
+
+	var plain := Button.new()
+	plain.text = "Plain tooltip"
+	plain.tooltip_text = (
+		"A control with no figures of its own still gets the themed panel, because the "
+		+ "theme styles Godot's built-in tooltip too."
+	)
+	rows.add_child(plain)
+	return panel
+
+
+## A stand-in fighter for the tooltip demo, with a turn's worth of resources so the
+## figures read as they would mid-turn rather than as an actor who has spent everything.
+func _tooltip_actor() -> Character:
+	if _sample_actor != null and is_instance_valid(_sample_actor):
+		return _sample_actor
+	var stats := load("res://entities/stats/fighter.tres") as CharacterStats
+	var data := PartyMemberData.new(&"sample", "Sample", stats)
+	_sample_actor = Character.new()
+	add_child(_sample_actor)
+	_sample_actor.setup(data, Vector2i.ZERO, true)
+	_sample_actor.start_turn()
+	return _sample_actor
+
+
+## Every stylebox in the project theme, drawn under its own name. A button's five states
+## are otherwise only visible one at a time, under a cursor, which is exactly the
+## comparison that matters when one of them is faked.
+func _build_theme_board() -> Control:
+	var board := Control.new()
+	board.set_anchors_preset(Control.PRESET_FULL_RECT)
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board.draw.connect(_draw_theme_board.bind(board))
+	return board
+
+
+func _draw_theme_board(canvas: Control) -> void:
+	var theme := ThemeDB.get_project_theme()
+	if theme == null:
+		return
+	var font := theme.default_font
+	var box_size := Vector2(132, 40)
+	var at := Vector2(UiDesign.PANEL_MARGIN, UiDesign.PANEL_MARGIN + UiDesign.FONT_SIZE)
+	canvas.draw_rect(Rect2(Vector2.ZERO, canvas.size), UiDesign.INK)
+	for type in theme.get_stylebox_type_list():
+		for name in theme.get_stylebox_list(type):
+			var box := theme.get_stylebox(name, type)
+			if box == null:
+				continue
+			if at.x + box_size.x > canvas.size.x - UiDesign.PANEL_MARGIN:
+				at = Vector2(UiDesign.PANEL_MARGIN, at.y + box_size.y + UiDesign.FONT_SIZE * 2)
+			canvas.draw_style_box(box, Rect2(at, box_size))
+			if font != null:
+				canvas.draw_string(
+					font, at + Vector2(0, box_size.y + UiDesign.FONT_SIZE), "%s/%s" % [type, name],
+					HORIZONTAL_ALIGNMENT_LEFT, box_size.x, UiDesign.FONT_SIZE, UiDesign.TEXT_DIM
+				)
+			at.x += box_size.x + UiDesign.PAD
+
+
+func _build_dice_demo() -> Control:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var roll_button := Button.new()
+	roll_button.text = "Roll"
+	roll_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	roll_button.anchor_left = 0.5
+	roll_button.anchor_right = 0.5
+	roll_button.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	roll_button.offset_top = -48
+	roll_button.offset_bottom = -16
+	root.add_child(roll_button)
+
+	_dice = DiceOverlay.new()
+	root.add_child(_dice)
+	roll_button.pressed.connect(_roll_dice)
+	_roll_dice()
+	return root
+
+
+func _roll_dice() -> void:
+	if _dice == null or not is_instance_valid(_dice):
+		return
+	var ability := load("res://combat/abilities/sword.tres") as AbilityData
+	var stats := load("res://entities/stats/fighter.tres") as CharacterStats
+	await _dice.play(ability.roll(stats, RandomNumberGenerator.new()))
+
 
 func _build_sheets_panel() -> VBoxContainer:
 	var box := VBoxContainer.new()
@@ -622,6 +901,8 @@ func _refresh() -> void:
 		context,
 		"  (tree paused)" if get_tree().paused else "",
 	]
+	if _state_note != null:
+		_state_note.text = STATE_NOTES.get(GameManager.current_state, "")
 	for state in _state_buttons:
 		var button := _state_buttons[state] as Button
 		var here: bool = state == GameManager.current_state

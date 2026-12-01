@@ -16,6 +16,16 @@ var _failures: PackedStringArray = []
 
 
 func _ready() -> void:
+	# A rig script that will not compile hands back nulls, and a run of checks that
+	# compare one null to another reports OK while testing nothing. Call the router once
+	# and insist on an answer before asserting anything about it.
+	var probe = StateRigScript.route(
+		GameManager.State.MAIN_MENU, GameManager.State.EXPLORATION
+	)
+	if probe == null or probe.is_empty():
+		printerr("state rig contract: state_rig.gd did not compile, or its router is gone")
+		get_tree().quit(1)
+		return
 	_check_every_state_reachable()
 	_check_routes_are_legal()
 	_check_no_route_to_self()
