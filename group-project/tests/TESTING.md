@@ -43,6 +43,17 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   speaker tab that sits in the top edge, and a legible line at 640x480. Needs a window —
   run `godot --path . ui/tests/dialogue_look.tscn` and look at the PNG it names. Still the
   placeholder frames and no portrait art, so judge proportion and legibility, not looks.
+- [x] The combat HUD drives a real battle through `CombatManager` and nothing else: the
+  turn order is initiative order, the unit panel follows the actor's own data, each ability
+  button is enabled exactly when `use_ability` would accept it, an out-of-reach swing
+  spends nothing, and ending the turn passes it on. Covered automatically by
+  `ui/tests/combat_hud_contract.tscn` — run `godot --headless --path . ui/tests/combat_hud_contract.tscn`,
+  which exits non-zero on failure. It sets `drive_player_turns` itself; the shipped default
+  is off.
+- [ ] The combat HUD reads well on screen: three panels round a 640x480 edge with room for
+  the fight, a legible pip row, and an armed button that reads as armed. Needs a window —
+  run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. Combat
+  has no camera yet, so the space behind the panels is empty.
 - [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
   three archers standing on their cells playing their idle cycles. Needs a window, since
   `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
@@ -156,6 +167,7 @@ Godot --headless --path group-project --script res://tests/test_ai.gd
 Godot --headless --path group-project ui/tests/theme_contract.tscn
 Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 Godot --headless --path group-project ui/tests/dialogue_contract.tscn
+Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
 ```
 
 Headless smoke (manual until CI):
