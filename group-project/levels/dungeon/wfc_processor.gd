@@ -9,6 +9,7 @@ var mutex : Mutex
 var generated : bool
 var loaded : bool
 
+signal wfc_finished(output : Image)
 
 
 # Called when the node enters the scene tree for the first time.
@@ -38,6 +39,7 @@ func _process(_delta: float) -> void:
 	mutex.unlock()
 	
 	loaded = true
+	wfc_finished.emit(_output_image)
 	return
 
 
