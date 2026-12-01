@@ -11,6 +11,9 @@ const TURN_DELAY_SEC := 0.2
 
 signal _player_turn_ended
 
+## For the combat UI's initiative bar icons (Macie: done / in progress / not started).
+enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
+
 ## Until combat UI exists, party members auto-act like enemies. Combat UI sets this false.
 @export var auto_play_party: bool = true
 
@@ -22,6 +25,12 @@ var _queue = TurnQueueScript.new()
 var _running: bool = false
 ## Bumped per battle so a stale loop from an aborted battle can't keep running.
 var _battle_id: int = 0
+## Which round the fight is on, starting at 1.
+var round_number: int = 0
+var _done_this_round: Dictionary[Character, bool] = {}
+var _last_position: int = -1
+## Where the current fighter stood before each move this turn, for undo. Cleared once they act.
+var _move_history: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -40,6 +49,9 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	for actor in _all_combatants():
 		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
 	_queue.reset(_all_combatants())
+	round_number = 1
+	_done_this_round.clear()
+	_last_position = -1
 	_running = true
 	_battle_id += 1
 	var battle := _battle_id
@@ -62,16 +74,21 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			_finish(false, is_boss)
 			return
 
+		_track_round(actor)
 		current_actor = actor
+		_move_history.clear()
 		actor.start_turn()
 		actor.tick_status_effects()
 		if not actor.is_knocked_out():
 			EventBus.turn_started.emit(actor)
+			EventBus.combat_state_changed.emit()
 			if actor.is_player_side and not auto_play_party:
 				await _player_turn_ended
 			else:
 				_take_turn(actor)
+		_done_this_round[actor] = true
 		current_actor = null
+		EventBus.combat_state_changed.emit()
 		# process_always=false: the timer freezes while the game is paused.
 		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
 
@@ -79,11 +96,113 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 ## Player turn API (combat UI). Each returns false and spends nothing if the move/ability isn't allowed.
 ## Other living fighters block the route and the destination, the same rule AIPort uses.
 func move_current(cell: Vector2i) -> bool:
-	return _run_player_command(MoveCommandScript.new(current_actor, cell, _cells_of_others(current_actor)))
+	if not _is_player_turn():
+		return false
+	var before := {"cell": current_actor.cell, "moves_left": current_actor.moves_left}
+	if not _run_player_command(MoveCommandScript.new(current_actor, cell, _cells_of_others(current_actor))):
+		return false
+	_move_history.append(before)
+	return true
 
 
 func use_ability(ability: AbilityData, target: Character) -> bool:
-	return _run_player_command(AbilityCommandScript.new(current_actor, target, ability))
+	if not _run_player_command(AbilityCommandScript.new(current_actor, target, ability)):
+		return false
+	_move_history.clear()  # moves before an action are locked in
+	return true
+
+
+## Puts the current fighter back where they were before their last move, refunding the steps.
+## Only moves since their last ability can be undone.
+func undo_move() -> bool:
+	if not can_undo_move():
+		return false
+	var before: Dictionary = _move_history.pop_back()
+	current_actor.cell = before["cell"]
+	current_actor.moves_left = before["moves_left"]
+	EventBus.combat_state_changed.emit()
+	return true
+
+
+func can_undo_move() -> bool:
+	return _is_player_turn() and not _move_history.is_empty()
+
+
+# -- queries for the combat UI -------------------------------------------------------------
+
+## Living fighters in turn order.
+func turn_order() -> Array[Character]:
+	return _queue.order()
+
+
+func turn_status(actor: Character) -> TurnStatus:
+	if actor == current_actor:
+		return TurnStatus.IN_PROGRESS
+	return TurnStatus.DONE if _done_this_round.has(actor) else TurnStatus.NOT_STARTED
+
+
+## Cells the current fighter can move to this turn, mapped to the steps each costs.
+## Other fighters block the way and can't be stood on. Empty outside a turn.
+func reachable_cells() -> Dictionary[Vector2i, int]:
+	var cells: Dictionary[Vector2i, int] = {}
+	if current_actor == null:
+		return cells
+	var others := _cells_of_others(current_actor)
+	cells = Pathfinder.reachable(current_actor.cell, current_actor.moves_left, others)
+	cells.erase(current_actor.cell)
+	return cells
+
+
+## Who the current fighter could use ability on right now (range, cost and uses all checked).
+func targets_for(ability: AbilityData) -> Array[Character]:
+	var out: Array[Character] = []
+	if current_actor == null or ability == null:
+		return out
+	for target in _candidates(ability):
+		if AbilityCommandScript.new(current_actor, target, ability).can_execute():
+			out.append(target)
+	return out
+
+
+## Why ability can't be used right now, for greying out its button and the tooltip. "" when it can.
+func why_not(ability: AbilityData) -> String:
+	if current_actor == null:
+		return "Not your turn"
+	if not current_actor.can_pay(ability.cost):
+		match ability.cost:
+			AbilityData.Cost.ACTION:
+				return "No action left"
+			AbilityData.Cost.BONUS_ACTION:
+				return "No bonus action left"
+			_:
+				return "Needs your action and bonus action"
+	if not current_actor.data.can_use(ability):
+		return "No uses left"
+	if targets_for(ability).is_empty():
+		return "No target in range"
+	return ""
+
+
+func _candidates(ability: AbilityData) -> Array[Character]:
+	var own: Array[Character] = _party if current_actor.is_player_side else _enemies
+	var other: Array[Character] = _enemies if current_actor.is_player_side else _party
+	match ability.target:
+		AbilityData.Target.SELF:
+			return [current_actor] as Array[Character]
+		AbilityData.Target.ALLY:
+			return own
+		AbilityData.Target.ENEMY:
+			return other
+	return _all_combatants()
+
+
+## A fighter earlier in the order than the last one means the order wrapped: a new round.
+func _track_round(actor: Character) -> void:
+	var position: int = _queue.position_of(actor)
+	if position <= _last_position:
+		round_number += 1
+		_done_this_round.clear()
+	_last_position = position
 
 
 func end_turn() -> void:
@@ -99,6 +218,7 @@ func _run_player_command(command) -> bool:
 	if not _is_player_turn() or not command.can_execute():
 		return false
 	command.execute()
+	EventBus.combat_state_changed.emit()
 	if _living_count(_enemies) == 0:
 		end_turn()
 	return true
@@ -156,16 +276,26 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 	var specs: Array = encounter_data.get("enemies", EncounterData.slime_default().enemies)
 	var col := 0
 	for spec in specs:
-		var data := PartyMemberData.new(
-			spec.get("id", &"enemy"),
-			spec.get("name", "Enemy"),
-			spec.get("stats", EncounterData.SLIME),
-		)
+		var data := _member_from_spec(spec)
 		var actor := CHARACTER_SCENE.instantiate() as Character
 		add_child(actor)
 		actor.setup(data, Vector2i(col, 3), false)
 		_enemies.append(actor)
 		col += 1
+
+
+## An enemy entry is either {"character": CharacterDefinition} or the older {"id", "name", "stats"}.
+func _member_from_spec(spec: Dictionary) -> PartyMemberData:
+	var character: CharacterDefinition = spec.get("character")
+	if character != null:
+		var member := character.create_member()
+		member.id = spec.get("id", character.id)
+		return member
+	return PartyMemberData.new(
+		spec.get("id", &"enemy"),
+		spec.get("name", "Enemy"),
+		spec.get("stats", EncounterData.SLIME),
+	)
 
 
 func _all_combatants() -> Array[Character]:
