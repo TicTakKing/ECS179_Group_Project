@@ -1,3 +1,6 @@
+# Class of sprite which can stretch to fit 1:1 on the pixel grid
+# Is motified through AnimationPlayer and AnimationTree nodes
+# Swaps normal visuals for the visuals stretched by the shader
 class_name IsoSprite3D
 extends Sprite3D
 
@@ -10,6 +13,8 @@ const SHADER: Shader = preload("res://common/shaders/billboard_sprite.gdshader")
 ## footprint -- see `footprint_px`.
 ##
 ## Empty means the whole frame, which is right for art drawn tight to the cell.
+
+
 @export var body_px: Rect2i = Rect2i():
 	set(value):
 		body_px = value
@@ -62,6 +67,7 @@ func footprint_px() -> Vector2i:
 	return body_px.size if body_px.has_area() else frame_size_px()
 
 
+# Bypassing camera_contract.gd
 ## Drops back to `FakeArt`'s one-cell character with the magenta corner marks that
 ## `common/tests/camera_contract.gd` measures a sprite's on-screen size from.
 func use_measurable_art() -> void:
