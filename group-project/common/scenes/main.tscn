@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3 uid="uid://dccuhqxjdda4f"]
+[gd_scene load_steps=9 format=3 uid="uid://dccuhqxjdda4f"]
 
 [ext_resource type="Script" path="res://common/scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" uid="uid://b018wjslgodn2" path="res://levels/world.tscn" id="1_o2jl6"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://common/scripts/transition_controller.gd" id="5_transition"]
 [ext_resource type="Script" path="res://common/scripts/party_list_view.gd" id="6_party_list"]
 [ext_resource type="PackedScene" path="res://ui/menus.tscn" id="7_menus"]
+[ext_resource type="PackedScene" uid="uid://cq8vn4m1x0wra" path="res://ui/dialogue/dialogue_box.tscn" id="8_dialogue_box"]
 
 [node name="Main" type="Node" unique_id=415875837]
 script = ExtResource("1_main")
@@ -25,6 +26,8 @@ script = ExtResource("3_dialogue")
 script = ExtResource("4_input")
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1233276682]
+
+[node name="DialogueBox" parent="UI" instance=ExtResource("8_dialogue_box")]
 
 [node name="Menus" parent="UI" instance=ExtResource("7_menus")]
 

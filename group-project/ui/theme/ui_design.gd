@@ -28,6 +28,12 @@ const FRAME_BORDER := 2
 ## Gap between the frame border and its contents, and between sibling controls.
 const PAD := 4
 
+## Source size every NPC portrait is drawn at, in pixels. Square, and shared by all of
+## them so the dialogue box's portrait frame is a fixed rect rather than one that resizes
+## per speaker. It is deliberately unrelated to the 32px world tile: the dialogue box has
+## its own scale factor, so the portrait only has to agree with the other portraits.
+const PORTRAIT_SIZE := 64
+
 ## How far a pressed button's label drops, in design pixels, so it reads as depressed
 ## rather than merely recolored.
 const PRESS_OFFSET := 1

@@ -25,6 +25,18 @@ const SCENE := preload("res://ui/tooltip/game_tooltip.tscn")
 ## 640px viewport has nowhere to sit beside the right edge.
 const MAX_WIDTH := 180
 
+## Called while the tooltip is open to re-compose its lines, or null to leave it static.
+##
+## A figure can move while a tooltip is still on screen -- a use spent, an action paid,
+## moves left -- and a tooltip quoting a number the command layer has already moved past is
+## a tooltip that lies. Godot exposes no way to dismiss an open tooltip, so rather than
+## fight for one the tooltip keeps itself true.
+var refresh: Callable = Callable()
+
+## How often the lines are re-composed while open, in seconds. Fast enough that nothing
+## visibly lags, slow enough that composing strings is not per-frame work.
+const REFRESH_SEC := 0.1
+
 ## Set before the node enters the tree; applied in `_ready`, which is the only place the
 ## children are resolvable. Nothing is written to a label before then, so a tooltip never
 ## measures or draws the scene's placeholder text.
@@ -48,6 +60,24 @@ static func build_text(text: String) -> GameTooltip:
 
 func _ready() -> void:
 	_apply()
+	if refresh.is_valid():
+		var timer := Timer.new()
+		timer.wait_time = REFRESH_SEC
+		# The tooltip must keep telling the truth while the game is paused, where it is
+		# most likely to be read at leisure.
+		timer.process_mode = Node.PROCESS_MODE_ALWAYS
+		timer.timeout.connect(_recompose)
+		add_child(timer)
+		timer.start()
+
+
+func _recompose() -> void:
+	if not refresh.is_valid():
+		return
+	var lines: Variant = refresh.call()
+	if lines is TooltipText.Lines:
+		_lines = lines
+		_apply()
 
 
 ## Safe to call before or after the node is in the tree.

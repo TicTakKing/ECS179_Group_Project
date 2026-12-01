@@ -33,6 +33,16 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   line entirely for an unlimited ability. Covered automatically by
   `ui/tests/tooltip_contract.tscn` — run `godot --headless --path . ui/tests/tooltip_contract.tscn`,
   which exits non-zero on failure.
+- [x] The dialogue box is a view: it opens on `dialogue_started` and closes on
+  `dialogue_finished`, reveals its line a character at a time with a press skipping it,
+  holds the choice rows back until the line has finished, and drives one cursor from
+  keyboard, gamepad and mouse alike. Covered automatically by
+  `ui/tests/dialogue_contract.tscn` — run `godot --headless --path . ui/tests/dialogue_contract.tscn`,
+  which exits non-zero on failure.
+- [ ] The dialogue box reads well on screen: corner brackets that look like a frame, a
+  speaker tab that sits in the top edge, and a legible line at 640x480. Needs a window —
+  run `godot --path . ui/tests/dialogue_look.tscn` and look at the PNG it names. Still the
+  placeholder frames and no portrait art, so judge proportion and legibility, not looks.
 - [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
   three archers standing on their cells playing their idle cycles. Needs a window, since
   `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
@@ -145,6 +155,7 @@ Godot --headless --path group-project --script res://tests/test_dice.gd
 Godot --headless --path group-project --script res://tests/test_ai.gd
 Godot --headless --path group-project ui/tests/theme_contract.tscn
 Godot --headless --path group-project ui/tests/tooltip_contract.tscn
+Godot --headless --path group-project ui/tests/dialogue_contract.tscn
 ```
 
 Headless smoke (manual until CI):

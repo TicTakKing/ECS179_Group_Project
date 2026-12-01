@@ -272,3 +272,23 @@ func _check_layout() -> void:
 		not (prose_only.get_node("Unavailable") as Label).visible,
 		"so does an empty refusal"
 	)
+
+	# A figure can move while the tooltip is still on screen. Godot has no way to dismiss
+	# one, so the tooltip re-composes itself instead of going stale.
+	var archer := _actor(ARCHER)
+	var live := GameTooltip.build(TooltipText.for_ability(POTION, archer))
+	live.refresh = func() -> TooltipText.Lines:
+		return TooltipText.for_ability(POTION, archer)
+	add_child(live)
+	await get_tree().process_frame
+	var before := (live.get_node("Figures") as Label).text
+	archer.data.spend_use(POTION)
+	await get_tree().create_timer(GameTooltip.REFRESH_SEC * 2.0).timeout
+	_expect(
+		(live.get_node("Figures") as Label).text != before,
+		"an open tooltip follows a figure that moves under it"
+	)
+	_expect(
+		(live.get_node("Figures") as Label).text.contains("0 of 1 left"),
+		"and shows the new value, not the one it was built with"
+	)

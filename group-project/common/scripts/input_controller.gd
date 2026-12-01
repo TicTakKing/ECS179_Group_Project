@@ -38,6 +38,14 @@ signal confirm_pressed()
 signal cancel_pressed()
 signal pause_pressed()
 
+## One step through a menu, from the same keys and stick that move a character in the
+## world. Only fires in `MENU`, where the world axis is dead, so a dialogue choice list or
+## a pause menu can be driven without a mouse and without reading `Input` itself.
+##
+## Discrete rather than an axis, and emitted on each press including key repeat, because a
+## menu wants one row per press and a held key to keep stepping -- not a velocity.
+signal navigate_requested(step: Vector2i)
+
 ## Grid cell under the cursor, emitted on change only. `cell_selected` is the click.
 ## `hover_cleared` fires when the cursor leaves the grid, or when a lock or a context
 ## switch drops the hover: without it a highlight would stay lit on the last cell forever.
@@ -63,6 +71,9 @@ var _move_axis: Vector2 = Vector2.ZERO
 ## on in the meantime -- most obviously the camera yaw, which would send the same key in a
 ## different world direction.
 var _axis_needs_repress: bool = false
+## Last cardinal direction the stick was reported in while navigating a menu. Held so a
+## stick that stays pushed over does not keep stepping.
+var _menu_direction: Vector2i = Vector2i.ZERO
 var _hovered_cell: Vector2i = Vector2i.ZERO
 var _has_hover: bool = false
 
@@ -135,6 +146,7 @@ func _context_for_state(state: int) -> Context:
 ## cannot leave a character walking forever.
 func _release_held_input() -> void:
 	_axis_needs_repress = true
+	_menu_direction = Vector2i.ZERO
 	if _move_axis != Vector2.ZERO:
 		_move_axis = Vector2.ZERO
 		move_axis_changed.emit(_move_axis)
@@ -200,6 +212,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
+	if context == Context.MENU:
+		var step := _menu_step(event)
+		if step != Vector2i.ZERO:
+			navigate_requested.emit(step)
+			get_viewport().set_input_as_handled()
+		return
+
 	if not _accepts_world_input():
 		return
 
@@ -226,6 +245,40 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+## One menu step from `event`, or zero.
+##
+## A key repeats: holding a direction walks down a choice list, which is what key echo is
+## for. A stick does not. It sends a fresh motion event for every twitch past the deadzone
+## and `is_echo()` is always false on those, so taking them at face value would race the
+## cursor through the list while the stick was merely being held. The stick is therefore
+## tracked as a direction and only reported when that direction changes -- one step per
+## flick, and releasing it back to centre arms the next one.
+func _menu_step(event: InputEvent) -> Vector2i:
+	if event is InputEventJoypadMotion:
+		var axis := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
+		var direction := Vector2i.ZERO
+		if absf(axis.y) >= absf(axis.x):
+			direction = Vector2i(0, signi(roundi(axis.y)))
+		else:
+			direction = Vector2i(signi(roundi(axis.x)), 0)
+		if direction == _menu_direction:
+			return Vector2i.ZERO
+		_menu_direction = direction
+		return direction
+	if not (event is InputEventKey or event is InputEventAction):
+		return Vector2i.ZERO
+	# Echo allowed: a held key should keep stepping.
+	if event.is_action_pressed(&"move_up", true):
+		return Vector2i(0, -1)
+	if event.is_action_pressed(&"move_down", true):
+		return Vector2i(0, 1)
+	if event.is_action_pressed(&"move_left", true):
+		return Vector2i(-1, 0)
+	if event.is_action_pressed(&"move_right", true):
+		return Vector2i(1, 0)
+	return Vector2i.ZERO
 
 
 ## Pause is the one intent that survives a lock, or the game could be locked permanently by
