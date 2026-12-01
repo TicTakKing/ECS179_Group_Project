@@ -11,7 +11,9 @@ var _failures := 0
 ## Loaded at runtime: they use the Pathfinder / EventBus autoloads, which --script mode registers after compile.
 var MoveCommandScript: GDScript
 var AbilityCommandScript: GDScript
+var AIPortScript: GDScript
 var gm: Node
+var pathfinder: Node
 var bus: Node
 var party: Node
 
@@ -24,11 +26,15 @@ func _initialize() -> void:
 	gm = root.get_node("GameManager")
 	bus = root.get_node("EventBus")
 	party = root.get_node("PartyManager")
+	pathfinder = root.get_node("Pathfinder")
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
 	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
+	AIPortScript = load("res://combat/ai_port.gd")
 
 	_test_ability_rules()
 	_test_turn_resources()
+	_test_ai_paths_around_walls()
+	_test_moves_blocked_by_fighters()
 	_test_initiative_order()
 	_test_status_ticks_and_expires()
 	_test_snapshot_keeps_uses()
@@ -116,14 +122,64 @@ func _test_turn_resources() -> void:
 	_check(not sword.can_execute(), "only one action per turn")
 	_check(AbilityCommandScript.new(a, a, POTION).can_execute(), "bonus action still free after attacking")
 
-	a.cell = Vector2i(5, 5)
-	_check(not MoveCommandScript.new(a, Vector2i(10, 5)).can_execute(), "can't move 5 with move range 4")
-	MoveCommandScript.new(a, Vector2i(7, 5)).execute()
-	MoveCommandScript.new(a, Vector2i(7, 7)).execute()
-	_check(a.cell == Vector2i(7, 7) and a.moves_left == 0, "move, then move again, within budget")
-	_check(not MoveCommandScript.new(a, Vector2i(7, 8)).can_execute(), "no moves left")
+	# Open floor on the world's placeholder grid, clear of its wall blocks.
+	a.cell = Vector2i(0, 9)
+	_check(not MoveCommandScript.new(a, Vector2i(5, 9)).can_execute(), "can't move 5 with move range 4")
+	MoveCommandScript.new(a, Vector2i(2, 9)).execute()
+	MoveCommandScript.new(a, Vector2i(2, 11)).execute()
+	_check(a.cell == Vector2i(2, 11) and a.moves_left == 0, "move, then move again, within budget")
+	_check(not MoveCommandScript.new(a, Vector2i(2, 12)).can_execute(), "no moves left")
 	a.free()
 	b.free()
+
+
+## A wall down column 3 with one gap at the bottom, the enemy on the left, the hero on the
+## right. A straight-line walk would hit the wall; the AI has to take the detour.
+func _test_ai_paths_around_walls() -> void:
+	var world_grid: GridModel = pathfinder.get_grid()
+	var grid := GridModel.new(Rect2i(0, 0, 7, 5))
+	grid.fill_rect(Rect2i(3, 0, 1, 4), TileType.Id.WALL)
+	pathfinder.set_grid(grid)
+
+	var enemy := _fighter("Enemy", Vector2i(1, 1))
+	var hero := _fighter("Hero", Vector2i(5, 1))
+	var foes: Array[Character] = [hero]
+	enemy.start_turn()
+	AIPortScript.build_turn(enemy, foes).execute_all()
+	_check(enemy.cell == Vector2i(2, 4) and enemy.moves_left == 0,
+			"AI spends its 4 moves on the detour through the gap, got %s" % enemy.cell)
+	_check(grid.is_walkable(enemy.cell), "AI never ends on a wall")
+
+	# Another fighter standing in the only gap closes the route: no move, nothing spent.
+	var blocker := _fighter("Blocker", Vector2i(3, 4))
+	var allies: Array[Character] = [blocker]
+	enemy.cell = Vector2i(1, 1)
+	enemy.start_turn()
+	AIPortScript.build_turn(enemy, foes, allies).execute_all()
+	_check(enemy.cell == Vector2i(1, 1) and enemy.moves_left == 4, "a fighter in the gap blocks the AI's route")
+
+	pathfinder.set_grid(world_grid)
+	enemy.free()
+	hero.free()
+	blocker.free()
+
+
+## A player move can't end on another fighter, and routes around one standing in the way.
+func _test_moves_blocked_by_fighters() -> void:
+	var world_grid: GridModel = pathfinder.get_grid()
+	pathfinder.set_grid(GridModel.new(Rect2i(0, 0, 7, 5)))
+
+	var hero := _fighter("Hero", Vector2i(0, 2))
+	var blocked: Dictionary[Vector2i, bool] = {Vector2i(1, 2): true}
+	hero.start_turn()
+	_check(not MoveCommandScript.new(hero, Vector2i(1, 2), blocked).can_execute(), "can't end a move on another fighter")
+	var around = MoveCommandScript.new(hero, Vector2i(2, 2), blocked)
+	_check(around.can_execute(), "can walk around a fighter in the way")
+	around.execute()
+	_check(hero.cell == Vector2i(2, 2) and hero.moves_left == 0, "the detour costs 4 moves, got %d left" % hero.moves_left)
+
+	pathfinder.set_grid(world_grid)
+	hero.free()
 
 
 func _test_initiative_order() -> void:

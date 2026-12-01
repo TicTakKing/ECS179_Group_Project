@@ -31,9 +31,10 @@ var _captured: bool = false
 
 
 func _ready() -> void:
-	var grid := FakeGrid.new()
-	grid.name = "FakeGrid"
+	var grid := GridRenderer.new()
+	grid.name = "GridRenderer"
 	add_child(grid)
+	grid.model = TileController.placeholder_layout()
 	grid.material_override = _debug_material()
 
 	_camera = Camera3D.new()

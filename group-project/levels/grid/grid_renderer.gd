@@ -1,0 +1,155 @@
+## Draws a `GridModel` as one mesh, one draw call, textured out of `TileAtlas`.
+##
+## A pure view: it holds no map of its own and makes no gameplay decisions. Hand it a model
+## and it draws it; change a cell's terrain and it redraws. That keeps rendering swappable
+## (a GridMap, a MultiMesh, per-chunk meshes) without anything else noticing.
+##
+## Geometry is one top quad per drawn cell, at the terrain's height, plus a riser wall on
+## every edge where a cell stands above its neighbour. A wall cell is therefore a closed
+## 1x1x1 box from any of the camera's 90-degree steps, which is the shape the camera
+## contract measures.
+##
+## Deliberately not `@tool`: `mesh` and `material_override` are stored properties, so
+## building them in the editor would serialize the generated mesh, material and textures
+## into `world.tscn`.
+class_name GridRenderer
+extends MeshInstance3D
+
+## Swap the real tileset for `FakeArt`'s generated art, which has a 1px lighter border on
+## every cell so `common/tests/camera_contract.gd` can measure tile pitch off a screenshot.
+## Set this before the node enters the tree; the contract test does.
+@export var measurable_art: bool = false
+
+## The grid being drawn. Setting it redraws.
+var model: GridModel:
+	set = set_model
+
+var _rebuild_queued: bool = false
+
+
+func _ready() -> void:
+	material_override = _build_material()
+	rebuild()
+
+
+func set_model(value: GridModel) -> void:
+	if model != null and model.cell_changed.is_connected(_queue_rebuild):
+		model.cell_changed.disconnect(_queue_rebuild)
+	model = value
+	if model != null:
+		model.cell_changed.connect(_queue_rebuild)
+	if is_inside_tree():
+		rebuild()
+
+
+func rebuild() -> void:
+	_rebuild_queued = false
+	mesh = build_mesh(model) if model != null else null
+
+
+## Many cells often change at once (a door row opening, a whole map swapping in), so one
+## rebuild at the end of the frame covers all of them.
+func _queue_rebuild(_cell: Vector2i) -> void:
+	if _rebuild_queued:
+		return
+	_rebuild_queued = true
+	rebuild.call_deferred()
+
+
+func _build_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = load("res://common/shaders/tile.gdshader")
+	var atlas: Texture2D = FakeArt.tile_atlas() if measurable_art else TileAtlas.build()
+	material.set_shader_parameter(&"atlas", atlas)
+	return material
+
+
+## The whole floor as one mesh, or null when nothing in the grid is drawn.
+static func build_mesh(grid: GridModel) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var quads: int = 0
+
+	for z: int in range(grid.rect.position.y, grid.rect.end.y):
+		for x: int in range(grid.rect.position.x, grid.rect.end.x):
+			var cell := Vector2i(x, z)
+			var terrain := grid.terrain_at(cell)
+			if not TileType.is_drawn(terrain):
+				continue
+			var height: int = TileType.height(terrain)
+			var column: int = TileAtlas.variant(cell)
+			_add_top(surface, cell, height, TileAtlas.uv_rect(TileAtlas.top_row(terrain), column))
+			quads += 1
+
+			# Shared edges inside a raised region, and edges onto equal ground, need nothing.
+			for side: Vector2i in GridModel.SIDES:
+				var front: int = grid.height_at(cell + side)
+				if height > front:
+					_add_wall(surface, cell, side, height, front,
+							TileAtlas.uv_rect(TileAtlas.ROW_SIDE, column))
+					quads += 1
+
+	if quads == 0:
+		return null
+	surface.index()
+	return surface.commit()
+
+
+static func _add_top(surface: SurfaceTool, cell: Vector2i, height: int, uv: Rect2) -> void:
+	var x0: float = cell.x * IsoMetrics.CELL
+	var x1: float = x0 + IsoMetrics.CELL
+	var z0: float = cell.y * IsoMetrics.CELL
+	var z1: float = z0 + IsoMetrics.CELL
+	var y: float = height * IsoMetrics.CELL
+	_add_quad(surface, Vector3.UP, uv, [
+		Vector3(x0, y, z0), Vector3(x1, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z1),
+	])
+
+
+## The wall standing on one edge of a cell, dropping from this cell's top face down to the
+## neighbour's. `side` is that neighbour's cell offset; corners are wound from the face's
+## own top-left as seen from outside the cell.
+static func _add_wall(surface: SurfaceTool, cell: Vector2i, side: Vector2i, height: int, front: int, uv: Rect2) -> void:
+	var x0: float = cell.x * IsoMetrics.CELL
+	var x1: float = x0 + IsoMetrics.CELL
+	var z0: float = cell.y * IsoMetrics.CELL
+	var z1: float = z0 + IsoMetrics.CELL
+	var top: float = height * IsoMetrics.CELL
+	var bottom: float = front * IsoMetrics.CELL
+
+	var corners: Array
+	if side.y > 0:
+		corners = [
+			Vector3(x0, top, z1), Vector3(x1, top, z1),
+			Vector3(x1, bottom, z1), Vector3(x0, bottom, z1),
+		]
+	elif side.y < 0:
+		corners = [
+			Vector3(x1, top, z0), Vector3(x0, top, z0),
+			Vector3(x0, bottom, z0), Vector3(x1, bottom, z0),
+		]
+	elif side.x > 0:
+		corners = [
+			Vector3(x1, top, z1), Vector3(x1, top, z0),
+			Vector3(x1, bottom, z0), Vector3(x1, bottom, z1),
+		]
+	else:
+		corners = [
+			Vector3(x0, top, z0), Vector3(x0, top, z1),
+			Vector3(x0, bottom, z1), Vector3(x0, bottom, z0),
+		]
+
+	_add_quad(surface, Vector3(side.x, 0.0, side.y), uv, corners)
+
+
+## Four corners wound clockwise from the face's own top-left, mapped onto one atlas cell.
+static func _add_quad(surface: SurfaceTool, normal: Vector3, uv: Rect2, corners: Array) -> void:
+	var uvs: Array[Vector2] = [
+		uv.position, Vector2(uv.end.x, uv.position.y),
+		uv.end, Vector2(uv.position.x, uv.end.y),
+	]
+	for triangle: Array in [[0, 1, 2], [0, 2, 3]]:
+		for i: int in triangle:
+			surface.set_normal(normal)
+			surface.set_uv(uvs[i])
+			surface.add_vertex(corners[i])

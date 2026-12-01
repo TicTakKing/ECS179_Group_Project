@@ -77,8 +77,9 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 
 
 ## Player turn API (combat UI). Each returns false and spends nothing if the move/ability isn't allowed.
+## Other living fighters block the route and the destination, the same rule AIPort uses.
 func move_current(cell: Vector2i) -> bool:
-	return _run_player_command(MoveCommandScript.new(current_actor, cell))
+	return _run_player_command(MoveCommandScript.new(current_actor, cell, _cells_of_others(current_actor)))
 
 
 func use_ability(ability: AbilityData, target: Character) -> bool:
@@ -103,6 +104,14 @@ func _run_player_command(command) -> bool:
 	return true
 
 
+func _cells_of_others(actor: Character) -> Dictionary[Vector2i, bool]:
+	var cells: Dictionary[Vector2i, bool] = {}
+	for fighter in _all_combatants():
+		if fighter != actor and is_instance_valid(fighter) and not fighter.is_knocked_out():
+			cells[fighter.cell] = true
+	return cells
+
+
 func _on_state_changed(new_state: int) -> void:
 	# PAUSE keeps the fight alive; it resumes on unpause.
 	if new_state not in [GameManager.State.COMBAT, GameManager.State.PAUSE] and _running:
@@ -113,7 +122,8 @@ func _on_state_changed(new_state: int) -> void:
 
 func _take_turn(actor: Character) -> void:
 	var foes: Array[Character] = _enemies if actor.is_player_side else _party
-	AIPortScript.build_turn(actor, foes).execute_all()
+	var allies: Array[Character] = _party if actor.is_player_side else _enemies
+	AIPortScript.build_turn(actor, foes, allies).execute_all()
 
 
 func _finish(won: bool, was_boss: bool = false) -> void:

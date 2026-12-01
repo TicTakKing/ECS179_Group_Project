@@ -64,8 +64,15 @@ extends MeshInstance3D
 @export var cell: Vector2i = Vector2i.ZERO:
 	set(value):
 		cell = value
+		if grid != null:
+			grid.move_occupant(self, value)
 		if is_inside_tree():
 			_apply_cell()
+
+## The grid this billboard is registered on, if any. Set by whoever owns the grid
+## (`TileController`), never by the billboard itself, so one outside a grid works as before.
+## While set, every change to `cell` keeps the grid's occupant registry in step.
+var grid: GridModel = null
 
 var _texture: Texture2D
 var _material: ShaderMaterial
@@ -96,7 +103,7 @@ func set_texture(texture: Texture2D) -> void:
 ## Drops back to `FakeArt`'s generated character, one cell square with the magenta corner
 ## marks `common/tests/camera_contract.gd` measures a sprite's on-screen size from. The
 ## real art carries no such marks and sits inside a padded 64px frame, so the contract
-## test calls this on every billboard it finds, the way it sets `FakeGrid.measurable_art`.
+## test calls this on every billboard it finds, the way it sets `GridRenderer.measurable_art`.
 func use_measurable_art() -> void:
 	frames = null
 	_texture = null

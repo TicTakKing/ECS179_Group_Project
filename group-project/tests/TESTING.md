@@ -40,12 +40,19 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] `take_snapshot` / `restore_snapshot` deep-copies HP (mutating after snapshot does not change snapshot).
 - [ ] `heal_party_after_combat` restores full HP and emits `party_changed`.
 
-## Pathfinder stub
+## Grid and Pathfinder
 
-- [ ] `find_path(a, a)` → `[a]`.
-- [ ] `find_path(a, b)` returns a non-empty path (stub may be `[a, b]`).
-- [ ] `distance` is Manhattan.
-- [ ] When real grid lands, swap implementation **without** changing `MoveCommand` call sites.
+- [x] `GridModel` bounds, terrain, area queries (diamond / square / cross), the occupant
+  registry, `from_dungeon_data`, and `Pathfinder` over the grid are all covered by
+  `common/tests/grid_contract.tscn`. That includes routing around walls, `blocked`, occupants,
+  terrain changes, and the no-grid open-floor fallback (one cell per step). The same test covers the world wiring:
+  renderer mesh, character registration, `dungeon_loaded` swapping the grid, and click
+  resolution. Run `godot --headless --path . common/tests/grid_contract.tscn`, which exits
+  non-zero on failure.
+- [x] `find_path(a, a)` → `[a]`. `distance` is Manhattan.
+- [x] The real grid landed without changing `MoveCommand` call sites.
+- [x] `Pathfinder` routes through `PathGrid`, so its BFS is covered by `tests/test_ai.gd` and
+  the world-grid wrapper (occupants, `blocked`, terrain changes) by `grid_contract.tscn`.
 
 ## Command pattern / TurnQueue
 
@@ -67,9 +74,12 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## AI port (integration with Dominic #13)
 
-- [ ] Stub builds Move (only when out of range) + basic-attack AbilityCommand.
+- [x] Stub builds Move (only when out of range) + basic-attack AbilityCommand. The move walks
+  the `Pathfinder` route, so it detours around walls, and other living fighters' cells are
+  blocked. A fighter plugging the only gap means no move and nothing spent (`test_flow.gd`).
 - [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
-- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `PathGrid`.
+- [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
+- [ ] When the AI is wired in, build `AIBattle` from the same walkable set `Pathfinder` uses.
 
 ## Combat Rules (11/10)
 
