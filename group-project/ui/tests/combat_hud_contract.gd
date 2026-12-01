@@ -136,12 +136,13 @@ func _check_turn_order() -> void:
 	# descending, and must not re-sort per turn.
 	var previous := 9999
 	for entry in bar.get_children():
+		var shown := (entry.get_node("Name") as Label).text
 		var named: Character = null
 		for actor in combatants:
-			if actor.data.display_name == (entry as Label).text:
+			if actor.data.display_name == shown:
 				named = actor
 		if named == null:
-			_fail("turn order entry '%s' names nobody in the fight" % (entry as Label).text)
+			_fail("turn order entry '%s' names nobody in the fight" % shown)
 			continue
 		if named.initiative > previous:
 			_fail("turn order is not sorted by initiative (%d after %d)"
@@ -149,6 +150,36 @@ func _check_turn_order() -> void:
 		previous = named.initiative
 	if _failures == 0:
 		print("  ok: sorted by initiative, highest first")
+	# Nobody acting -- between turns -- is not the same as an actor the bar does not know.
+	# The first clears the marker; the second must leave the round's progress alone.
+	bar.mark_current(null)
+	var marked := 0
+	for i in bar.get_child_count():
+		var icon := bar.get_child(i).get_node("Marker") as TextureRect
+		if (icon.texture as AtlasTexture).region == TurnOrderBar.CURRENT_REGION:
+			marked += 1
+	_expect(marked == 0, "with nobody acting, no entry is marked as acting")
+	bar.mark_current(_hero())
+	# The queue is a round robin, so a combatant's place in it is also its progress through
+	# the round. The markers have to say so, or the bar shows an order without a position.
+	var current := -1
+	for i in bar.get_child_count():
+		if (bar.get_child(i).get_node("Name") as Label).theme_type_variation == &"TooltipName":
+			current = i
+	_expect(current >= 0, "the acting combatant is marked out from the rest")
+	for i in bar.get_child_count():
+		var icon := bar.get_child(i).get_node("Marker") as TextureRect
+		var region: Rect2 = (icon.texture as AtlasTexture).region
+		var wanted := (
+			TurnOrderBar.DONE_REGION if i < current
+			else (TurnOrderBar.CURRENT_REGION if i == current else TurnOrderBar.WAITING_REGION)
+		)
+		_expect(
+			region == wanted,
+			"entry %d carries the %s marker" % [
+				i, "done" if i < current else ("current" if i == current else "waiting")
+			]
+		)
 
 
 func _check_unit_info() -> void:
@@ -210,8 +241,20 @@ func _check_targeting() -> void:
 		_fail("no living enemy to target")
 		return
 	# The slime walks up to the hero on its own turn, so the board is arranged here rather
-	# than assumed: the out-of-reach case needs a known distance.
-	hero.cell = enemy.cell + Vector2i(0, -4)
+	# than assumed: the out-of-reach case needs a known distance. Cells are picked off the
+	# real grid rather than by arithmetic, because an offset can land outside it or on a
+	# wall, which is what `Pathfinder.is_walkable` is for.
+	var approach: Variant = _free_cell_beside(enemy.cell)
+	if approach == null:
+		_fail("no walkable cell next to the enemy to approach from")
+		return
+	var step: Vector2i = approach
+	var away := step - enemy.cell
+	var start: Vector2i = step + away * 3
+	if not Pathfinder.is_walkable(start) or _hud.occupant_of(start) != null:
+		_fail("no walkable cell %s to start out of reach from" % start)
+		return
+	hero.cell = start
 	var sword_button: AbilityButton = null
 	for button in _buttons():
 		if button.ability == SWORD:
@@ -237,7 +280,6 @@ func _check_targeting() -> void:
 	# the ability dropped first, which is what cancel is for.
 	_hud._on_cancel()
 	_expect(_bar().armed == null, "cancel disarms")
-	var step := enemy.cell + Vector2i(0, -1)
 	var moves_before := hero.moves_left
 	_hud._on_cell_selected(step)
 	_expect(hero.cell == step, "with nothing armed, a picked cell is a move")
@@ -312,6 +354,16 @@ func _check_armed_follows_the_rules() -> void:
 	# it, and spending it was this check's own doing rather than the fight's.
 	hero.has_action = true
 	_bar().refresh()
+
+
+## A walkable, unoccupied cell next to `cell`, or null. Returns the cell itself rather than
+## the direction, so the caller can step further along the same axis.
+func _free_cell_beside(cell: Vector2i) -> Variant:
+	for offset: Vector2i in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+		var candidate: Vector2i = cell + offset
+		if Pathfinder.is_walkable(candidate) and _hud.occupant_of(candidate) == null:
+			return candidate
+	return null
 
 
 func _check_end_turn() -> void:

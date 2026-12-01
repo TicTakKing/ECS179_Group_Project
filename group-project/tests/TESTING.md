@@ -58,6 +58,16 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   hiding it, and the frame art and Gothic font are legible at 640x480. Needs a window —
   run `godot --path . ui/tests/menus_look.tscn` and look at the PNG it names. Game over and
   victory use the same frame and column.
+- [x] Every UI surface fits the 640x480 design viewport, with the dialogue box loaded up
+  with a long speaker name and four wordy choices, and the HUD's panels do not overlap.
+  This is the check that catches a font or margin change. Covered automatically by
+  `ui/tests/layout_contract.tscn` — run `godot --headless --path . ui/tests/layout_contract.tscn`,
+  which exits non-zero on failure.
+- [x] A menu that opens takes the keyboard and a menu that closes gives it back, and every
+  menu's buttons form a declared focus ring. The handing back is the one that matters:
+  `InputController` stands down while a Control holds the keyboard. Covered automatically
+  by `ui/tests/menus_contract.tscn` — run `godot --headless --path . ui/tests/menus_contract.tscn`,
+  which exits non-zero on failure.
 - [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
   three archers standing on their cells playing their idle cycles. Needs a window, since
   `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
@@ -172,6 +182,8 @@ Godot --headless --path group-project ui/tests/theme_contract.tscn
 Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 Godot --headless --path group-project ui/tests/dialogue_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
+Godot --headless --path group-project ui/tests/menus_contract.tscn
+Godot --headless --path group-project ui/tests/layout_contract.tscn
 ```
 
 Headless smoke (manual until CI):

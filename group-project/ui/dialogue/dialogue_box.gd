@@ -115,11 +115,18 @@ func show_conversation(
 		_on_line_finished()
 
 
-## An empty name hides the whole tab: an empty framed box reads as a graphical glitch
-## rather than as a speaker with no name.
+## An empty name empties the tab rather than hiding it: an empty framed box reads as a
+## graphical glitch, but a hidden one leaves the layout, and the portrait under it would
+## jump up by the tab's height on a narration line and back down on the next named one.
+## Faded out keeps the slot.
 func _set_speaker(speaker: String) -> void:
 	_speaker_name.text = speaker
-	_speaker_tab.visible = speaker != ""
+	_speaker_tab.modulate.a = 1.0 if speaker != "" else 0.0
+	# Invisible, but still in the layout and still a Control: it must not quietly eat a
+	# click meant for whatever is behind it.
+	_speaker_tab.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE if speaker == "" else Control.MOUSE_FILTER_STOP
+	)
 
 
 ## One press: finish the line if it is still appearing, otherwise commit the current row.
@@ -143,8 +150,10 @@ func skip_reveal() -> void:
 
 
 func _on_navigate(step: Vector2i) -> void:
-	# The choices run across the box, so left and right walk them; up and down are kept
-	# working too, because a player reaching for a d-pad should not have to know which.
+	# The choices run across the box, so left and right walk them. Up and down are mapped
+	# onto the same walk -- up and left both mean the previous choice, down and right the
+	# next -- because a player reaching for a d-pad should not have to know which axis the
+	# list happens to run along. A diagonal counts as its horizontal half.
 	var walk := step.x if step.x != 0 else step.y
 	if not visible or walk == 0 or not _choices.visible:
 		return

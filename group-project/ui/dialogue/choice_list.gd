@@ -90,17 +90,27 @@ func _build_row(index: int, text: String) -> Control:
 	# Containers pass the mouse through by default, and a choice that cannot be hovered
 	# cannot move the cursor.
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
-	var cursor := TextureRect.new()
+	var cursor := UiDesign.sprite(SHEET, CURSOR_REGION)
 	cursor.name = "Cursor"
-	var atlas := AtlasTexture.new()
-	atlas.atlas = SHEET
-	atlas.region = CURSOR_REGION
-	cursor.texture = atlas
-	cursor.custom_minimum_size = CURSOR_REGION.size
-	cursor.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	var label := Label.new()
 	label.name = "Label"
 	label.text = text
+	# The choices share one row at a 16px font, so without this a wordy pair, or four of
+	# them, pushes the row -- and the box with it -- off the 640x480 screen. They share the
+	# width equally and ellipsise what does not fit.
+	#
+	# Clipped rather than wrapped on purpose: wrapping makes the row grow downward instead,
+	# and the box is a fixed 150px with a line of dialogue above. The design carries two
+	# choices, which is also all `DialogueRunner` can deliver, so a third or fourth being
+	# shortened is the degenerate case rather than the normal one.
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Two long choices each get half the row and both end in an ellipsis, which would leave
+	# the player unable to tell them apart. The full text is on the row's tooltip, which is
+	# where every other figure in this UI lives anyway.
+	row.tooltip_text = text
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(cursor)
 	row.add_child(label)
 	add_child(row)

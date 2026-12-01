@@ -17,7 +17,7 @@ extends Node
 const THEME_PATH := "res://ui/theme/game_theme.tres"
 ## Directories at the project root the scene scan does not walk into. Everything else is
 ## scanned, so a new top-level folder is covered without anyone remembering to list it.
-const SCAN_SKIPS: Array[String] = [".godot", "addons", "common/assets"]
+const SCAN_SKIPS: Array[String] = [".godot", "addons"]
 ## Button states that must all exist. `hover_pressed` is the one a mouse sees most --
 ## holding the button down with the cursor still on it -- and is the easiest to forget.
 const BUTTON_STYLES: Array[StringName] = [
@@ -29,15 +29,20 @@ const BUTTON_STYLES: Array[StringName] = [
 ## type, stylebox, expected content margin. Panels and buttons have different margins
 ## because the art's corners round over different radii; `pressed` is left out because it
 ## shifts its margins by PRESS_OFFSET on purpose, which is checked separately.
+## type, stylebox, expected content margin, expected patch margin.
 const FRAMED_BOXES: Array[Array] = [
-	[&"Panel", &"panel", UiDesign.PANEL_MARGIN],
-	[&"PanelContainer", &"panel", UiDesign.PANEL_MARGIN],
-	[&"TooltipPanel", &"panel", UiDesign.PANEL_MARGIN],
-	[&"Button", &"normal", UiDesign.BUTTON_MARGIN],
-	[&"Button", &"hover", UiDesign.BUTTON_MARGIN],
-	[&"Button", &"disabled", UiDesign.BUTTON_MARGIN],
-	[&"Button", &"focus", UiDesign.BUTTON_MARGIN],
-	[&"EndTurnButton", &"normal", UiDesign.BUTTON_MARGIN],
+	[&"Panel", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
+	[&"PanelContainer", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
+	[&"TooltipPanel", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
+	[&"DialoguePanel", &"panel", UiDesign.PANEL_MARGIN, UiDesign.PANEL_PATCH],
+	[&"Button", &"normal", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
+	[&"Button", &"hover", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
+	[&"Button", &"disabled", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
+	[&"Button", &"focus", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
+	[&"EndTurnButton", &"normal", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
+	[&"EndTurnButton", &"hover", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
+	[&"EndTurnButton", &"disabled", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
+	[&"EndTurnButton", &"focus", UiDesign.BUTTON_MARGIN, UiDesign.BUTTON_PATCH],
 ]
 
 var _failures: int = 0
@@ -55,6 +60,7 @@ func _ready() -> void:
 		_check_button_states(theme)
 		_check_variations(theme)
 	_check_no_overrides()
+	_check_import_settings()
 	if _failures == 0:
 		print("theme contract: all checks passed")
 	else:
@@ -131,6 +137,7 @@ func _check_frames(theme: Theme) -> void:
 		var type: StringName = entry[0]
 		var state: StringName = entry[1]
 		var expected := float(entry[2])
+		var wanted := int(entry[3])
 		var box: StyleBox = theme.get_stylebox(state, type)
 		if box == null:
 			_fail("%s has no %s stylebox" % [type, state])
@@ -151,10 +158,6 @@ func _check_frames(theme: Theme) -> void:
 			if patch.texture == null:
 				_fail("%s/%s has no texture" % [type, state])
 				continue
-			var wanted := (
-				UiDesign.PANEL_PATCH if expected == float(UiDesign.PANEL_MARGIN)
-				else UiDesign.BUTTON_PATCH
-			)
 			for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 				if not is_equal_approx(patch.get_texture_margin(side), float(wanted)):
 					_fail(
@@ -243,6 +246,73 @@ func _check_no_overrides() -> void:
 		_fail("theme override in scene: %s" % offender)
 	if offenders.is_empty():
 		print("  ok: %d scene(s) scanned, no theme overrides" % scenes.size())
+
+
+## `importer_defaults` in project.godot only applies when Godot writes a *new* `.import`
+## file; anything imported before it was set keeps whatever it was imported with. So the
+## default is a convenience, not a guarantee, and this is the guarantee: every texture in
+## the project is checked for the four settings that make pixel art survive.
+##
+## `detect_3d/compress_to=0` is the one that bites. It is not the Godot default, and a
+## sheet left at 1 is silently reimported VRAM-compressed the moment it reaches a 3D
+## scene, which looks like someone blurred the art. It has already happened once here, to
+## 150 old-prison sheets.
+## Textures that are deliberately not pixel art. Empty, and adding to it should be a
+## decision somebody wrote down rather than a check quietly weakened: everything the game
+## draws today is pixel art, and one smoothed sheet among them is obvious on screen.
+const IMPORT_EXEMPT: Array[String] = []
+
+const TEXTURE_IMPORT_RULES := {
+	"compress/mode": "0",
+	"mipmaps/generate": "false",
+	"detect_3d/compress_to": "0",
+	"process/fix_alpha_border": "true",
+}
+
+
+func _check_import_settings() -> void:
+	print("-- pixel art import settings")
+	var imports: Array[String] = []
+	_collect_imports("res://", imports)
+	var offenders: Array[String] = []
+	for path in imports:
+		if IMPORT_EXEMPT.has(path):
+			continue
+		var text := FileAccess.get_file_as_string(path)
+		if text == "":
+			continue
+		# Matched line by line rather than by substring, so a longer key that happens to
+		# end in the expected text cannot stand in for the real one.
+		var lines := text.split("\n")
+		for key in TEXTURE_IMPORT_RULES:
+			var wanted_line := "%s=%s" % [key, TEXTURE_IMPORT_RULES[key]]
+			if not Array(lines).any(func(l: String) -> bool: return l.strip_edges() == wanted_line):
+				offenders.append(
+					"%s wants %s (add it to IMPORT_EXEMPT if it is deliberately not pixel art)"
+						% [path, wanted_line]
+				)
+	for offender in offenders:
+		_fail(offender)
+	if offenders.is_empty():
+		_expect(
+			not imports.is_empty(),
+			"%d texture(s) import as pixel art: nearest, no mipmaps, no VRAM compression"
+				% imports.size()
+		)
+
+
+func _collect_imports(dir_path: String, into: Array[String]) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	for name in dir.get_files():
+		if name.ends_with(".png.import"):
+			into.append(dir_path.path_join(name))
+	for name in dir.get_directories():
+		var child := dir_path.path_join(name)
+		if SCAN_SKIPS.any(func(skip: String) -> bool: return child == "res://".path_join(skip)):
+			continue
+		_collect_imports(child, into)
 
 
 func _collect_scenes(dir_path: String, into: Array[String]) -> void:

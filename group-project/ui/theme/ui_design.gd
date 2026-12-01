@@ -92,6 +92,19 @@ const GOOD := Color(0.3725, 0.6588, 0.4157)
 const DISABLED := Color(0.3373, 0.3765, 0.4471)
 
 
+## A `TextureRect` showing one region of a sheet at its own size. Three places were
+## hand-rolling the same AtlasTexture-plus-TextureRect pair; this is that pair.
+static func sprite(sheet: Texture2D, region: Rect2) -> TextureRect:
+	var atlas := AtlasTexture.new()
+	atlas.atlas = sheet
+	atlas.region = region
+	var rect := TextureRect.new()
+	rect.texture = atlas
+	rect.custom_minimum_size = region.size
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	return rect
+
+
 ## Scale factor for `surface`. A surface that is not in SURFACE_SCALE, or one that works
 ## its own factor out, is a caller mistake rather than a default: both complain and hand
 ## back 1, because a silent 0 scales the surface to nothing and a silent 1 for a misspelled
