@@ -238,3 +238,43 @@ marking whoever is acting — two owners of one gesture is how a unit gets moved
 Not covered, because combat has no camera of its own yet: moving a fighter during a
 battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed calls
 `CombatManager.move_current`) but there is nothing on screen to pick a cell against.
+
+## Test hooks: F1-F4 (#38)
+
+A normal run of `main.tscn` boots into `EXPLORATION` and has no way into `COMBAT`. Every
+emitter of `EventBus.encounter_started` is out of reach: the dialogue box that would start
+a fight is in PR #33, the boss cell needs the generator (#10), retry needs a fight to have
+already happened, and `debug_harness.gd` ships with `ENABLED := false` and is not attached.
+So the combat HUD is never seen, and reads as missing when it is only unreachable.
+
+Four actions in the input map, handled in `Main._on_debug_requested`:
+
+| Key | Action | What it does |
+|---|---|---|
+| F1 | `debug_encounter` | `EventBus.encounter_started.emit({})` — the default slime fight |
+| F2 | `debug_boss` | `GameManager.start_boss_encounter()` |
+| F3 | `debug_talk` | `DialogueRunner.request_talk(&"rook")` |
+| F4 | `debug_player_turns` | Hands the party's turns to the HUD, or back to the AI |
+
+**Press F4 before F1.** With the party's turns on the AI, `auto_play_party` is true and a
+one-on-one fight resolves inside a single frame — move, swing, win, back to exploration —
+so the HUD is on screen for less than a frame. F4 first holds the fight on a player turn
+with the HUD up. Combat has no camera of its own yet, so the only move available on that
+turn is ending it.
+
+They are input actions rather than raw keycodes so they stay rebindable and so
+`InputController` remains the only thing reading input, per `SHARED_INTERFACES`. They fire
+in any context and ignore the input lock, because the states they exist to reach are the
+ones the game cannot reach by itself; they are still `_unhandled_input`, so a focused
+Control swallows them first.
+
+- [x] The four actions exist in the input map with something bound to them, each press
+  becomes a `debug_requested` intent under its own name, and F4 then F1 leaves the HUD on
+  screen in `COMBAT` holding on an actor. Covered automatically by
+  `common/tests/debug_hooks_contract.tscn` — run
+  `godot --headless --path . common/tests/debug_hooks_contract.tscn`, which exits non-zero
+  on failure.
+
+Delete all of this — the actions, `InputController.DEBUG_ACTIONS`,
+`Main._on_debug_requested` and this section — once something in the game starts a fight on
+its own.
