@@ -15,6 +15,11 @@ func _ready() -> void:
 	var cursor := world.get_node_or_null(^"CellCursor") as CellCursor
 	if cursor != null:
 		cursor.bind_input(input_controller)
+	# The mover reads its cells off `EventBus.cell_clicked` like everything else; the
+	# input controller is only so it can hold input still while a walk is tweening.
+	var mover := world.get_node_or_null(^"UnitMover") as UnitMover
+	if mover != null:
+		mover.bind_input(input_controller)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)

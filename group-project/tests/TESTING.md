@@ -218,3 +218,23 @@ art, read live out of the project `Theme` and `TurnOrderBar`.
 The dialogue and pause sheets are vijit's and land with PR #33. The rig resolves each
 sheet across `ui/assets/` and `common/assets/ui/` and reports a missing one rather than
 failing, so it needs no edit at that merge.
+
+## Click to select, click to move (#36)
+
+`UnitMover` on `levels/world.tscn` owns the exploration gesture: click a unit to select
+it, click a floor cell to walk it there along the `Pathfinder` route. In combat the same
+two clicks are `CombatHud`'s and go through `CombatManager`, so the mover stands down to
+marking whoever is acting — two owners of one gesture is how a unit gets moved twice.
+
+- [x] A walk is the whole route one cell at a time, never a jump; the cell is set before
+  the tween, so the grid's occupancy registry is right at every step rather than only at
+  the end; an unreachable cell is refused without moving anything; the gesture is dead in
+  every state but exploration; combat's mark does not follow the actor back out into the
+  world; and a walk holds input and gives it back, including when a context change cuts
+  it short. Covered automatically by `common/tests/unit_mover_contract.tscn` — run
+  `godot --headless --path . common/tests/unit_mover_contract.tscn`, which exits non-zero
+  on failure.
+
+Not covered, because combat has no camera of its own yet: moving a fighter during a
+battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed calls
+`CombatManager.move_current`) but there is nothing on screen to pick a cell against.
