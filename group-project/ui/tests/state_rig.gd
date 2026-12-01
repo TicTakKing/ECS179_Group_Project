@@ -120,6 +120,7 @@ var _surface_note: Label = null
 var _surface_buttons: Dictionary = {}
 var _surface: StringName = &""
 var _dice: DiceOverlay = null
+var _switching_surface: bool = false
 var _sample_actor: Character = null
 var _sheet_view: Control = null
 var _sheet_image: TextureRect = null
@@ -491,6 +492,12 @@ func _build_surface_view() -> Control:
 
 
 func _show_surface(key: StringName) -> void:
+	# Clearing the screen can take several hops, and only the pressed button was disabled
+	# while it did, so a second surface clicked during the walk added its demo alongside
+	# the first and the tooltips ended up stacked on the theme board.
+	if _switching_surface:
+		return
+	_switching_surface = true
 	_surface = key
 	for child in _surface_host.get_children():
 		_surface_host.remove_child(child)
@@ -533,7 +540,8 @@ func _show_surface(key: StringName) -> void:
 				+ "they live. Routing to PAUSE now. There is no main menu panel: that "
 				+ "is vijit's menus item."
 			)
-			_go_to(GameManager.State.PAUSE)
+			await _go_to(GameManager.State.PAUSE)
+	_switching_surface = false
 
 
 ## The three surfaces that belong to no state are shown over an empty screen rather than
@@ -542,6 +550,10 @@ func _show_surface(key: StringName) -> void:
 func _clear_screen() -> void:
 	if GameManager.is_state(GameManager.State.EXPLORATION):
 		return
+	# A walk already in flight owns the route; `_go_to` would refuse and return at once,
+	# leaving the demo drawn over whatever state that walk is passing through.
+	while _walking:
+		await get_tree().process_frame
 	await _go_to(GameManager.State.EXPLORATION)
 
 
