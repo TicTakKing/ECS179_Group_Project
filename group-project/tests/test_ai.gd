@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_approaches_when_nothing_in_range()
 	_test_waits_when_boxed_in()
 	_test_waits_with_no_foes()
+	_test_port_moves_then_attacks()
 	_test_ranged_shoots_without_closing_in()
 	_test_action_and_bonus_split_targets()
 	_test_skips_spent_abilities()
@@ -204,6 +205,18 @@ func _test_waits_with_no_foes() -> void:
 	var enemy := _swordsman(Vector2i(2, 2))
 	var turn := _plan(enemy, [])
 	_check(turn.move_to == enemy.cell and turn.action == null and turn.bonus == null, "no foes left means wait in place")
+	AIPortScript.build_turn(enemy, _team([])).execute_all()
+	_check(enemy.cell == Vector2i(2, 2) and enemy.moves_left == 4 and enemy.has_action, "the Wait it queues changes nothing")
+	_cleanup()
+
+
+## AIPort queues the walk before the swing, so a foe only in reach after moving still gets hit
+func _test_port_moves_then_attacks() -> void:
+	_room(Vector2i(8, 1))
+	var enemy := _swordsman(Vector2i(0, 0))
+	var foe := _swordsman(Vector2i(3, 0))
+	AIPortScript.build_turn(enemy, _team([foe])).execute_all()
+	_check(enemy.cell == Vector2i(2, 0) and foe.data.hp < 20, "walks up and swings in the same turn")
 	_cleanup()
 
 

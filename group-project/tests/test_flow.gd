@@ -119,6 +119,13 @@ func _test_ability_rules() -> void:
 	potion.execute()
 	_check(a.data.hp == hp_before, "third potion does nothing")
 	_check(not AbilityCommandScript.new(a, b, POTION).can_execute(), "potion is self-only (range 0)")
+
+	a.start_turn()
+	b.data.hp = 0
+	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "can't attack a knocked out fighter")
+	b.data.hp = 20
+	a.data.hp = 0
+	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "a knocked out fighter can't act")
 	a.free()
 	b.free()
 
@@ -202,12 +209,17 @@ func _test_moves_blocked_by_fighters() -> void:
 func _test_initiative_order() -> void:
 	var slow := _fighter("Slow", Vector2i.ZERO)
 	var fast := _fighter("Fast", Vector2i.ZERO)
+	var down := _fighter("Down", Vector2i.ZERO)
 	slow.initiative = 3
 	fast.initiative = 18
-	var queue = TurnQueueScript.new([slow, fast] as Array[Character])
+	down.initiative = 25
+	down.data.hp = 0
+	var queue = TurnQueueScript.new([slow, fast, down] as Array[Character])
 	_check(queue.next_actor() == fast and queue.next_actor() == slow, "higher initiative goes first")
+	_check(queue.next_actor() == fast, "a knocked out fighter's turn is skipped, even at the top of the order")
 	slow.free()
 	fast.free()
+	down.free()
 
 
 func _test_status_ticks_and_expires() -> void:
@@ -373,9 +385,11 @@ func _test_pause_mid_fight_resumes() -> void:
 
 
 func _test_retry_refights_same_enemy() -> void:
+	var hp_before: int = party.members[0].hp
 	bus.encounter_started.emit(_ogre())
 	await _wait_until_not_combat()
 	_check(gm.current_state == gm.State.GAME_OVER, "hero loses to ogre")
+	_check(party.members[0].hp == 0 and party._snapshot[0].hp == hp_before, "the fight snapshots HP as it started, for retry")
 	current_scene.request_retry()
 	await process_frame
 	var enemies: Array = current_scene.get_node("Combat")._enemies
@@ -458,4 +472,7 @@ func _test_player_turn_api() -> void:
 	_check(combat.current_actor != hero, "end_turn passes the turn")
 	_check(combat.turn_status(hero) != combat.TurnStatus.IN_PROGRESS, "a finished turn no longer shows in progress")
 	gm.change_state(gm.State.EXPLORATION)
+	await process_frame
+	var left := combat.get_children().filter(func(child: Node) -> bool: return child is Character)
+	_check(not combat._running and left.is_empty(), "leaving combat mid-fight stops the battle and frees its fighters")
 	combat.auto_play_party = true

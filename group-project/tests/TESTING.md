@@ -56,20 +56,23 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## Command pattern / TurnQueue
 
-- [ ] `TurnQueue` orders by descending DEX, skips knocked-out actors.
-- [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
-- [ ] `AbilityCommand` reduces target HP; respects KO.
-- [ ] `CommandQueue.execute_all` runs Move then Ability in order.
-- [ ] `WaitCommand` is a no-op success path when no foes remain.
+- [x] `TurnQueue` goes highest initiative first, keeps spawn order on ties, and skips knocked out
+  fighters (`test_flow.gd`, `test_rules.gd`).
+- [x] `MoveCommand` walks the `Pathfinder` route within the move budget and reports it on
+  `EventBus.fighter_moved` (`test_flow.gd`).
+- [x] `AbilityCommand` lands through armor, refuses knocked out fighters on either end, and reports
+  the result on `EventBus.ability_used` (`test_flow.gd`, `test_rules.gd`).
+- [x] `CommandQueue.execute_all` runs Move then Ability in order (`test_ai.gd`).
+- [x] `WaitCommand` is a no-op when no foes remain (`test_ai.gd`).
 
 ## CombatManager
 
-- [ ] `EventBus.encounter_started` → state `COMBAT` → battle loop starts.
-- [ ] Default slime encounter can be won by starter Hero.
-- [ ] Wipe → `combat_ended(false)` → `GAME_OVER`.
-- [ ] Win → heal party → `EXPLORATION`.
-- [ ] Snapshot taken at battle start (retry restores pre-fight HP).
-- [ ] Leaving `COMBAT` mid-fight aborts `_running` and frees actors.
+- [x] `EventBus.encounter_started` → state `COMBAT` → battle loop starts (`test_flow.gd`).
+- [x] Default slime encounter can be won by starter Hero (`test_rules.gd`).
+- [x] A wipe ends in `GAME_OVER` (`test_flow.gd`).
+- [x] Win → heal party → `EXPLORATION` (`test_rules.gd`).
+- [x] Snapshot taken at battle start, so retry restores pre-fight HP (`test_flow.gd`).
+- [x] Leaving `COMBAT` mid-fight aborts `_running` and frees actors (`test_flow.gd`).
 - [x] Enemy turns, and party turns while `auto_play_party` is on, go through `AIPort.build_turn`.
 
 ## AI port (Dominic #13)
