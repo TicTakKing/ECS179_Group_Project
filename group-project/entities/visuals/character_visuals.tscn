@@ -1,10 +1,10 @@
 [gd_scene format=3 uid="uid://clle4fnog7nqd"]
 
-[ext_resource type="Script" uid="uid://dcy642utuwiwa" path="res://entities/isosprite3d.gd" id="1_5702v"]
-[ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/archer_idle.png" id="1_q3cgm"]
-[ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/archer_attack.png" id="3_d7v1e"]
-[ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/archer_hurt.png" id="4_yk0tn"]
-[ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/archer_walk.png" id="5_jlfff"]
+[ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/archer_idle.png" id="1_ieft3"]
+[ext_resource type="Script" uid="uid://dcy642utuwiwa" path="res://entities/visuals/isosprite3d.gd" id="2_1g317"]
+[ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/archer_attack.png" id="3_nbrr3"]
+[ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/archer_hurt.png" id="4_skp0m"]
+[ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/archer_walk.png" id="5_x28tv"]
 
 [sub_resource type="Animation" id="Animation_gpwsw"]
 length = 0.001
@@ -18,7 +18,7 @@ tracks/0/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("1_q3cgm")]
+"values": [ExtResource("1_ieft3")]
 }
 tracks/1/type = "value"
 tracks/1/imported = false
@@ -82,7 +82,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_d7v1e")]
+"values": [ExtResource("3_nbrr3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -134,7 +134,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_d7v1e")]
+"values": [ExtResource("3_nbrr3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -186,7 +186,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_d7v1e")]
+"values": [ExtResource("3_nbrr3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -238,7 +238,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_d7v1e")]
+"values": [ExtResource("3_nbrr3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -498,7 +498,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_yk0tn")]
+"values": [ExtResource("4_skp0m")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -550,7 +550,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_yk0tn")]
+"values": [ExtResource("4_skp0m")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -602,7 +602,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_yk0tn")]
+"values": [ExtResource("4_skp0m")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -654,7 +654,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_yk0tn")]
+"values": [ExtResource("4_skp0m")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -707,7 +707,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("1_q3cgm")]
+"values": [ExtResource("1_ieft3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -760,7 +760,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("1_q3cgm")]
+"values": [ExtResource("1_ieft3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -813,7 +813,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("1_q3cgm")]
+"values": [ExtResource("1_ieft3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -866,7 +866,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("1_q3cgm")]
+"values": [ExtResource("1_ieft3")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -919,7 +919,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_jlfff")]
+"values": [ExtResource("5_x28tv")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -972,7 +972,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_jlfff")]
+"values": [ExtResource("5_x28tv")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -1025,7 +1025,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_jlfff")]
+"values": [ExtResource("5_x28tv")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -1078,7 +1078,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_jlfff")]
+"values": [ExtResource("5_x28tv")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -1137,10 +1137,10 @@ _data = {
 [node name="IsoSprite3D" type="Sprite3D" parent="." unique_id=98734552]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.7683716e-07, 2.9802322e-07, 2.3841858e-07)
 texture_filter = 0
-texture = ExtResource("1_q3cgm")
+texture = ExtResource("1_ieft3")
 hframes = 12
 vframes = 4
-script = ExtResource("1_5702v")
+script = ExtResource("2_1g317")
 metadata/_custom_type_script = "uid://dcy642utuwiwa"
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=994865117]
