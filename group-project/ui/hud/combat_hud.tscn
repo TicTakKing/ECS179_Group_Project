@@ -1,0 +1,89 @@
+[gd_scene load_steps=6 format=3 uid="uid://b2jx9wq0ktn3v"]
+
+[ext_resource type="Script" path="res://ui/hud/combat_hud.gd" id="1_hud"]
+[ext_resource type="Script" path="res://ui/hud/turn_order_bar.gd" id="2_turn_order"]
+[ext_resource type="Script" path="res://ui/hud/unit_info_panel.gd" id="3_unit_info"]
+[ext_resource type="Script" path="res://ui/hud/ability_bar.gd" id="4_ability_bar"]
+
+[node name="CombatHud" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+
+[node name="TurnOrder" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -120.0
+offset_top = 6.0
+offset_right = 120.0
+offset_bottom = 28.0
+grow_horizontal = 2
+
+[node name="Entries" type="HBoxContainer" parent="TurnOrder"]
+layout_mode = 2
+alignment = 1
+script = ExtResource("2_turn_order")
+
+[node name="UnitInfo" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = -62.0
+offset_right = 220.0
+offset_bottom = -6.0
+grow_vertical = 0
+
+[node name="Fields" type="VBoxContainer" parent="UnitInfo"]
+layout_mode = 2
+script = ExtResource("3_unit_info")
+
+[node name="Name" type="Label" parent="UnitInfo/Fields"]
+layout_mode = 2
+text = "Hero  (Fighter)"
+
+[node name="Hp" type="Label" parent="UnitInfo/Fields"]
+layout_mode = 2
+theme_type_variation = &"Figures"
+text = "HP 24/24"
+
+[node name="Resources" type="Label" parent="UnitInfo/Fields"]
+layout_mode = 2
+theme_type_variation = &"Figures"
+text = "Action  Bonus  Move 4/4"
+
+[node name="Status" type="Label" parent="UnitInfo/Fields"]
+layout_mode = 2
+theme_type_variation = &"Figures"
+text = ""
+
+[node name="Actions" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -228.0
+offset_top = -62.0
+offset_right = -6.0
+offset_bottom = -6.0
+grow_horizontal = 0
+grow_vertical = 0
+
+[node name="Bar" type="HBoxContainer" parent="Actions"]
+layout_mode = 2
+alignment = 2
+script = ExtResource("4_ability_bar")
+
+[node name="EndTurn" type="Button" parent="Actions/Bar"]
+layout_mode = 2
+theme_type_variation = &"EndTurnButton"
+text = "End turn"

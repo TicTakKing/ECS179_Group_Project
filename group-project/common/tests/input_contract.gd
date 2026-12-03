@@ -21,6 +21,7 @@ const ACTIONS: Array[StringName] = [
 var _failures: int = 0
 var _confirms: int = 0
 var _pauses: int = 0
+var _steps: Array[Vector2i] = []
 
 
 func _ready() -> void:
@@ -80,6 +81,7 @@ func _check_controller() -> void:
 	var controller := InputController.new()
 	add_child(controller)
 	controller.confirm_pressed.connect(func() -> void: _confirms += 1)
+	controller.navigate_requested.connect(func(step: Vector2i) -> void: _steps.append(step))
 	await get_tree().process_frame
 
 	GameManager.change_state(GameManager.State.EXPLORATION)
@@ -103,10 +105,41 @@ func _check_controller() -> void:
 	await get_tree().process_frame
 	_expect(_confirms == 2, "confirm works again after release")
 
+	# Menu navigation is the one intent that fires only outside the world contexts: in
+	# EXPLORATION and COMBAT the same keys move a character, so a choice list must not also
+	# be stepping through itself.
+	_press(&"move_down")
+	await get_tree().process_frame
+	_expect(_steps.is_empty(), "the movement keys do not navigate menus from EXPLORATION")
+
+	GameManager.change_state(GameManager.State.DIALOGUE)
+	await get_tree().process_frame
+	_expect(controller.context == InputController.Context.MENU,
+			"DIALOGUE is a MENU context")
+	_press(&"move_down")
+	_press(&"move_up")
+	_press(&"move_left")
+	await get_tree().process_frame
+	_expect(
+		_steps == [Vector2i(0, 1), Vector2i(0, -1), Vector2i(-1, 0)],
+		"each movement key is one discrete step in a menu, in the direction it points"
+	)
+	# A menu is still a context, so a lock still has to hold it.
+	_steps.clear()
+	controller.lock(&"test_menu")
+	_press(&"move_down")
+	await get_tree().process_frame
+	_expect(_steps.is_empty(), "a lock suppresses menu navigation too")
+	controller.release(&"test_menu")
+
 	GameManager.change_state(GameManager.State.COMBAT)
 	await get_tree().process_frame
 	_expect(controller.context == InputController.Context.COMBAT,
 			"context follows GameManager into COMBAT")
+	_steps.clear()
+	_press(&"move_down")
+	await get_tree().process_frame
+	_expect(_steps.is_empty(), "nor from COMBAT, where the same keys step a unit")
 
 	# Two holders that happen to pick the same reason must not unlock each other.
 	controller.lock(&"tween")
