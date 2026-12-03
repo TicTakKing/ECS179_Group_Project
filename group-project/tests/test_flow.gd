@@ -40,6 +40,10 @@ func _initialize() -> void:
 	_test_snapshot_keeps_uses()
 	_test_dungeon_refills_uses()
 	_test_talk_ignored_outside_exploration()
+	_test_pause_party_panel()
+	_test_dialogue_queue()
+	_test_dialogue_files()
+	_test_character_definitions()
 	await _test_pause_mid_fight_resumes()
 	await _test_retry_refights_same_enemy()
 	await _test_menus_follow_state()
@@ -225,12 +229,115 @@ func _test_dungeon_refills_uses() -> void:
 	_check(hero.uses_left[POTION] == 2, "new dungeon refills ability uses")
 
 
+## Pause screen party strip: one plate per member in join order, empty slots stay blank and won't open.
+func _test_pause_party_panel() -> void:
+	party.reset()
+	var panel: Control = load("res://ui/pause/party_panel.gd").new()
+	root.add_child(panel)
+	panel.set_process(false)  # hover follows the real mouse; drive open() directly instead
+	party.add_member(PartyMemberData.new(&"rook", "Rook", _stats()))
+	_check(panel._plate_labels[0].text == "Hero" and panel._plate_labels[1].text == "Rook", "slots fill in join order")
+	_check(panel._plate_labels[2].text == "" and not panel.is_slot_filled(2), "empty slot has no name")
+	panel.open(2)
+	_check(panel.open_slot() == -1, "an empty slot doesn't open")
+	panel.open(1)
+	_check(panel.open_slot() == 1 and panel._boxes[1].visible, "hovering a member opens their box")
+	_check(panel._stat_labels[1][0].text == "HP: 20/20", "box shows the member's HP, got %s" % panel._stat_labels[1][0].text)
+	_check(panel._portraits[1].texture == null, "no portrait yet = empty frame, nothing made up")
+	var face := ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8))
+	party.members[1].portrait = face
+	panel.refresh()
+	_check(panel._portraits[1].texture == face, "a member's portrait shows in their box")
+	panel.close(false)
+	_check(panel.open_slot() == -1 and not panel._boxes[1].visible, "closing hides the box")
+	panel.free()
+	party.reset()
+
+
 func _test_talk_ignored_outside_exploration() -> void:
 	var runner := current_scene.get_node("DialogueRunner")
 	gm.change_state(gm.State.COMBAT)
 	runner.request_talk(&"rook")
 	_check(gm.current_state == gm.State.COMBAT, "talk request ignored mid-fight")
 	gm.change_state(gm.State.EXPLORATION)
+
+
+## Queued lines play in order through the dialogue box: continue, a choice that queues more, then recruit.
+func _test_dialogue_queue() -> void:
+	party.reset()
+	var runner := current_scene.get_node("DialogueRunner")
+	var box: Control = current_scene.get_node("UI/DialogueBox")
+	var lines: Array = []
+	var on_line := func(line: Dictionary) -> void: lines.append(line)
+	bus.dialogue_line.connect(on_line)
+	var ran := []
+	runner.talk_to(&"rook")
+	runner.say("Rook", "Hi.")
+	runner.run(func() -> void: ran.append(true))
+	runner.ask("Rook", "Join?", [
+		["Yes", runner.recruit],
+		["Say that again", func() -> void: runner.say("Rook", "I said: join?")],
+	])
+	_check(runner.play(), "play starts a queued conversation")
+	_check(gm.current_state == gm.State.DIALOGUE and box.visible, "playing opens the dialogue box")
+	_check(lines.size() == 1 and lines[0]["text"] == "Hi." and lines[0]["choices"].is_empty(), "first line has no choices")
+	_check(box._choice_labels[0].text == "Continue" and not box._choice_labels[1].visible, "a line with no choices shows Continue")
+	box.confirm()
+	_check(ran.size() == 1, "queued code runs between lines")
+	var line: Dictionary = runner.current_line()
+	_check(line["text"] == "Join?" and line["choices"].size() == 2, "Continue moves to the next queued line")
+	_check(box._name.text == "Rook" and box._choice_labels[1].text == "Say that again", "the box shows the speaker and choices")
+	box._select(1)
+	box.confirm()
+	_check(runner.current_line()["text"] == "I said: join?", "a choice can queue more lines")
+	box.confirm()
+	_check(gm.current_state == gm.State.EXPLORATION and not box.visible, "the talk ends when the queue runs out")
+	_check(party.members.size() == 1, "nobody joins unless you pick recruit")
+
+	bus.dialogue_line.disconnect(on_line)
+	party.reset()
+
+
+## NPC conversations come from dialogue/<id>.json, with goto between sections and do-actions.
+func _test_dialogue_files() -> void:
+	party.reset()
+	var runner := current_scene.get_node("DialogueRunner")
+	runner.request_talk(&"rook")
+	_check(runner.current_line()["speaker"] == "Rook" and runner.current_line()["text"].begins_with("Easy."),
+			"request_talk plays dialogue/rook.json from its start section")
+	runner.advance()
+	_check(runner.current_line()["choices"] == ["Yeah, join me", "Who are you?"], "choices come from the file")
+	runner.choose(1)
+	_check(runner.current_line()["text"].begins_with("Name's Rook"), "goto jumps to another section")
+	runner.advance()
+	runner.choose(0)
+	_check(runner.current_line()["text"] == "Good. Stay out of my line of fire.", "a choice can goto a section that keeps talking")
+	runner.advance()
+	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: recruit adds them, then the talk ends")
+
+	runner.request_talk(&"mira")
+	runner.advance()
+	runner.choose(1)
+	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: leave ends the talk without recruiting")
+
+	runner.request_talk(&"slime")
+	_check(runner.current_line()["text"].begins_with("Another one lost"), "an NPC without a file uses dialogue/default.json")
+	runner.choose_recruit()
+	party.reset()
+
+
+## Every character is one file in entities/characters/: name, portrait, class sheet.
+func _test_character_definitions() -> void:
+	for id in [&"hero", &"rook", &"mira", &"slime", &"boss"]:
+		var character := CharacterDefinition.find(id)
+		_check(character != null and character.id == id and character.stats != null and character.display_name != "",
+				"entities/characters/%s.tres loads with a name and a class" % id)
+	_check(CharacterDefinition.find(&"nobody") == null, "an unknown id has no definition")
+	var rook := CharacterDefinition.find(&"rook").create_member()
+	_check(rook.display_name == "Rook" and rook.hp == rook.max_hp and rook.portrait == null, "create_member builds a fresh unit")
+	party.reset()
+	_check(party.members[0].id == &"hero" and party.members[0].stats == CharacterDefinition.find(&"hero").stats,
+			"the starting party comes from hero.tres")
 
 
 func _test_pause_mid_fight_resumes() -> void:
@@ -310,14 +417,32 @@ func _test_player_turn_api() -> void:
 	var dummy: Character = combat._enemies[0]
 	dummy.cell = hero.cell + Vector2i(0, 3)  # fixed spot, whoever rolled higher initiative
 	_check(not combat.use_ability(SWORD, dummy), "out-of-range attack refused")
+	var start := hero.cell
+	_check(combat.turn_status(hero) == combat.TurnStatus.IN_PROGRESS, "the acting fighter shows in progress")
+	_check(combat.turn_order().has(hero) and combat.turn_order().has(dummy), "turn order lists both fighters")
+	_check(combat.why_not(SWORD) == "No target in range" and combat.targets_for(SWORD).is_empty(),
+			"sword greyed out while nobody is in range, got '%s'" % combat.why_not(SWORD))
+	var reach: Dictionary = combat.reachable_cells()
+	_check(reach.has(start + Vector2i(0, 2)) and not reach.has(start) and not reach.has(dummy.cell),
+			"move range covers open cells but not your own or the enemy's")
+	_check(combat.move_current(start + Vector2i(1, 0)) and combat.can_undo_move(), "a move can be undone")
+	_check(combat.undo_move() and hero.cell == start and hero.moves_left == hero.data.move_range,
+			"undo puts you back and refunds the steps")
 	_check(combat.move_current(hero.cell + Vector2i(0, 2)), "move next to the enemy")
+	_check(combat.targets_for(SWORD).size() == 1 and combat.targets_for(SWORD)[0] == dummy, "sword targets the adjacent enemy")
 	var hp_before := dummy.data.hp
 	_check(combat.use_ability(SWORD, dummy) and dummy.data.hp < hp_before, "attack after moving")
 	_check(not combat.use_ability(SWORD, dummy), "second attack refused")
+	_check(not combat.can_undo_move(), "moves before an attack are locked in")
+	_check(combat.why_not(SWORD) == "No action left", "sword greyed out after attacking")
+	var potion_targets: Array = combat.targets_for(POTION)
+	_check(combat.why_not(POTION) == "" and potion_targets.size() == 1 and potion_targets[0] == hero,
+			"potion still usable on yourself as the bonus action")
 	await create_timer(0.5).timeout
 	_check(combat.current_actor == hero, "turn holds until end_turn")
 	combat.end_turn()
 	await create_timer(0.1).timeout
 	_check(combat.current_actor != hero, "end_turn passes the turn")
+	_check(combat.turn_status(hero) != combat.TurnStatus.IN_PROGRESS, "a finished turn no longer shows in progress")
 	gm.change_state(gm.State.EXPLORATION)
 	combat.auto_play_party = true
