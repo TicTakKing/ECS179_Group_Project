@@ -51,6 +51,25 @@ func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool]
 	return _path_grid().path(from, to, _blockers(from, to, blocked))
 
 
+## Every cell reachable from `from` within `max_steps`, mapped to its step count, `from` included at 0.
+## Occupants and `blocked` can't be entered or passed through. This is the combat UI's move highlight.
+func reachable(from: Vector2i, max_steps: int, blocked: Dictionary[Vector2i, bool] = {}) -> Dictionary[Vector2i, int]:
+	var stops: Dictionary[Vector2i, bool] = blocked.duplicate()
+	if _has_grid():
+		for cell: Vector2i in _grid.occupied_cells():
+			stops[cell] = true
+		stops.erase(from)
+		return _path_grid().reachable(from, max_steps, stops)
+	# Open floor: every cell within range is walkable.
+	var cells: Array[Vector2i] = []
+	for dy: int in range(-max_steps, max_steps + 1):
+		for dx: int in range(-max_steps, max_steps + 1):
+			if absi(dx) + absi(dy) <= max_steps:
+				cells.append(from + Vector2i(dx, dy))
+	stops.erase(from)
+	return PathGrid.new(cells).reachable(from, max_steps, stops)
+
+
 func is_walkable(cell: Vector2i) -> bool:
 	return not _has_grid() or _grid.is_walkable(cell)
 

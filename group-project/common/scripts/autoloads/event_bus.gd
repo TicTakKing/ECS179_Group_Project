@@ -10,6 +10,8 @@ signal encounter_started(encounter_data: Dictionary)
 signal combat_ended(won: bool)
 signal dialogue_started(npc_id: StringName)
 signal dialogue_finished(outcome: StringName)
+## A dialogue line to show: { speaker, text, choices: Array[String], portrait }. The dialogue box listens.
+signal dialogue_line(line: Dictionary)
 signal party_changed()
 
 ## UI / flow hooks (Macie UI + your managers).
@@ -20,6 +22,8 @@ signal boss_encounter_started(encounter_data: Dictionary)
 signal action_chosen(actor_id: StringName, command_description: String)
 ## Combat: a fighter (Character) starts its turn. UI: highlight it; if is_player_side, show actions.
 signal turn_started(actor: Node)
+## Combat: anything the combat UI shows changed (a move, an ability, an undo, a turn ending). Re-read CombatManager.
+signal combat_state_changed()
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)
