@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_test_ability_command_lands_through_armor()
 	_test_roll_math()
 	_test_roll_spread()
+	_test_roll_distribution()
 	_test_member_uses()
 	_test_snapshot_copies_state()
 	_test_heal_keeps_uses()
@@ -160,6 +161,20 @@ func _test_roll_spread() -> void:
 		sum += roll.total
 	_check(low == 2 and high == 12, "2d6 covers 2 through 12")
 	_check(absf(sum / 6000.0 - 7.0) < 0.15, "2d6 averages close to 7 over 6000 rolls")
+
+
+func _test_roll_distribution() -> void:
+	var two_d6 := Roll.distribution(2, 6)
+	_check(two_d6.size() == 11, "2d6 has 11 possible sums")
+	_check(is_equal_approx(two_d6[5], 6.0 / 36.0) and is_equal_approx(two_d6[0], 1.0 / 36.0), "2d6 rolls 7 in 6 of 36 ways, 2 in 1")
+	var eight_d6 := Roll.distribution(8, 6)
+	var total := 0.0
+	var mean := 0.0
+	for i in eight_d6.size():
+		total += eight_d6[i]
+		mean += eight_d6[i] * (8 + i)
+	_check(eight_d6.size() == 41 and is_equal_approx(total, 1.0), "8d6 chances cover 8 through 48 and sum to 1")
+	_check(is_equal_approx(mean, Roll.average(8, 6)), "8d6 chances agree with the average")
 
 
 func _test_member_uses() -> void:
