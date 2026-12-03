@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b3mlu0nbpapfb"
-path="res://.godot/imported/archer_attack.png-2109b825360b7d7b8d09e9dd51893190.ctex"
+uid="uid://dnljsjbf3v7st"
+path="res://.godot/imported/archer_death.png-a1fed0dcba7f6188dd5aa4eb8125ba5c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://common/assets/characters/archer/archer_attack.png"
-dest_files=["res://.godot/imported/archer_attack.png-2109b825360b7d7b8d09e9dd51893190.ctex"]
+source_file="res://common/assets/characters/archer/sprite_sheets/archer_death.png"
+dest_files=["res://.godot/imported/archer_death.png-a1fed0dcba7f6188dd5aa4eb8125ba5c.ctex"]
 
 [params]
 

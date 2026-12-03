@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dbec82klxbeka"
-path="res://.godot/imported/archer_hurt.png-3852ecb31e63aeb542e99d237bc359bd.ctex"
+uid="uid://b1dnl42vq3pxc"
+path="res://.godot/imported/archer_walk.png-d13889ef437c39713c92a65339fa94fa.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://common/assets/characters/archer/archer_hurt.png"
-dest_files=["res://.godot/imported/archer_hurt.png-3852ecb31e63aeb542e99d237bc359bd.ctex"]
+source_file="res://common/assets/characters/archer/sprite_sheets/archer_walk.png"
+dest_files=["res://.godot/imported/archer_walk.png-d13889ef437c39713c92a65339fa94fa.ctex"]
 
 [params]
 

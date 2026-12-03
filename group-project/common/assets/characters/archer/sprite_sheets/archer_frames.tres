@@ -1,11 +1,11 @@
 [gd_resource type="SpriteFrames" format=3 uid="uid://brwcqwuwkwguj"]
 
-[ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/archer_idle.png" id="1_idle"]
-[ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/archer_walk.png" id="2_walk"]
-[ext_resource type="Texture2D" uid="uid://b8chyuox7fvcd" path="res://common/assets/characters/archer/archer_run.png" id="3_run"]
-[ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/archer_attack.png" id="4_attack"]
-[ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/archer_hurt.png" id="5_hurt"]
-[ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/archer_death.png" id="6_death"]
+[ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/sprite_sheets/archer_idle.png" id="1_idle"]
+[ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/sprite_sheets/archer_walk.png" id="2_walk"]
+[ext_resource type="Texture2D" uid="uid://b8chyuox7fvcd" path="res://common/assets/characters/archer/sprite_sheets/archer_run.png" id="3_run"]
+[ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/sprite_sheets/archer_attack.png" id="4_attack"]
+[ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/sprite_sheets/archer_hurt.png" id="5_hurt"]
+[ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/sprite_sheets/archer_death.png" id="6_death"]
 
 [sub_resource type="AtlasTexture" id="Atlas_attack_down_0"]
 atlas = ExtResource("4_attack")

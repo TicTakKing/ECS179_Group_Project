@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://j2w4438t78mn"
-path="res://.godot/imported/hero_walk.png-d683b0ad0b37bffded8213abc82034c2.ctex"
+uid="uid://y0ccyq8noirp"
+path="res://.godot/imported/arrow.png-c9f0d81c27a134c41418b77bf174e518.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://common/assets/characters/hero/hero_walk.png"
-dest_files=["res://.godot/imported/hero_walk.png-d683b0ad0b37bffded8213abc82034c2.ctex"]
+source_file="res://common/assets/characters/archer/sprite_sheets/arrow.png"
+dest_files=["res://.godot/imported/arrow.png-c9f0d81c27a134c41418b77bf174e518.ctex"]
 
 [params]
 
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

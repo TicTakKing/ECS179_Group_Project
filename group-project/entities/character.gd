@@ -5,6 +5,8 @@ extends Node3D
 signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
 
+const DEFAULT_VISUAL := preload("res://entities/visuals/character_visuals.tscn")
+
 var data: PartyMemberData
 ## Grid cell for pathfinding / AI. While `grid` is set, every change keeps the grid's
 ## occupant registry in step, so "who is on this cell" can never go stale.
@@ -25,12 +27,14 @@ var initiative: int = 0
 var has_action: bool = false
 var has_bonus_action: bool = false
 var moves_left: int = 0
-
+## The look, made from `data.visual` by setup(). Only listens to this node.
+var visual: CharacterVisuals
 
 func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_side: bool = true) -> void:
 	data = from
 	name = from.display_name
 	cell = start_cell
+	_mount_visual(from.visual)
 	is_player_side = player_side
 	status_effects.clear()
 	hp_changed.emit(data.hp, data.max_hp)
@@ -108,3 +112,18 @@ func pay(cost: AbilityData.Cost) -> void:
 		has_action = false
 	if cost != AbilityData.Cost.ACTION:
 		has_bonus_action = false
+	
+
+func _mount_visual(scene: PackedScene) -> void:
+	if visual != null:
+		visual.queue_free()
+		visual = null
+	# No visual yet = the base scene, whose empty IsoSprite3D draws FakeArt.
+	var node := (scene if scene != null else DEFAULT_VISUAL).instantiate()
+	visual = node as CharacterVisuals
+	if visual == null:
+		push_error("Character %s: visual scene root must be a CharacterVisual" % name)
+		node.free()
+		return
+	add_child(visual)
+	visual.bind(self)

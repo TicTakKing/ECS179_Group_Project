@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dnljsjbf3v7st"
-path="res://.godot/imported/archer_death.png-348d39b8a8087db48b9f5289b00b09d5.ctex"
+uid="uid://bpf6x3qp6fkps"
+path="res://.godot/imported/hero_hurt.png-bf3116f755cc9850eaaa15233c9d3448.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://common/assets/characters/archer/archer_death.png"
-dest_files=["res://.godot/imported/archer_death.png-348d39b8a8087db48b9f5289b00b09d5.ctex"]
+source_file="res://common/assets/characters/hero/sprite_sheets/hero_hurt.png"
+dest_files=["res://.godot/imported/hero_hurt.png-bf3116f755cc9850eaaa15233c9d3448.ctex"]
 
 [params]
 
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1
