@@ -15,6 +15,9 @@ func _ready() -> void:
 	var cursor := world.get_node_or_null(^"CellCursor") as CellCursor
 	if cursor != null:
 		cursor.bind_input(input_controller)
+	var dialogue_box := get_node_or_null(^"UI/DialogueBox") as DialogueBox
+	if dialogue_box != null:
+		dialogue_box.runner = dialogue_runner
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)

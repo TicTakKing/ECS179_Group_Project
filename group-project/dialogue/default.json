@@ -1,0 +1,9 @@
+{
+  "start": [
+    {"say": "Another one lost down here? I could watch your back... if you're worth following."},
+    {"ask": "So, what'll it be?", "choices": [
+      {"label": "Yeah, join me", "do": "recruit"},
+      {"label": "I don't need you", "do": "fight"}
+    ]}
+  ]
+}
