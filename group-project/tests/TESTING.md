@@ -87,6 +87,17 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [x] A Fighter beats a Slime with every turn planned and played through `AIPort` (`test_ai.gd`).
 - [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
 
+## Watching a fight
+
+Both sides are AI-driven, through the real game loop, in four matchups: the Hero alone or with
+Rook and Mira, against two slimes or the boss.
+
+- Open `tests/fight_viewer.tscn` and press F6. The fight plays on the grid at a watchable pace,
+  with a log alongside, and the buttons along the top restart it as any matchup.
+- Or headless, printing the same log:
+  `Godot --headless --path group-project --script res://tests/watch_fight.gd -- 2`, where the
+  number picks the matchup in the viewer's button order, starting at 0.
+
 ## Combat Rules (11/10)
 
 - [x] Initiative = d20 + dex; higher goes first (`test_flow.gd`).
