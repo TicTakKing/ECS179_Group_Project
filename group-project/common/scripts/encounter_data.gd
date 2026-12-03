@@ -2,6 +2,13 @@ class_name EncounterData
 extends RefCounted
 ## Normalized encounter payload for EventBus.encounter_started / boss fights.
 
+## Class sheets, kept for encounters that list "stats" directly.
+const SLIME := preload("res://entities/stats/slime.tres")
+const BOSS := preload("res://entities/stats/boss.tres")
+## Character files. An enemy entry can be {"character": <CharacterDefinition>} instead of id/name/stats.
+const SLIME_CHARACTER := preload("res://entities/characters/slime.tres")
+const BOSS_CHARACTER := preload("res://entities/characters/boss.tres")
+
 var id: StringName = &""
 var is_boss: bool = false
 var enemies: Array[Dictionary] = []
@@ -26,18 +33,10 @@ func to_dict() -> Dictionary:
 	}
 
 
-static func from_dict(data: Dictionary) -> EncounterData:
-	return EncounterData.new(
-		data.get("id", &""),
-		data.get("enemies", []),
-		bool(data.get("is_boss", false)),
-	)
-
-
 static func slime_default() -> EncounterData:
 	return EncounterData.new(
 		&"slime_pack",
-		[{"id": &"slime_1", "name": "Slime", "max_hp": 12, "speed": 8}],
+		[{"id": &"slime_1", "character": SLIME_CHARACTER}],
 		false,
 	)
 
@@ -45,6 +44,6 @@ static func slime_default() -> EncounterData:
 static func boss_stub() -> EncounterData:
 	return EncounterData.new(
 		&"boss",
-		[{"id": &"boss", "name": "Boss", "max_hp": 60, "speed": 10}],
+		[{"id": &"boss", "character": BOSS_CHARACTER}],
 		true,
 	)

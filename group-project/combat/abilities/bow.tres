@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_6w6ji"]
+
+[resource]
+script = ExtResource("1_6w6ji")
+id = &"bow"
+display_name = "Bow"
+max_range = 10
+needs_clear_line = true
+dice_count = 2
+dice_sides = 4
+stat = 2

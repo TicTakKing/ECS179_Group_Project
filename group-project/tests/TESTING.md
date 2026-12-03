@@ -13,13 +13,41 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] Project runs `res://common/scenes/main.tscn` without parse errors.
 - [ ] Autoloads exist and are non-null: `EventBus`, `GameManager`, `PartyManager`, `AudioManager`, `Pathfinder`.
 - [ ] Boot state is `EXPLORATION`; party seeds with one `"Hero"`.
-- [ ] AudioManager reacts to `state_changed` (print or bus swap).
+- [ ] AudioManager crossfades BGM on `state_changed`; missing `res://audio/music/<key>.ogg` is skipped silently.
 - [ ] `GameManager.request_pause` sets `get_tree().paused` and emits `pause_toggled`.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
+- [x] `AbilityCommand`: range check, uses per dungeon, heals capped, failed condition spends nothing (`test_flow.gd`).
+- [x] Status effects tick once per turn and expire after `duration_turns` (`test_flow.gd`).
 - [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
 - [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in, and steps a `SpriteFrames` at the timing the resource declares, including a frame held longer than its neighbours and a one-shot that stops on its last frame. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
-- [ ] `AbilityCommand` / status tick stubs do not crash a battle loop.
+- [x] The UI theme is the project's custom theme, agrees with the numbers in
+  `ui/theme/ui_design.gd`, has all five button states visually distinct from each other,
+  carries frame margins that match the border width the 9-patch art will imply, and no
+  scene anywhere sets a `theme_override_*` property. Covered automatically by
+  `ui/tests/theme_contract.tscn` — run `godot --headless --path . ui/tests/theme_contract.tscn`,
+  which exits non-zero on failure.
+- [x] Ability tooltips read their figures from the same data the command layer checks, are
+  composed per hover rather than cached (spending a use moves the next tooltip), never
+  report an ability as available when `use_ability()` would refuse it, and drop the uses
+  line entirely for an unlimited ability. Covered automatically by
+  `ui/tests/tooltip_contract.tscn` — run `godot --headless --path . ui/tests/tooltip_contract.tscn`,
+  which exits non-zero on failure.
+- [x] The combat HUD drives a real battle through `CombatManager` and nothing else: the
+  turn order is initiative order, the unit panel follows the actor's own data, each ability
+  button is enabled exactly when `use_ability` would accept it, an out-of-reach swing
+  spends nothing, and ending the turn passes it on. Covered automatically by
+  `ui/tests/combat_hud_contract.tscn` — run `godot --headless --path . ui/tests/combat_hud_contract.tscn`,
+  which exits non-zero on failure. It sets `drive_player_turns` itself; the shipped default
+  is off.
+- [ ] The combat HUD reads well on screen: three panels round a 640x480 edge with room for
+  the fight, a legible pip row, and an armed button that reads as armed. Needs a window —
+  run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. Combat
+  has no camera yet, so the space behind the panels is empty.
+- [x] The combat HUD fits the 640x480 design viewport and its panels do not overlap.
+  This is the check that catches a font or margin change. Covered automatically by
+  `ui/tests/layout_contract.tscn` — run `godot --headless --path . ui/tests/layout_contract.tscn`,
+  which exits non-zero on failure.
 - [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
   three archers standing on their cells playing their idle cycles. Needs a window, since
   `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
@@ -36,23 +64,29 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 ## PartyManager
 
 - [ ] `add_member` rejects duplicate ids.
-- [ ] `is_party_wiped` true iff every member HP ≤ 0 (or empty).
 - [ ] `take_snapshot` / `restore_snapshot` deep-copies HP (mutating after snapshot does not change snapshot).
 - [ ] `heal_party_after_combat` restores full HP and emits `party_changed`.
 
-## Pathfinder stub
+## Grid and Pathfinder
 
-- [ ] `find_path(a, a)` → `[a]`.
-- [ ] `find_path(a, b)` returns a non-empty path (stub may be `[a, b]`).
-- [ ] `distance` is Manhattan.
-- [ ] When real grid lands, swap implementation **without** changing `MoveCommand` call sites.
+- [x] `GridModel` bounds, terrain, area queries (diamond / square / cross), the occupant
+  registry, `from_dungeon_data`, and `Pathfinder` over the grid are all covered by
+  `common/tests/grid_contract.tscn`. That includes routing around walls, `blocked`, occupants,
+  terrain changes, and the no-grid open-floor fallback (one cell per step). The same test covers the world wiring:
+  renderer mesh, character registration, `dungeon_loaded` swapping the grid, and click
+  resolution. Run `godot --headless --path . common/tests/grid_contract.tscn`, which exits
+  non-zero on failure.
+- [x] `find_path(a, a)` → `[a]`. `distance` is Manhattan.
+- [x] The real grid landed without changing `MoveCommand` call sites.
+- [x] `Pathfinder` routes through `PathGrid`, so its BFS is covered by `tests/test_ai.gd` and
+  the world-grid wrapper (occupants, `blocked`, terrain changes) by `grid_contract.tscn`.
 
 ## Command pattern / TurnQueue
 
-- [ ] `TurnQueue` orders by descending `speed`, skips knocked-out actors.
+- [ ] `TurnQueue` orders by descending DEX, skips knocked-out actors.
 - [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
-- [ ] `AttackCommand` reduces target HP; respects KO.
-- [ ] `CommandQueue.execute_all` runs Move then Attack in order.
+- [ ] `AbilityCommand` reduces target HP; respects KO.
+- [ ] `CommandQueue.execute_all` runs Move then Ability in order.
 - [ ] `WaitCommand` is a no-op success path when no foes remain.
 
 ## CombatManager
@@ -67,20 +101,35 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## AI port (integration with Dominic #13)
 
-- [ ] Stub builds Move+Attack commands.
-- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AttackCommand` (or ability command).
-- [ ] Shared grid queries should eventually use the same walkable set as `Pathfinder` / `AIGrid`.
+- [x] Stub builds Move (only when out of range) + basic-attack AbilityCommand. The move walks
+  the `Pathfinder` route, so it detours around walls, and other living fighters' cells are
+  blocked. A fighter plugging the only gap means no move and nothing spent (`test_flow.gd`).
+- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
+- [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
+- [ ] When the AI is wired in, build `AIBattle` from the same walkable set `Pathfinder` uses.
 
-## Dialogue queue / recruit
+## Combat Rules (11/10)
 
-- [ ] `DialogueRunner.request_talk` enqueues; second talk waits until first finishes.
+- [x] Initiative = d20 + dex; higher goes first (`test_flow.gd`).
+- [x] One action + one bonus action per turn; move budget = `move_range`, can split moves (`test_flow.gd`).
+- [x] Player turn API: waits for the player, refuses illegal moves/attacks, `end_turn` passes the turn (`test_flow.gd`).
+
+## Menus / restart
+
+- [x] Menus follow state (pause, game over, victory); Esc only pauses where legal (`test_flow.gd`).
+- [x] `GameManager.restart_game()` resets party, reloads Main, returns to exploration (`test_flow.gd`).
+
+## Dialogue / recruit
+
+- [x] `DialogueRunner.request_talk` is ignored unless in `EXPLORATION` (`test_flow.gd`).
 - [ ] Recruit adds unique member and returns to `EXPLORATION`.
 - [ ] Fight outcome emits `encounter_started` with that NPC as enemy (`DIALOGUE → COMBAT`).
 - [ ] Unknown outcome errors and recovers to exploration.
 
 ## Retry
 
-- [ ] After wipe, `Main.request_retry()` restores snapshot HP and starts a new encounter.
+- [x] After wipe, `Main.request_retry()` restores snapshot (HP + ability uses) and re-fights the same encounter (`test_flow.gd`).
+- [x] Pause mid-fight freezes turns; resume continues the fight (`test_flow.gd`).
 - [ ] Retry with no snapshot errors safely.
 - [ ] Retry ignored unless state is `GAME_OVER`.
 
@@ -96,11 +145,42 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 | `test_game_manager.gd` | `TRANSITIONS` / `change_state` |
 | `test_party_manager.gd` | snapshot / wipe / heal |
 | `test_pathfinder.gd` | stub paths + distance |
-| `test_turn_queue.gd` | speed order + KO skip |
-| `test_commands.gd` | Move/Attack/Wait execute |
+| `test_turn_queue.gd` | initiative order + KO skip |
+| `test_commands.gd` | Move/Ability/Wait execute |
 | `test_combat_manager.gd` | win/lose headless battles |
-| `test_dialogue_runner.gd` | queue + recruit/fight |
+| `test_dialogue_runner.gd` | recruit/fight |
 | `test_retry.gd` | snapshot restore then re-fight |
+
+## Run the import pass first, or nothing will work
+
+`.godot/` is generated and gitignored, so a fresh clone — or any checkout where you have
+not opened the project in the editor yet — has no global script class cache. Without it
+every `class_name` in the project is an unknown identifier, the scene fails to parse, the
+autoloads come up `Nil`, and Godot **hangs instead of exiting**. You get a command that
+never returns and no useful error, which is the worst way to lose twenty minutes.
+
+Run this once after cloning, after switching branches onto new scripts, and after adding
+any `class_name`:
+
+```bash
+Godot --headless --path group-project --editor --quit
+```
+
+It also imports the textures and fonts, which the project theme needs at load time. Then
+the commands below work.
+
+Automated (exits 1 on failure):
+
+```bash
+Godot --headless --path group-project --script res://tests/test_flow.gd
+Godot --headless --path group-project --script res://tests/test_rules.gd
+Godot --headless --path group-project --script res://tests/test_dice.gd
+Godot --headless --path group-project --script res://tests/test_ai.gd
+Godot --headless --path group-project ui/tests/theme_contract.tscn
+Godot --headless --path group-project ui/tests/tooltip_contract.tscn
+Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
+Godot --headless --path group-project ui/tests/layout_contract.tscn
+```
 
 Headless smoke (manual until CI):
 
@@ -109,3 +189,92 @@ Godot --path group-project --headless --quit-after 2
 ```
 
 Expect boot lines for AudioManager + Main with no SCRIPT ERROR.
+
+## Tester rig (#35)
+
+`ui/tests/state_rig.tscn` walks the game through every `GameManager` state by clicking,
+hosting the real `common/scenes/main.tscn` so each state shows the shipping UI:
+
+```
+godot --path . ui/tests/state_rig.tscn
+```
+
+The drawer on the right drives it. A state more than one hop away is reached by walking
+the shortest legal route through `GameManager.TRANSITIONS` — the rig never writes
+`current_state`, so anything illegal in the game is illegal there. Its Sheets tab shows
+Macie's combat, dialogue and pause sheets with every region the code names boxed over the
+art, read live out of the project `Theme` and `TurnOrderBar`.
+
+- [x] Routing reaches every state, proposes no transition the table disallows, and never
+  routes a state to itself; the sheet overlay reads its regions off the live theme and
+  every one falls inside the sheet it came from. Covered automatically by
+  `ui/tests/state_rig_contract.tscn` — run
+  `godot --headless --path . ui/tests/state_rig_contract.tscn`, which exits non-zero on
+  failure.
+- `ui/tests/state_rig_look.tscn` saves a frame of each mode to `user://state_rig_*.png`,
+  for the parts no assertion can judge: whether the drawer leaves room for the game, and
+  whether a boxed region sits over the art it names. Needs a window.
+
+The dialogue and pause sheets are vijit's and land with PR #33. The rig resolves each
+sheet across `ui/assets/` and `common/assets/ui/` and reports a missing one rather than
+failing, so it needs no edit at that merge.
+
+## Click to select, click to move (#36)
+
+`UnitMover` on `levels/world.tscn` owns the exploration gesture: click a unit to select
+it, click a floor cell to walk it there along the `Pathfinder` route. In combat the same
+two clicks are `CombatHud`'s and go through `CombatManager`, so the mover stands down to
+marking whoever is acting — two owners of one gesture is how a unit gets moved twice.
+
+- [x] A walk is the whole route one cell at a time, never a jump; the cell is set before
+  the tween, so the grid's occupancy registry is right at every step rather than only at
+  the end; an unreachable cell is refused without moving anything; the gesture is dead in
+  every state but exploration; combat's mark does not follow the actor back out into the
+  world; and a walk holds input and gives it back, including when a context change cuts
+  it short. Covered automatically by `common/tests/unit_mover_contract.tscn` — run
+  `godot --headless --path . common/tests/unit_mover_contract.tscn`, which exits non-zero
+  on failure.
+
+Not covered, because combat has no camera of its own yet: moving a fighter during a
+battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed calls
+`CombatManager.move_current`) but there is nothing on screen to pick a cell against.
+
+## Test hooks: F1-F4 (#38)
+
+A normal run of `main.tscn` boots into `EXPLORATION` and has no way into `COMBAT`. Every
+emitter of `EventBus.encounter_started` is out of reach: the dialogue box that would start
+a fight is in PR #33, the boss cell needs the generator (#10), retry needs a fight to have
+already happened, and `debug_harness.gd` ships with `ENABLED := false` and is not attached.
+So the combat HUD is never seen, and reads as missing when it is only unreachable.
+
+Four actions in the input map, handled in `Main._on_debug_requested`:
+
+| Key | Action | What it does |
+|---|---|---|
+| F1 | `debug_encounter` | `EventBus.encounter_started.emit({})` — the default slime fight |
+| F2 | `debug_boss` | `GameManager.start_boss_encounter()` |
+| F3 | `debug_talk` | `DialogueRunner.request_talk(&"rook")` |
+| F4 | `debug_player_turns` | Hands the party's turns to the HUD, or back to the AI |
+
+**Press F4 before F1.** With the party's turns on the AI, `auto_play_party` is true and a
+one-on-one fight resolves inside a single frame — move, swing, win, back to exploration —
+so the HUD is on screen for less than a frame. F4 first holds the fight on a player turn
+with the HUD up. Combat has no camera of its own yet, so the only move available on that
+turn is ending it.
+
+They are input actions rather than raw keycodes so they stay rebindable and so
+`InputController` remains the only thing reading input, per `SHARED_INTERFACES`. They fire
+in any context and ignore the input lock, because the states they exist to reach are the
+ones the game cannot reach by itself; they are still `_unhandled_input`, so a focused
+Control swallows them first.
+
+- [x] The four actions exist in the input map with something bound to them, each press
+  becomes a `debug_requested` intent under its own name, and F4 then F1 leaves the HUD on
+  screen in `COMBAT` holding on an actor. Covered automatically by
+  `common/tests/debug_hooks_contract.tscn` — run
+  `godot --headless --path . common/tests/debug_hooks_contract.tscn`, which exits non-zero
+  on failure.
+
+Delete all of this — the actions, `InputController.DEBUG_ACTIONS`,
+`Main._on_debug_requested` and this section — once something in the game starts a fight on
+its own.

@@ -9,19 +9,25 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | CombatManager | UI / Audio | `combat_ended(won)` |
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
-| Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` |
-| AIPort | Dominic #13 | map `AIAction` → `CommandQueue` |
-| Alex procgen | GameManager | `DungeonData` → `load_dungeon` |
+| Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — wraps `PathGrid` over the world `GridModel` |
+| AIPort | Dominic #13 | map `AIAction` → `CommandQueue`; stub walks the `Pathfinder` route, with other fighters' cells blocked |
+| Alex procgen | GameManager | `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid |
+| GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
+| TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |
+| CellCursor | Combat / exploration | `EventBus.cell_clicked(cell, info)`, `cell_hovered(cell, info)`, `cell_hover_cleared` |
 | Boss cell | GameManager | `start_boss_encounter()` |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
-| Audio #15 | AudioManager | fill `play_bgm` / `play_sfx` streams |
+| Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
+| Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
+| Audio #15 | AudioManager | drop files at `res://audio/music/<key>.ogg` / `res://audio/sfx/<key>.ogg` |
+| Anyone adding abilities | AbilityData / CharacterStats | new `.tres` in `combat/abilities/` (cost, dice, stat, range); add it to a preset in `entities/stats/` and set per-dungeon `uses` there |
 | InputController | Everyone | single owner of raw input — subscribe, never read `Input` or add `_input` |
 | InputController | Camera rig | `camera_rotate_requested(steps)`, `camera_zoom_requested(steps)` |
 | InputController | Movement | `move_axis_changed(Vector2)`, screen-space, deadzoned |
 | InputController | Combat / exploration | `cell_hovered(cell)`, `cell_selected(cell)`, `confirm_pressed`, `cancel_pressed`, `pause_pressed` |
 | Anything that tweens | InputController | `lock(reason)` / `release(reason)` while a tween or transition owns the screen |
 
-Encounter dict keys: `id`, `enemies` (`id`,`name`,`max_hp`,`speed`), `is_boss`.
+Encounter dict keys: `id`, `enemies` (`id`, `name`, `stats` as a `CharacterStats` preset from `entities/stats/`), `is_boss`.
 
 Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `pause`,
 `select`, `camera_rotate_*`, `camera_zoom_*`. Bind to the action, never to a keycode, and
@@ -44,7 +50,32 @@ a shader's `sampler2D` binds its whole sheet and silently drops the region, whic
 `billboard_sprite.gdshader` takes the frame's window as a separate `region` uniform. Any
 other 3D shader that wants to draw one frame off a sheet needs the same treatment.
 
-Floor tiles: `TileAtlas` cuts the six tiles `FakeGrid` samples out of the old-prison pack
+Grid (`levels/grid/`): `GridModel` is the single source of truth for each cell's terrain
+(`TileType`: void / floor / wall) and who stands on it. Read it, never keep a copy.
+- **Generation** only fills `DungeonData` and calls `GameManager.load_dungeon(data)`.
+  `GridModel.from_dungeon_data` turns `walkable_cells` into floor and walls them in. Spawns
+  and encounters stay on `DungeonData`.
+- **Characters**: a `Billboard` or `Character` whose `grid` is set keeps the occupant registry
+  current through its `cell` setter. `TileController` sets it for everything under the
+  world's `Characters` node. A node leaving the tree drops off the grid by itself.
+- **Splash / ranges**: `grid.occupants_in(grid.cells_in_area(center, radius, shape))`.
+  The grid does the geometry, and combat applies the effect.
+- **Clicks** arrive on `EventBus.cell_clicked` already filtered to the map, with `info` from
+  `GridModel.describe(cell)`: `cell`, `in_bounds`, `terrain`, `walkable`, `occupants`.
+- **Pathfinding** treats walls and other occupants as blocked, but never the two ends.
+  `Pathfinder` routes with Dominic's `PathGrid`, built from the model's walkable cells, so
+  there is one algorithm for combat, the AI and exploration. When the combat UI needs a
+  move-range query, expose `PathGrid.reachable` through `Pathfinder` rather than writing
+  another BFS. With no grid loaded it falls back to a straight step-by-step route over open
+  floor, one cell per step, so `MoveCommand`'s per-step move budget still holds. `blocked`
+  is a `Dictionary[Vector2i, bool]`, the same type `PathGrid` takes.
+- **Combat** has no battle grid yet: fighters path over the world grid, aren't on its
+  occupant registry, and block each other only through the `blocked` cells `AIPort` passes.
+  Loading a dungeon doesn't move anyone either; placing characters is spawn logic's job.
+- **Looks**: `TileAtlas` maps terrain to atlas rows (`TOP_ROW`) and picks the variant per
+  cell (`variant`). New art or autotiling goes there, not into `TileType`.
+
+Floor tiles: `TileAtlas` cuts the six tiles `GridRenderer` samples out of the old-prison pack
 by 32px cell coordinate -- the pack's sheets are scattered autotile blocks with transparent
 gutters, so nothing indexes into them directly. Cobble floor and cut-stone block tops come
 off `tileset_terrain.png`, riser faces off `wall_2_3_tiles_tall.png`.

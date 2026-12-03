@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3 uid="uid://dccuhqxjdda4f"]
+[gd_scene load_steps=10 format=3 uid="uid://dccuhqxjdda4f"]
 
 [ext_resource type="Script" path="res://common/scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" uid="uid://b018wjslgodn2" path="res://levels/world.tscn" id="1_o2jl6"]
@@ -7,6 +7,9 @@
 [ext_resource type="Script" path="res://common/scripts/input_controller.gd" id="4_input"]
 [ext_resource type="Script" path="res://common/scripts/transition_controller.gd" id="5_transition"]
 [ext_resource type="Script" path="res://common/scripts/party_list_view.gd" id="6_party_list"]
+[ext_resource type="PackedScene" uid="uid://b2jx9wq0ktn3v" path="res://ui/hud/combat_hud.tscn" id="9_combat_hud"]
+[ext_resource type="PackedScene" path="res://ui/menus.tscn" id="7_menus"]
+[ext_resource type="Script" path="res://ui/dialogue/dialogue_box.gd" id="8_dialogue_box"]
 
 [node name="Main" type="Node" unique_id=415875837]
 script = ExtResource("1_main")
@@ -24,6 +27,20 @@ script = ExtResource("3_dialogue")
 script = ExtResource("4_input")
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1233276682]
+
+[node name="DialogueBox" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("8_dialogue_box")
+
+[node name="CombatHud" parent="UI" instance=ExtResource("9_combat_hud")]
+
+[node name="Menus" parent="UI" instance=ExtResource("7_menus")]
 
 [node name="Transition" type="CanvasLayer" parent="." unique_id=1452409308]
 script = ExtResource("5_transition")

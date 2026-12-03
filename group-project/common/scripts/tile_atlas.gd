@@ -1,6 +1,11 @@
-## Builds the floor atlas `FakeGrid` samples, out of the old-prison art pack.
+## Builds the floor atlas `GridRenderer` samples, out of the old-prison art pack, and owns the
+## mapping from terrain to the art that draws it.
 ##
-## `FakeGrid`'s mesh wants a 2x3 atlas -- two variant columns by three rows, being ground
+## Keeping that mapping here rather than in `TileType` is deliberate: terrain says what a
+## cell *is*, this says what it *looks like*, so swapping or extending the art (more
+## variants, autotiled edges keyed on neighbours) touches this file and nothing else.
+##
+## `GridRenderer`'s mesh wants a 2x3 atlas -- two variant columns by three rows, being ground
 ## top, raised-cell top and wall side -- so this picks six 32x32 tiles off the pack's
 ## sheets and lays them out that way. The pack's own sheets are scattered autotile blocks
 ## with transparent gutters between them, which no mesh is going to index into directly,
@@ -26,6 +31,39 @@ const RAISED: Array[Vector2i] = [Vector2i(28, 33), Vector2i(30, 33)]  ## Cut sto
                                                                       ## floor's cobbles.
 const WALL: Array[Vector2i] = [Vector2i(0, 10), Vector2i(1, 10)]  ## Brick courses, which
                                                                   ## tile left to right.
+
+## Atlas rows, top to bottom, and the layout they sit in.
+const ROW_GROUND: int = 0
+const ROW_RAISED_TOP: int = 1
+const ROW_SIDE: int = 2
+const COLUMNS: int = 2
+const ROWS: int = 3
+
+## Which row draws the top face of each drawn terrain. Riser faces are always `ROW_SIDE`.
+const TOP_ROW: Dictionary = {
+	TileType.Id.FLOOR: ROW_GROUND,
+	TileType.Id.WALL: ROW_RAISED_TOP,
+}
+
+
+## The atlas row for a terrain's top face.
+static func top_row(terrain: int) -> int:
+	return TOP_ROW.get(terrain, ROW_GROUND)
+
+
+## Which variant column a cell draws. A checkerboard, as the placeholder floor always was:
+## `FakeArt`'s two ground variants are told apart by colour, and the camera contract finds
+## cell edges by that alternation, so neighbouring cells must never share a variant. Any
+## richer pick (random, autotiled on `GridModel` neighbours) belongs here and keeps that
+## rule for the measurable art.
+static func variant(cell: Vector2i) -> int:
+	return posmod(cell.x + cell.y, COLUMNS)
+
+
+## UV rectangle of one atlas cell, for a mesh to map a face onto.
+static func uv_rect(row: int, column: int) -> Rect2:
+	var cell_size := Vector2(1.0 / COLUMNS, 1.0 / ROWS)
+	return Rect2(Vector2(column, row) * cell_size, cell_size)
 
 
 ## Built once and handed out again after: decoding the 2080x2208 terrain sheet to pick six

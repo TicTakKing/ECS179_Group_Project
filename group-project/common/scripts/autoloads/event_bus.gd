@@ -10,6 +10,8 @@ signal encounter_started(encounter_data: Dictionary)
 signal combat_ended(won: bool)
 signal dialogue_started(npc_id: StringName)
 signal dialogue_finished(outcome: StringName)
+## A dialogue line to show: { speaker, text, choices: Array[String], portrait }. The dialogue box listens.
+signal dialogue_line(line: Dictionary)
 signal party_changed()
 
 ## UI / flow hooks (Macie UI + your managers).
@@ -18,6 +20,19 @@ signal victory_reached()
 signal game_over_reached()
 signal boss_encounter_started(encounter_data: Dictionary)
 signal action_chosen(actor_id: StringName, command_description: String)
+## Combat: a fighter (Character) starts its turn. UI: highlight it; if is_player_side, show actions.
+signal turn_started(actor: Node)
+## Combat: anything the combat UI shows changed (a move, an ability, an undo, a turn ending). Re-read CombatManager.
+signal combat_state_changed()
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)
+
+## Grid hooks (`levels/grid/`). `grid_ready` fires whenever `TileController` creates or swaps
+## the world's `GridModel`; connect to the model's own `cell_changed` / `occupancy_changed`
+## for finer-grained updates. Cell intents arrive here already resolved against the grid:
+## `info` is `GridModel.describe(cell)` -- cell, in_bounds, terrain, walkable, occupants.
+signal grid_ready(grid: GridModel)
+signal cell_hovered(cell: Vector2i, info: Dictionary)
+signal cell_hover_cleared()
+signal cell_clicked(cell: Vector2i, info: Dictionary)

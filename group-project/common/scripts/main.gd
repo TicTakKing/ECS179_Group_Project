@@ -4,9 +4,26 @@ extends Node
 @onready var world: Node = $World
 @onready var combat: Node = $Combat
 @onready var dialogue_runner: Node = $DialogueRunner
+@onready var input_controller: InputController = $InputController
+
+## Re-sent on retry so you re-fight the same enemies.
+var _last_encounter: Dictionary = {}
 
 
 func _ready() -> void:
+	# Main owns both the world and the input, so it is the one place that joins them.
+	var cursor := world.get_node_or_null(^"CellCursor") as CellCursor
+	if cursor != null:
+		cursor.bind_input(input_controller)
+	# The mover reads its cells off `EventBus.cell_clicked` like everything else; the
+	# input controller is only so it can hold input still while a walk is tweening.
+	var mover := world.get_node_or_null(^"UnitMover") as UnitMover
+	if mover != null:
+		mover.bind_input(input_controller)
+	var dialogue_box := get_node_or_null(^"UI/DialogueBox") as DialogueBox
+	if dialogue_box != null:
+		dialogue_box.runner = dialogue_runner
+	input_controller.debug_requested.connect(_on_debug_requested)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)
@@ -20,9 +37,57 @@ func _ready() -> void:
 	)
 
 
+## Test hooks (#38). Nothing in a normal run reaches COMBAT yet: the dialogue box that
+## would start a fight is in PR #33 and the boss cell needs the generator (#10), so a
+## tester has no way in. `Main` is the right place for these because it is already the one
+## node that owns the world, the fight and the dialogue runner between them.
+##
+## `debug_player_turns` is the one that matters most and is the least obvious. With it off
+## the AI plays both sides and a one-on-one fight resolves inside a single frame, so the
+## HUD is on screen for less than a frame and reads as missing. Turning it on holds the
+## fight on a player turn with the HUD up. Combat still has no camera, so the only move
+## available on that turn is ending it.
+##
+## Delete this, `InputController.DEBUG_ACTIONS` and the four actions in `project.godot`
+## once something in the game starts a fight on its own.
+func _on_debug_requested(action: StringName) -> void:
+	match action:
+		&"debug_encounter":
+			EventBus.encounter_started.emit({})
+		&"debug_boss":
+			GameManager.start_boss_encounter()
+		&"debug_talk":
+			if dialogue_runner.has_method("request_talk"):
+				dialogue_runner.request_talk(&"rook")
+		&"debug_player_turns":
+			_toggle_player_turns()
+		_:
+			push_warning("Main: no test hook for '%s'" % action)
+
+
+## Hands the party's turns to the combat UI, or back to the AI. Both halves have to move
+## together: the HUD's flag is what claims them and `CombatManager.auto_play_party` is what
+## the battle loop actually reads, and a battle already running has read it once.
+func _toggle_player_turns() -> void:
+	var hud := get_node_or_null(^"UI/CombatHud") as CombatHud
+	if hud == null:
+		return
+	hud.drive_player_turns = not hud.drive_player_turns
+	if combat != null and "auto_play_party" in combat:
+		combat.auto_play_party = not hud.drive_player_turns
+	print(
+		"[Main] player turns %s -- the HUD %s drive the party"
+		% [
+			"ON" if hud.drive_player_turns else "OFF",
+			"will" if hud.drive_player_turns else "will not",
+		]
+	)
+
+
 func _on_encounter_started(encounter_data: Dictionary) -> void:
 	if not GameManager.change_state(GameManager.State.COMBAT):
 		return
+	_last_encounter = encounter_data
 	if combat.has_method("start_battle"):
 		combat.start_battle(encounter_data)
 
@@ -41,7 +106,7 @@ func request_retry() -> void:
 		return
 	PartyManager.restore_snapshot()
 	print("[Main] retry — snapshot restored | %s" % _party_hp_summary())
-	EventBus.encounter_started.emit({})
+	EventBus.encounter_started.emit(_last_encounter)
 
 
 func _party_hp_summary() -> String:
@@ -56,6 +121,8 @@ func _on_state_changed(new_state: int) -> void:
 
 
 func _apply_state(state: int) -> void:
+	if state == GameManager.State.PAUSE:
+		return  # keep the current view under the pause menu
 	var in_combat := state == GameManager.State.COMBAT
 	_set_branch_active(world, not in_combat and state != GameManager.State.MAIN_MENU)
 	_set_branch_active(combat, in_combat)

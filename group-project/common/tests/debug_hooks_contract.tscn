@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://common/tests/debug_hooks_contract.gd" id="1_debug_hooks"]
+
+[node name="DebugHooksContract" type="Node"]
+script = ExtResource("1_debug_hooks")
