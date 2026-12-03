@@ -1,7 +1,8 @@
 extends Node
 ## Singleton party roster.
 
-const FIGHTER := preload("res://entities/stats/fighter.tres")
+## The main character, first in the party. Edit entities/characters/hero.tres to change them.
+const HERO := preload("res://entities/characters/hero.tres")
 
 var members: Array[PartyMemberData] = []
 var _snapshot: Array[PartyMemberData] = []
@@ -17,7 +18,7 @@ func _ready() -> void:
 func reset() -> void:
 	members.clear()
 	_snapshot.clear()
-	add_member(PartyMemberData.new(&"hero", "Hero", FIGHTER))
+	add_member(HERO.create_member())
 
 
 func add_member(member: PartyMemberData) -> void:
