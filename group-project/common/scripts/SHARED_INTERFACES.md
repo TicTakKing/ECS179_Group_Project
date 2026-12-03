@@ -10,7 +10,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
 | Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — wraps `PathGrid` over the world `GridModel` |
-| AIPort | Dominic #13 | map `AIAction` → `CommandQueue`; stub walks the `Pathfinder` route, with other fighters' cells blocked |
+| AIPort | CombatManager | `build_turn(actor, foes, allies)` returns the turn's commands, planned by `AIController` (#13), with other fighters' cells blocked |
 | Alex procgen | GameManager | `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid |
 | GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
 | TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |

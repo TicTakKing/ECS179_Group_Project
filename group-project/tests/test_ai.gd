@@ -1,23 +1,45 @@
 extends SceneTree
-## Headless checks for the enemy AI, exits with 1 when any check fails
+## Headless checks for the AI's turn planning on the real rules, exits with 1 when any check fails
 ## Run from the repo root: godot --headless --path group-project --script res://tests/test_ai.gd
 
+const CHARACTER_SCENE := preload("res://entities/Character.tscn")
+const SWORD := preload("res://combat/abilities/sword.tres")
+const BOW := preload("res://combat/abilities/bow.tres")
+const ZAP := preload("res://combat/abilities/zap.tres")
+const FIREBALL := preload("res://combat/abilities/fireball.tres")
+const POTION := preload("res://combat/abilities/health_potion.tres")
+const FIGHTER := preload("res://entities/stats/fighter.tres")
+const ARCHER := preload("res://entities/stats/archer.tres")
+const MAGE := preload("res://entities/stats/mage.tres")
+const SLIME := preload("res://entities/stats/slime.tres")
+
 var _failures := 0
+## The Pathfinder autoload, fetched at runtime because --script mode registers autoloads after compile
+var _paths: Node
+## Loaded at runtime since its commands use the Pathfinder and EventBus autoloads
+var AIPortScript: GDScript
+var _made: Array[Character] = []
 
 
-func _init() -> void:
+func _initialize() -> void:
+	await process_frame
+	_paths = root.get_node("Pathfinder")
+	AIPortScript = load("res://combat/ai_port.gd")
 	_test_reachable_respects_range_and_walls()
 	_test_path_goes_around_walls()
 	_test_attacks_most_wounded_in_reach()
 	_test_prefers_knockout_over_bigger_hit()
+	_test_armor_steers_target()
 	_test_ignores_down_units()
 	_test_approaches_when_nothing_in_range()
 	_test_waits_when_boxed_in()
-	_test_waits_with_no_enemies()
-	_test_skips_ability_on_cooldown()
-	_test_cooldown_counts_own_turns()
-	_test_closes_distance_and_wins()
+	_test_waits_with_no_foes()
+	_test_ranged_shoots_without_closing_in()
+	_test_action_and_bonus_split_targets()
+	_test_skips_spent_abilities()
+	_test_heals_only_when_low()
 	_test_top_choices_varies_pick()
+	_test_fight_through_ai_port()
 	print("AI tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	quit(1 if _failures > 0 else 0)
 
@@ -28,23 +50,62 @@ func _check(passed: bool, label: String) -> void:
 		push_error("FAIL: " + label)
 
 
-func _strike() -> AIAbility:
-	var strike := AIAbility.new()
-	strike.power = 5
-	return strike
+## Test archetype with hp max HP, its STR added to each roll and no other stats
+func _stats(hp: int, abilities: Array[AbilityData], strength := 0, armor := 0, move := 4) -> CharacterStats:
+	var stats := CharacterStats.new()
+	stats.display_name = "Test"
+	stats.base_hp = hp - strength * CharacterStats.HP_PER_STRENGTH
+	stats.strength = strength
+	stats.armor = armor
+	stats.move_range = move
+	stats.abilities = abilities
+	return stats
 
 
-func _unit(display_name: String, team: AIUnit.Team, cell: Vector2i, hp := 20) -> AIUnit:
-	var unit := AIUnit.new(display_name, team, cell)
-	unit.hp = hp
-	unit.abilities = [_strike()]
-	return unit
+## A fighter on cell with its turn started, at full HP unless hp is given
+func _unit(stats: CharacterStats, cell: Vector2i, hp := -1) -> Character:
+	var actor := CHARACTER_SCENE.instantiate() as Character
+	actor.setup(PartyMemberData.new(StringName(stats.display_name), stats.display_name, stats), cell)
+	if hp >= 0:
+		actor.data.hp = hp
+	actor.start_turn()
+	_made.append(actor)
+	return actor
+
+
+func _swordsman(cell: Vector2i, hp := 20) -> Character:
+	return _unit(_stats(20, [SWORD]), cell, hp)
+
+
+func _team(fighters: Array) -> Array[Character]:
+	var team: Array[Character] = []
+	team.assign(fighters)
+	return team
+
+
+## An open room of size with walls, routed by the real Pathfinder
+func _room(size: Vector2i, walls: Array[Vector2i] = []) -> void:
+	var grid := GridModel.new(Rect2i(Vector2i.ZERO, size))
+	for wall in walls:
+		grid.set_terrain(wall, TileType.Id.WALL)
+	_paths.set_grid(grid)
 
 
 func _seeded_rng() -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 179
 	return rng
+
+
+func _plan(actor: Character, foes: Array, allies: Array = [], profile := AIProfile.new()) -> AITurn:
+	return AIController.plan_turn(actor, _team(foes), _team(allies), profile, _seeded_rng(), _paths)
+
+
+func _cleanup() -> void:
+	for actor in _made:
+		actor.free()
+	_made.clear()
+	_paths.set_grid(null)
 
 
 func _test_reachable_respects_range_and_walls() -> void:
@@ -76,118 +137,157 @@ func _test_path_goes_around_walls() -> void:
 
 
 func _test_attacks_most_wounded_in_reach() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(3, 3))
-	var healthy := _unit("healthy", AIUnit.Team.PARTY, Vector2i(3, 5))
-	var wounded := _unit("wounded", AIUnit.Team.PARTY, Vector2i(5, 3), 8)
-	var battle := AIBattle.new(PathGrid.from_size(8, 8), [enemy, healthy, wounded])
-	var action := AIController.choose_action(enemy, battle, AIProfile.new(), _seeded_rng())
-	_check(action.target == wounded, "targets the wounded party member")
-	_check(PathGrid.distance(action.move_to, wounded.cell) == 1, "moves next to its melee target")
-	_check(action.path[0] == enemy.cell and action.path[-1] == action.move_to, "path runs from start to move_to")
+	_room(Vector2i(8, 8))
+	var enemy := _swordsman(Vector2i(3, 3))
+	var healthy := _swordsman(Vector2i(3, 5))
+	var wounded := _swordsman(Vector2i(5, 3), 8)
+	var turn := _plan(enemy, [healthy, wounded])
+	_check(turn.action == SWORD and turn.action_target == wounded, "swings at the wounded fighter")
+	_check(PathGrid.distance(turn.move_to, wounded.cell) == 1, "stands next to its melee target")
+	_cleanup()
 
 
 func _test_prefers_knockout_over_bigger_hit() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(0, 0))
-	var adjacent := _unit("adjacent", AIUnit.Team.PARTY, Vector2i(1, 0))
-	var finishable := _unit("finishable", AIUnit.Team.PARTY, Vector2i(0, 4), 4)
-	var battle := AIBattle.new(PathGrid.from_size(6, 6), [enemy, adjacent, finishable])
-	var action := AIController.choose_action(enemy, battle, AIProfile.new(), _seeded_rng())
-	_check(action.target == finishable, "walks over to knock out a unit instead of a free full hit")
+	_room(Vector2i(6, 6))
+	var enemy := _swordsman(Vector2i(0, 0))
+	var adjacent := _swordsman(Vector2i(1, 0))
+	var finishable := _swordsman(Vector2i(0, 4), 3)
+	var turn := _plan(enemy, [adjacent, finishable])
+	_check(turn.action_target == finishable, "walks over to knock out a fighter instead of a free full hit")
+	_cleanup()
+
+
+func _test_armor_steers_target() -> void:
+	_room(Vector2i(5, 5))
+	var enemy := _unit(_stats(20, [SWORD], 2), Vector2i(2, 2))
+	var plated := _unit(_stats(20, [SWORD], 0, 10), Vector2i(1, 2))
+	var soft := _swordsman(Vector2i(3, 2))
+	var turn := _plan(enemy, [plated, soft])
+	_check(turn.action_target == soft, "hits the fighter whose armor lets more damage through")
+	_cleanup()
 
 
 func _test_ignores_down_units() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(0, 0))
-	var down := _unit("down", AIUnit.Team.PARTY, Vector2i(1, 0), 0)
-	var standing := _unit("standing", AIUnit.Team.PARTY, Vector2i(3, 0))
-	var battle := AIBattle.new(PathGrid.from_size(5, 1), [enemy, down, standing])
-	var action := AIController.choose_action(enemy, battle, AIProfile.new(), _seeded_rng())
-	_check(action.target == standing, "never targets a down unit")
-	_check(action.path.has(Vector2i(1, 0)), "walks past a down unit instead of being blocked by it")
+	_room(Vector2i(5, 1))
+	var enemy := _swordsman(Vector2i(0, 0))
+	var down := _swordsman(Vector2i(1, 0), 0)
+	var standing := _swordsman(Vector2i(3, 0))
+	var turn := _plan(enemy, [down, standing])
+	_check(turn.action_target == standing, "never targets a knocked out fighter")
+	_check(turn.move_to == Vector2i(2, 0), "walks past a knocked out fighter instead of being blocked by it")
+	_cleanup()
 
 
 func _test_approaches_when_nothing_in_range() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(0, 0))
-	enemy.move_range = 3
-	var far := _unit("far", AIUnit.Team.PARTY, Vector2i(9, 0))
-	var battle := AIBattle.new(PathGrid.from_size(10, 1), [enemy, far])
-	var action := AIController.choose_action(enemy, battle, AIProfile.new(), _seeded_rng())
-	_check(action.ability == null, "no attack when nothing is in range")
-	_check(action.move_to == Vector2i(3, 0), "uses full move toward the party")
-	_check(action.path.size() == 4, "path covers the 3 steps moved")
+	_room(Vector2i(10, 1))
+	var enemy := _unit(_stats(20, [SWORD], 0, 0, 3), Vector2i(0, 0))
+	var far := _swordsman(Vector2i(9, 0))
+	var turn := _plan(enemy, [far])
+	_check(turn.action == null, "no attack when nothing is in range")
+	_check(turn.move_to == Vector2i(3, 0), "uses its whole move toward the foe")
+	_cleanup()
 
 
 func _test_waits_when_boxed_in() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(0, 0))
-	var ally_right := _unit("ally right", AIUnit.Team.ENEMY, Vector2i(1, 0))
-	var ally_below := _unit("ally below", AIUnit.Team.ENEMY, Vector2i(0, 1))
-	var far := _unit("far", AIUnit.Team.PARTY, Vector2i(2, 2))
-	var battle := AIBattle.new(PathGrid.from_size(3, 3), [enemy, ally_right, ally_below, far])
-	var action := AIController.choose_action(enemy, battle, AIProfile.new(), _seeded_rng())
-	_check(action != null, "returns an action when boxed in")
-	_check(action.move_to == enemy.cell and action.ability == null, "boxed in means wait in place")
+	_room(Vector2i(3, 3))
+	var enemy := _swordsman(Vector2i(0, 0))
+	var ally_right := _swordsman(Vector2i(1, 0))
+	var ally_below := _swordsman(Vector2i(0, 1))
+	var far := _swordsman(Vector2i(2, 2))
+	var turn := _plan(enemy, [far], [enemy, ally_right, ally_below])
+	_check(turn.move_to == enemy.cell and turn.action == null and turn.bonus == null, "boxed in means wait in place")
+	_cleanup()
 
 
-func _test_waits_with_no_enemies() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(2, 2))
-	var battle := AIBattle.new(PathGrid.from_size(5, 5), [enemy])
-	var action := AIController.choose_action(enemy, battle, AIProfile.new(), _seeded_rng())
-	_check(action.move_to == enemy.cell and action.ability == null, "no enemies left means wait in place")
+func _test_waits_with_no_foes() -> void:
+	_room(Vector2i(5, 5))
+	var enemy := _swordsman(Vector2i(2, 2))
+	var turn := _plan(enemy, [])
+	_check(turn.move_to == enemy.cell and turn.action == null and turn.bonus == null, "no foes left means wait in place")
+	_cleanup()
 
 
-func _test_skips_ability_on_cooldown() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(0, 0))
-	enemy.cooldowns[enemy.abilities[0]] = 1
-	var adjacent := _unit("adjacent", AIUnit.Team.PARTY, Vector2i(1, 0))
-	var battle := AIBattle.new(PathGrid.from_size(4, 4), [enemy, adjacent])
-	var action := AIController.choose_action(enemy, battle, AIProfile.new(), _seeded_rng())
-	_check(action.ability == null, "doesn't use an ability on cooldown")
-	_check(action.move_to == enemy.cell, "already adjacent, so it holds position")
+func _test_ranged_shoots_without_closing_in() -> void:
+	_room(Vector2i(8, 8))
+	var archer := _unit(ARCHER, Vector2i(0, 0))
+	var slime := _unit(SLIME, Vector2i(0, 6))
+	var turn := _plan(archer, [slime])
+	_check(turn.action == BOW and turn.action_target == slime, "shoots the slime in bow range")
+	_check(turn.move_to == archer.cell, "doesn't walk up to a target it can already shoot")
+	_cleanup()
 
 
-func _test_cooldown_counts_own_turns() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(0, 0))
-	var slam := enemy.abilities[0]
-	slam.cooldown = 1
-	var target := _unit("target", AIUnit.Team.PARTY, Vector2i(1, 0))
-	var battle := AIBattle.new(PathGrid.from_size(4, 4), [enemy, target])
-	var rng := _seeded_rng()
-	battle.apply(AIAction.new(enemy, enemy.cell, slam, target), rng)
-	_check(target.hp == 15, "a hit with no attack or defense deals the ability's power")
-	_check(enemy.ready_abilities().is_empty(), "cooldown 1 blocks the next own turn")
-	battle.apply(AIAction.new(enemy, enemy.cell), rng)
-	_check(enemy.ready_abilities().has(slam), "ready again the turn after")
+func _test_action_and_bonus_split_targets() -> void:
+	_room(Vector2i(8, 8))
+	var mage := _unit(MAGE, Vector2i(0, 0))
+	var first := _unit(SLIME, Vector2i(0, 3))
+	var second := _unit(SLIME, Vector2i(3, 0))
+	var turn := _plan(mage, [first, second])
+	_check(turn.action == ZAP and turn.bonus == FIREBALL, "Zaps and Fireballs in the same turn")
+	_check(turn.action_target != turn.bonus_target, "puts the Fireball on the slime the Zap won't finish")
+	_cleanup()
 
 
-func _test_closes_distance_and_wins() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(0, 0))
-	enemy.move_range = 3
-	var target := _unit("target", AIUnit.Team.PARTY, Vector2i(8, 0))
-	var battle := AIBattle.new(PathGrid.from_size(10, 10), [enemy, target])
-	var profile := AIProfile.new()
-	var rng := _seeded_rng()
-	var turns := 0
-	while not target.is_down() and turns < 20:
-		battle.apply(AIController.choose_action(enemy, battle, profile, rng), rng)
-		turns += 1
-	# 7 steps to get adjacent is 3 turns with a hit on the third, then 3 more hits for 20 HP
-	_check(turns == 6, "walks 8 cells and knocks out a 20 HP unit in 6 turns, took %d" % turns)
+func _test_skips_spent_abilities() -> void:
+	_room(Vector2i(8, 8))
+	var mage := _unit(MAGE, Vector2i(0, 0))
+	mage.data.spend_use(FIREBALL)
+	var slime := _unit(SLIME, Vector2i(0, 3))
+	var turn := _plan(mage, [slime])
+	_check(turn.action == ZAP and turn.bonus == null, "no Fireball once its use for the dungeon is spent")
+	_cleanup()
+
+
+func _test_heals_only_when_low() -> void:
+	_room(Vector2i(5, 5))
+	var fighter := _unit(FIGHTER, Vector2i(0, 0))
+	var slime := _unit(SLIME, Vector2i(1, 0))
+	var healthy := _plan(fighter, [slime])
+	_check(healthy.action == SWORD and healthy.bonus == null, "keeps its potions at full HP")
+
+	fighter.data.hp = 6
+	var hurt := _plan(fighter, [slime])
+	_check(hurt.action == SWORD and hurt.action_target == slime, "still swings when low")
+	_check(hurt.bonus == POTION and hurt.bonus_target == fighter, "drinks a potion as the bonus action when low")
+	_cleanup()
 
 
 func _test_top_choices_varies_pick() -> void:
-	var enemy := _unit("enemy", AIUnit.Team.ENEMY, Vector2i(3, 3))
-	var a := _unit("a", AIUnit.Team.PARTY, Vector2i(3, 5))
-	var b := _unit("b", AIUnit.Team.PARTY, Vector2i(5, 3), 8)
-	var battle := AIBattle.new(PathGrid.from_size(8, 8), [enemy, a, b])
+	_room(Vector2i(8, 8))
+	var enemy := _swordsman(Vector2i(3, 3))
+	var healthy := _swordsman(Vector2i(3, 5))
+	var wounded := _swordsman(Vector2i(5, 3), 8)
+	var foes := _team([healthy, wounded])
+	var allies := _team([])
 	var rng := _seeded_rng()
 	var sharp := AIProfile.new()
-	var sloppy := AIProfile.new()
-	sloppy.top_choices = 5
-	var sharp_picks := {}
-	var sloppy_picks := {}
+	var loose := AIProfile.new()
+	loose.top_choices = 5
+	var sharp_targets := {}
+	var loose_targets := {}
 	for _i in 50:
-		var best := AIController.choose_action(enemy, battle, sharp, rng)
-		sharp_picks[[best.move_to, best.target]] = true
-		var loose := AIController.choose_action(enemy, battle, sloppy, rng)
-		sloppy_picks[[loose.move_to, loose.target]] = true
-	_check(sharp_picks.size() == 1, "top_choices 1 always makes the same pick")
-	_check(sloppy_picks.size() > 1, "top_choices 5 spreads picks across options")
+		sharp_targets[AIController.plan_turn(enemy, foes, allies, sharp, rng, _paths).action_target] = true
+		loose_targets[AIController.plan_turn(enemy, foes, allies, loose, rng, _paths).action_target] = true
+	_check(sharp_targets.size() == 1, "top_choices 1 always makes the same pick")
+	_check(loose_targets.size() > 1, "top_choices 5 spreads picks across targets")
+	_cleanup()
+
+
+## Turns played through AIPort's real commands until one side drops
+func _test_fight_through_ai_port() -> void:
+	_room(Vector2i(8, 8))
+	var fighter := _unit(FIGHTER, Vector2i(0, 0))
+	fighter.is_player_side = true
+	var slime := _unit(SLIME, Vector2i(5, 5))
+	var rounds := 0
+	while not slime.is_knocked_out() and not fighter.is_knocked_out() and rounds < 12:
+		for actor: Character in [fighter, slime]:
+			if actor.is_knocked_out():
+				continue
+			var foe: Character = slime if actor == fighter else fighter
+			actor.start_turn()
+			AIPortScript.build_turn(actor, _team([foe]), _team([actor])).execute_all()
+		rounds += 1
+	_check(slime.is_knocked_out() and not fighter.is_knocked_out(), "the Fighter walks over and beats the Slime")
+	_check(PathGrid.distance(fighter.cell, slime.cell) == 1, "the fight ends with the two side by side")
+	_cleanup()

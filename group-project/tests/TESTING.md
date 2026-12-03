@@ -70,16 +70,19 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] Win → heal party → `EXPLORATION`.
 - [ ] Snapshot taken at battle start (retry restores pre-fight HP).
 - [ ] Leaving `COMBAT` mid-fight aborts `_running` and frees actors.
-- [ ] Enemy turns go through `AIPort.build_turn` (stub today; Dominic `AIAction` later).
+- [x] Enemy turns, and party turns while `auto_play_party` is on, go through `AIPort.build_turn`.
 
-## AI port (integration with Dominic #13)
+## AI port (Dominic #13)
 
-- [x] Stub builds Move (only when out of range) + basic-attack AbilityCommand. The move walks
-  the `Pathfinder` route, so it detours around walls, and other living fighters' cells are
-  blocked. A fighter plugging the only gap means no move and nothing spent (`test_flow.gd`).
-- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
+- [x] `AIPort.build_turn` asks `AIController` for a plan and pushes a Move, then the action,
+  then the bonus action, or a Wait when there's nothing to do. The move walks the `Pathfinder`
+  route, so it detours around walls, and other living fighters' cells are blocked. A fighter
+  plugging the only gap means no move and nothing spent (`test_flow.gd`).
+- [x] `AIController` plans on the real rules: reach from `Pathfinder.reachable`, damage from
+  each ability's exact dice odds through the target's armor, uses and costs checked, heals only
+  when low, and an action plus a bonus action in one turn (`test_ai.gd`).
+- [x] A Fighter beats a Slime with every turn planned and played through `AIPort` (`test_ai.gd`).
 - [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
-- [ ] When the AI is wired in, build `AIBattle` from the same walkable set `Pathfinder` uses.
 
 ## Combat Rules (11/10)
 
