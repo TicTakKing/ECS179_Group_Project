@@ -20,6 +20,9 @@ func _ready() -> void:
 	var mover := world.get_node_or_null(^"UnitMover") as UnitMover
 	if mover != null:
 		mover.bind_input(input_controller)
+	var dialogue_box := get_node_or_null(^"UI/DialogueBox") as DialogueBox
+	if dialogue_box != null:
+		dialogue_box.runner = dialogue_runner
 	input_controller.debug_requested.connect(_on_debug_requested)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)

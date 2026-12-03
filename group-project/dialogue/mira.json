@@ -1,0 +1,9 @@
+{
+  "start": [
+    {"say": "Careful where you step. The floor here remembers fire."},
+    {"ask": "I can lend you a spell or two, if you're heading deeper.", "choices": [
+      {"label": "Come with me", "do": "recruit"},
+      {"label": "Not now", "do": "leave"}
+    ]}
+  ]
+}
