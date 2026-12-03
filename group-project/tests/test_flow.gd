@@ -96,9 +96,16 @@ func _test_ability_rules() -> void:
 	for i in 50:
 		var roll: int = SWORD.roll(a.data.stats, rng).total
 		_check(roll >= 4 and roll <= 14, "2d6+2 rolls 4..14, got %d" % roll)
+	var used := []
+	var on_used := func(actor: Node, target: Node, ability: Resource, amount: int) -> void:
+		used.append([actor, target, ability, amount])
+	bus.ability_used.connect(on_used)
 	a.start_turn()
 	far.execute()
+	bus.ability_used.disconnect(on_used)
 	_check(b.data.hp < 20, "adjacent sword hit deals damage")
+	_check(used.size() == 1 and used[0][0] == a and used[0][1] == b and used[0][2] == SWORD and used[0][3] == 20 - b.data.hp,
+			"a hit reports who swung, at whom, with what and for how much")
 
 	a.data.hp = 5
 	var potion = AbilityCommandScript.new(a, a, POTION)
@@ -129,9 +136,15 @@ func _test_turn_resources() -> void:
 	# Open floor on the world's placeholder grid, clear of its wall blocks.
 	a.cell = Vector2i(0, 9)
 	_check(not MoveCommandScript.new(a, Vector2i(5, 9)).can_execute(), "can't move 5 with move range 4")
+	var walked := []
+	var on_moved := func(_actor: Node, path: Array[Vector2i]) -> void: walked.append(path)
+	bus.fighter_moved.connect(on_moved)
 	MoveCommandScript.new(a, Vector2i(2, 9)).execute()
 	MoveCommandScript.new(a, Vector2i(2, 11)).execute()
+	bus.fighter_moved.disconnect(on_moved)
 	_check(a.cell == Vector2i(2, 11) and a.moves_left == 0, "move, then move again, within budget")
+	_check(walked.size() == 2 and walked[0].size() == 3 and walked[0][0] == Vector2i(0, 9) and walked[1][-1] == Vector2i(2, 11),
+			"each move reports the route it walked, starting where it left")
 	_check(not MoveCommandScript.new(a, Vector2i(2, 12)).can_execute(), "no moves left")
 	a.free()
 	b.free()

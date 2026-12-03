@@ -55,6 +55,7 @@ func execute() -> void:
 		% [actor.name, ability_name, target.name, roll.total, amount, before, target.data.hp]
 	)
 	EventBus.action_chosen.emit(actor.data.id, describe())
+	EventBus.ability_used.emit(actor, target, ability, amount)
 
 
 func describe() -> String:
