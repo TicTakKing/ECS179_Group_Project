@@ -66,6 +66,17 @@ func ensure_covers(world_center: Vector3, view_tiles: Vector2i = IsoMetrics.VIEW
 		return
 	var target_rect := needed if not has_model else model.rect.merge(needed)
 	if target_rect.size.x * target_rect.size.y > MAX_EXPANDED_AREA:
+		# Past the ceiling, keep the board we have rather than re-cutting it around the
+		# camera. `needed` alone cannot hold both a camera this far out and the fighters,
+		# and a board that drops them is the worse failure: they fall out of bounds, so
+		# `Pathfinder` and the overlays stop answering for them and terrain resets to
+		# floor. Void at the edge of the screen is only ugly.
+		if has_model:
+			push_warning(
+				"Battlefield: %s would exceed the %d-cell ceiling, so the board stays %s"
+				% [target_rect, MAX_EXPANDED_AREA, model.rect]
+			)
+			return
 		target_rect = needed
 	var next := GridModel.new(target_rect, TileType.Id.FLOOR)
 	if has_model:
