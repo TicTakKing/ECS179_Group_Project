@@ -28,6 +28,128 @@ and the progress reports.
 
 **Add it here if you did work that should be factored into your grade but does not fit easily into the proscribed roles! Please include links to resources and descriptions of game-related material that does not fit into roles here.**
 
+# Code Structure #
+
+Two views of how the game is wired: what is alive at runtime, and the path a single click
+takes through it. Godot's project root is [`group-project/`](group-project/), so every
+`res://` path below is relative to that folder.
+
+### What is alive at runtime
+
+Five autoloads exist for the whole run. `main.tscn` is the only scene that is ever loaded:
+`Main` does not swap scenes, it shows one of its two branches and hides the other.
+
+```mermaid
+flowchart TB
+  subgraph auto["Autoloads — alive for the whole run"]
+    GM["GameManager<br/>states + TRANSITIONS"]
+    EB["EventBus<br/>signals only, no logic"]
+    PM["PartyManager<br/>roster, snapshot, retry"]
+    PF["Pathfinder<br/>paths over the live GridModel"]
+    AU["AudioManager"]
+  end
+
+  subgraph scene["main.tscn — the only scene that runs"]
+    MAIN["Main"]
+    IN["InputController<br/>sole owner of raw input"]
+    DR["DialogueRunner<br/>recruit / fight"]
+
+    subgraph world["World — levels/world.tscn"]
+      TC["TileController<br/>owns the world GridModel"]
+      GR["GridRenderer"]
+      CR1["CameraRig<br/>45° ortho + zoom"]
+      CU1["CellCursor<br/>gated on EXPLORATION"]
+      UM["UnitMover<br/>click a unit, click a cell"]
+      CHS["Characters"]
+      WL["WorldLighting/SunLight<br/>single-split shadows"]
+    end
+
+    subgraph fight["Combat — combat/combat.tscn"]
+      CM["CombatManager<br/>turns, budgets, win/lose"]
+      TQ["TurnQueue"]
+      CQ["CommandQueue<br/>Move / Ability / Wait"]
+      AIP["AIPort → ai_controller"]
+      BF["Battlefield<br/>owns terrain-only GridModel"]
+      CR2["CameraRig<br/>zoom + follow + snap"]
+      CV["CombatView<br/>camera + highlights"]
+      GO["GridOverlay"]
+      CU2["CellCursor"]
+      CL["CombatLighting/SunLight<br/>single-split shadows"]
+    end
+
+    subgraph hudlayer["UI — CanvasLayer"]
+      HUD["CombatHud<br/>turn order, unit, abilities, hover"]
+      MEN["Menus<br/>pause / game over / victory"]
+      DB["DialogueBox"]
+    end
+  end
+
+  GM -->|"state_changed"| MAIN
+  MAIN -->|"shown in EXPLORATION"| world
+  MAIN -->|"shown in COMBAT"| fight
+  MAIN -->|"binds cursor, mover, and rig"| IN
+  CV -->|"binds combat cursor and rig"| IN
+  EB -.->|"every system subscribes; nobody reaches across the tree"| scene
+```
+
+### The path a click takes
+
+`InputController` is the only node that reads `Input`. It publishes intents, `CellCursor`
+resolves them against whichever `GridModel` is current, and from there a click or hover is
+a cell that something in the active state decides what to do with. Nothing queries the grid
+twice, and the HUD holds no copy of the rules.
+
+```mermaid
+flowchart TB
+  MOUSE["mouse / keyboard"] -->|"cell_selected / cell_hovered"| CUR
+  CUR["CellCursor<br/>drops off-map cells, attaches cell info"]
+  CUR -->|"EventBus.cell_clicked(cell, info)"| UM["UnitMover<br/>in EXPLORATION"]
+  CUR -->|"EventBus.cell_clicked(cell, info)"| HUD["CombatHud<br/>in COMBAT (+ hover readout)"]
+  CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
+  HUD -->|"move_current(cell)<br/>use_ability(ability, target)"| CM["CombatManager"]
+  CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
+  CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
+  CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
+  CM -->|"turn_started<br/>combat_state_changed"| EB["EventBus"]
+  EB --> HUD
+  EB --> CV
+  CV -->|"reachable_cells() + path + hover"| GO["GridOverlay"]
+  CV -->|"follow, teleport snap, zoom-to-fit"| CR2["Combat CameraRig"]
+  AIP["AIPort<br/>enemy turns"] --> CQ
+```
+
+### Where things live
+
+```
+group-project/
+  common/scripts/autoloads/   the five globals above
+  common/scripts/             InputController, DialogueRunner, IsoMetrics, PathGrid, Roll
+  common/scripts/SHARED_INTERFACES.md   the contract between tracks — read before adding a signal
+  common/scenes/main.tscn     the scene that runs
+  common/shaders/             tile, billboard, selection marker, grid overlay
+  levels/                     camera_rig.gd, unit_mover.gd, world.tscn
+  levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
+  levels/dungeon/             stub for Alex's generator; fills DungeonData
+  combat/                     CombatManager, CombatView, Battlefield, TurnQueue, CommandQueue, commands/, ai/
+  combat/abilities/*.tres     one resource per ability: cost, dice, stat, range
+  entities/                   Character, Billboard, CharacterDefinition
+  entities/characters/*.tres  hero, rook, mira, slime, boss
+  entities/stats/*.tres       stat presets and their ability lists
+  dialogue/*.json             conversation trees; rook and mira are recruitable
+  ui/                         theme/, hud/, menus, tooltip/, dice/, pause/
+  */tests/*_contract.gd       headless (and windowed) contract suites — see tests/TESTING.md
+```
+
+Characters are data, not subclasses: one `Character` scene configured from a
+`CharacterDefinition` plus a `CharacterStats` preset, which is why `slime.tres` and
+`boss.tres` need no scenes of their own.
+
+> **Keep these diagrams current.** They are documentation of how the game is wired, and a
+> stale diagram costs more than no diagram. If you rename a node, move a system between
+> branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
+> suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
+> commit/date below in the same commit. Last checked against `d350248` on 2026-12-04.
+
 # External Code, Ideas, and Structure #
 
 If your project contains code that: 1) your team did not write, and 2) does not fit cleanly into a role, please document it in this section. Please include the author of the code, where to find the code, and note which scripts, folders, or other files that comprise the external contribution. Additionally, include the license for the external code that permits you to use it. You do not need to include the license for code provided by the instruction team.
@@ -64,7 +186,7 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
 - [`group-project/ui/theme/`](group-project/ui/theme/) -- one `Theme` registered as
   `gui/theme/custom`, so every Control inherits it and nothing needs a `theme_override_*`
 - [`group-project/ui/hud/`](group-project/ui/hud/) -- turn order bar, unit panel, ability
-  bar with uses pips, End turn
+  bar with uses pips, hover step-cost/target readout, End turn
 - [`group-project/ui/tooltip/`](group-project/ui/tooltip/) -- tooltips composed from live
   data, re-composing while open
 
@@ -76,8 +198,16 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd)
 - [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd) -- click a
   unit, click a cell, and it walks there
+- [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd) -- orthographic
+  45-degree camera rig (`IsoMetrics`), clamped discrete zoom, damped follow, and teleport snap
+- [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd),
+  [`group-project/combat/battlefield.gd`](group-project/combat/battlefield.gd),
+  [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd), and
+  [`group-project/common/shaders/grid_overlay.gdshader`](group-project/common/shaders/grid_overlay.gdshader)
+  -- combat camera view, terrain-only battlefield floor, and single-mesh move/path/hover overlay
 - [`group-project/common/shaders/selection_marker.gdshader`](group-project/common/shaders/selection_marker.gdshader)
-- the orthographic 45-degree camera rig
+- [`group-project/entities/character.gd`](group-project/entities/character.gd) -- `IsoMetrics`
+  cell placement and `step_to()` / `walk_path()`
 
 ### Contributions outside of roles.
 

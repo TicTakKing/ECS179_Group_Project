@@ -59,7 +59,15 @@ func _ready() -> void:
 	_check_the_camera_is_the_fight_s()
 	_check_the_fight_is_on_screen()
 	_check_a_cell_can_be_picked()
+	await _check_reachable_highlight_tracks_turn()
 	await _check_the_gesture_reaches_the_fight()
+	await _check_reachable_highlight_updates_and_clears()
+	_check_zoom_is_clamped_and_discrete()
+	_check_wide_roster_fits_and_picks()
+	await _check_ordinary_fight_stays_calm()
+	await _check_damped_follow_tracks_walking_fighter()
+	await _check_teleport_snaps_instantly()
+	await _check_pause_and_terrain_preservation()
 	if DisplayServer.get_name() == "headless":
 		print("-- the rendered frame: skipped, there is no window to draw into")
 	else:
@@ -100,6 +108,7 @@ func _check_the_stack_is_there() -> void:
 	_expect(_combat.get_node_or_null(^"CameraRig") is CameraRig, "a camera rig")
 	_expect(_combat.get_node_or_null(^"CameraRig/Camera3D") is Camera3D, "a camera on it")
 	_expect(_combat.get_node_or_null(^"GridRenderer") is GridRenderer, "a floor renderer")
+	_expect(_combat.get_node_or_null(^"GridOverlay") is GridOverlay, "a reach overlay")
 	_expect(_combat.get_node_or_null(^"Battlefield") is Battlefield, "a battlefield")
 	_expect(_combat.get_node_or_null(^"CellCursor") is CellCursor, "a cell cursor")
 	_expect(_combat.get_node_or_null(^"CombatView") is CombatView, "and a view to aim them")
@@ -109,6 +118,7 @@ func _check_the_stack_is_there() -> void:
 	_battlefield = _combat.get_node(^"Battlefield") as Battlefield
 	_expect(_view.rig == _combat.get_node(^"CameraRig"), "the view holds the rig")
 	_expect(_view.battlefield == _battlefield, "and the battlefield")
+	_expect(_view.overlay == _combat.get_node(^"GridOverlay"), "and the overlay")
 	_expect(_view.fighters == _combat, "and looks for fighters where the manager spawns them")
 	_expect(
 		_battlefield.renderer == _combat.get_node(^"GridRenderer"),
@@ -276,6 +286,139 @@ func _check_the_gesture_reaches_the_fight() -> void:
 	await get_tree().process_frame
 
 
+func _check_reachable_highlight_tracks_turn() -> void:
+	print("-- reachable cells are highlighted on the player turn")
+	var overlay := _view.overlay
+	var actor := _combat.current_actor as Character
+	var expected: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	await get_tree().process_frame
+	_expect(overlay.has_layer(CombatView.LAYER_REACH), "the overlay carries a reach layer")
+	_expect(
+		_same_cell_set(overlay.layer_cells(CombatView.LAYER_REACH), expected.keys()),
+		"the reach layer matches CombatManager.reachable_cells() (%d cells)" % expected.size()
+	)
+	_expect(
+		overlay.mesh != null and overlay.mesh.get_surface_count() == 1,
+		"and renders as one single-surface mesh"
+	)
+	if overlay.mesh != null:
+		var verts: PackedVector3Array = overlay.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		_expect(verts.size() == expected.size() * 6, "one quad per reachable cell inside that single mesh")
+	_expect(not expected.has(actor.cell), "the actor's own cell is not highlighted as a move destination")
+	for cell: Vector2i in _view.fighter_cells():
+		_expect(
+			not overlay.layer_cells(CombatView.LAYER_REACH).has(cell),
+			"fighter cell %s is excluded from reachable highlights" % cell
+		)
+
+	# Obstacles on the battlefield remove cells from both reachable_cells() and the overlay.
+	var probe := Vector2i(actor.cell.x - 1, actor.cell.y)
+	if expected.has(probe):
+		_battlefield.model.set_terrain(probe, TileType.Id.WALL)
+		EventBus.combat_state_changed.emit()
+		await get_tree().process_frame
+		var blocked_reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+		_expect(
+			not blocked_reach.has(probe)
+			and not overlay.layer_cells(CombatView.LAYER_REACH).has(probe),
+			"adding a wall drops %s from reachable cells and from the overlay" % probe
+		)
+		_battlefield.model.set_terrain(probe, TileType.Id.FLOOR)
+		EventBus.combat_state_changed.emit()
+		await get_tree().process_frame
+
+	# Hovering a reachable cell shows a path preview and hover highlight; arming an ability
+	# suppresses the walk path preview; clearing hover drops both while keeping reach.
+	if not expected.is_empty():
+		var target: Vector2i = expected.keys()[0]
+		_input.cell_hovered.emit(target)
+		await get_tree().process_frame
+		_expect(
+			overlay.has_layer(CombatView.LAYER_PATH) and overlay.has_layer(CombatView.LAYER_HOVER),
+			"hovering a reachable cell adds path preview and hover highlight layers"
+		)
+		var bar := _hud.get_node("Actions/Bar") as AbilityBar
+		for child in bar.get_children():
+			if child is AbilityButton:
+				(child as AbilityButton).emit_signal("pressed")
+				break
+		await get_tree().process_frame
+		_expect(
+			not overlay.has_layer(CombatView.LAYER_PATH) and overlay.has_layer(CombatView.LAYER_REACH),
+			"arming an ability hides the walk path preview while keeping move reach visible"
+		)
+		_hud._on_cancel()
+		await get_tree().process_frame
+	_input.hover_cleared.emit()
+	await get_tree().process_frame
+	_expect(
+		not overlay.has_layer(CombatView.LAYER_PATH) and not overlay.has_layer(CombatView.LAYER_HOVER),
+		"clearing hover drops path and hover layers while keeping reach"
+	)
+	_expect(overlay.has_layer(CombatView.LAYER_REACH), "reach stays visible after hover clears")
+
+
+func _check_reachable_highlight_updates_and_clears() -> void:
+	print("-- moving re-queries the reach highlight, and non-player turns clear it")
+	var overlay := _view.overlay
+	var after_move: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	_expect(
+		_same_cell_set(overlay.layer_cells(CombatView.LAYER_REACH), after_move.keys()),
+		"after move_current(), the overlay re-queries the smaller reachable set (%d cells)" % after_move.size()
+	)
+	if _combat.can_undo_move():
+		_combat.undo_move()
+		await get_tree().process_frame
+		var after_undo: Dictionary[Vector2i, int] = _combat.reachable_cells()
+		_expect(
+			after_undo.size() > after_move.size()
+			and _same_cell_set(overlay.layer_cells(CombatView.LAYER_REACH), after_undo.keys()),
+			"undo_move() expands the reachable highlight back (%d cells)" % after_undo.size()
+		)
+		# Step 1 cell again so the actor still has moves left for subsequent checks.
+		var step: Vector2i = after_undo.keys()[0]
+		for cell: Vector2i in after_undo:
+			if after_undo[cell] == 1:
+				step = cell
+				break
+		_combat.move_current(step)
+		await get_tree().process_frame
+
+	# Auto-play party (AI turn) must clear highlights without wiping hover state, so
+	# returning player control restores hover/path layers alongside reach.
+	var hovered_probe: Vector2i = _combat.reachable_cells().keys()[0]
+	_input.cell_hovered.emit(hovered_probe)
+	await get_tree().process_frame
+	_expect(overlay.has_layer(CombatView.LAYER_HOVER), "hover layer is lit before AI toggle")
+	_combat.auto_play_party = true
+	EventBus.combat_state_changed.emit()
+	await get_tree().process_frame
+	_expect(
+		not overlay.has_layer(CombatView.LAYER_REACH)
+		and not overlay.has_layer(CombatView.LAYER_HOVER)
+		and overlay.mesh == null,
+		"highlights clear when auto_play_party takes control"
+	)
+	_combat.auto_play_party = false
+	EventBus.combat_state_changed.emit()
+	await get_tree().process_frame
+	_expect(
+		overlay.has_layer(CombatView.LAYER_REACH) and overlay.has_layer(CombatView.LAYER_HOVER),
+		"and return (with hover intact) when player control resumes"
+	)
+	_input.hover_cleared.emit()
+	await get_tree().process_frame
+
+
+static func _same_cell_set(a: Array, b: Array) -> bool:
+	if a.size() != b.size():
+		return false
+	for cell: Variant in a:
+		if not b.has(cell):
+			return false
+	return true
+
+
 ## How many cursors answered for `cell`. One per bound `CellCursor` holding a grid that the
 ## cell is on -- so the count is also the check that two views are not both answering.
 func _clicks_on(cell: Vector2i) -> int:
@@ -289,6 +432,319 @@ func _clicks_on(cell: Vector2i) -> int:
 	_input.cell_selected.emit(cell)
 	EventBus.cell_clicked.disconnect(watch)
 	return seen.count(cell)
+
+
+# -- zoom, follow & snap (#65) -------------------------------------------------------------
+
+func _check_zoom_is_clamped_and_discrete() -> void:
+	print("-- zoom is discrete and clamped")
+	var rig := _view.rig as CameraRig
+	var world_rig := _world.get_node(^"CameraRig") as CameraRig
+	var cam := _view.camera()
+	_expect(is_equal_approx(rig.zoom, 1.0), "fight starts at 1.0x zoom")
+
+	rig.zoom_by(1)
+	_expect(is_equal_approx(rig.zoom, 1.25), "zoom_by(1) steps up by ZOOM_STEP (1.25)")
+	_expect(
+		is_equal_approx(cam.size, IsoMetrics.ORTHO_WIDTH / 1.25),
+		"camera ortho size tracks zoom (%.1f)" % cam.size
+	)
+	rig.zoom_by(100)
+	_expect(is_equal_approx(rig.zoom, CameraRig.ZOOM_MAX), "zoom clamps at ZOOM_MAX (%.2f)" % rig.zoom)
+	rig.zoom_by(-100)
+	_expect(is_equal_approx(rig.zoom, CameraRig.ZOOM_MIN), "zoom clamps at ZOOM_MIN (%.2f)" % rig.zoom)
+	_expect(
+		_battlefield.model.rect.size.x >= rig.visible_tiles().x
+		and _battlefield.model.rect.size.y >= rig.visible_tiles().y,
+		"zooming out expands the floor to cover the wider view (%s)" % _battlefield.model.rect.size
+	)
+	_expect(
+		_view.overlay.model == _battlefield.model,
+		"and the reach overlay tracks the expanded floor model"
+	)
+
+	rig.zoom = 1.0
+	var world_zoom_before: float = world_rig.zoom
+	_input.camera_zoom_requested.emit(1)
+	_expect(is_equal_approx(rig.zoom, 1.25), "InputController zoom_in drives the active combat rig")
+	_expect(
+		is_equal_approx(world_rig.zoom, world_zoom_before),
+		"while the hidden world rig ignores it"
+	)
+	_input.camera_zoom_requested.emit(-1)
+	_expect(is_equal_approx(rig.zoom, 1.0), "InputController zoom_out steps back to 1.0")
+	_view.frame_cells(_view.fighter_cells())
+
+
+func _check_wide_roster_fits_and_picks() -> void:
+	print("-- wide rosters zoom to fit and keep accurate picking")
+	var rig := _view.rig as CameraRig
+	var cam := _view.camera()
+	var wide: Array[Vector2i] = [Vector2i(0, 0), Vector2i(26, 0), Vector2i(13, 18)]
+	_view.frame_cells(wide)
+	_expect(rig.zoom < 1.0, "a 27x19 roster zooms out (%.2fx)" % rig.zoom)
+	_expect(cam.size > IsoMetrics.ORTHO_WIDTH, "camera ortho size grew to fit (%.1f)" % cam.size)
+	for cell: Vector2i in wide:
+		_expect(_on_screen(cell), "wide fighter at %s is on screen" % cell)
+		_expect(_battlefield.model.is_walkable(cell), "and has floor under it")
+		var picked: Variant = _input._cell_at_screen(_screen_position(cell))
+		_expect(picked == cell, "zoomed picking over %s resolves to %s" % [cell, picked])
+	_expect(
+		_battlefield.model.rect.size.x >= rig.visible_tiles().x
+		and _battlefield.model.rect.size.y >= rig.visible_tiles().y,
+		"floor covers the zoomed-out view (%s >= %s)"
+		% [_battlefield.model.rect.size, rig.visible_tiles()]
+	)
+	_expect(
+		_battlefield.model.occupied_cells().is_empty(),
+		"battlefield stays terrain-only after zoomed framing"
+	)
+	var high_up := IsoMetrics.world_to_cell(rig.focus) + Vector2i(0, -8)
+	_expect(_on_screen(high_up), "off-center cell %s is in zoomed view" % high_up)
+	_expect(
+		_input._cell_at_screen(_screen_position(high_up)) == high_up,
+		"and picks accurately under zoom"
+	)
+	var raw := cam.unproject_position(IsoMetrics.cell_to_world(high_up))
+	_expect(
+		_input._cell_at_screen(raw) != high_up,
+		"whereas skipping stretch correction still picks wrong (%s)" % _input._cell_at_screen(raw)
+	)
+
+	rig.zoom = CameraRig.ZOOM_MAX
+	var zoomed_in_target := IsoMetrics.world_to_cell(rig.focus) + Vector2i(0, -2)
+	_expect(
+		_input._cell_at_screen(_screen_position(zoomed_in_target)) == zoomed_in_target,
+		"cell picking also works zoomed in at %.2fx" % rig.zoom
+	)
+	_expect(
+		not rig.zoom_to_fit(Vector2i(100, 100)) and is_equal_approx(rig.zoom, CameraRig.ZOOM_MIN),
+		"an oversized 100x100 roster clamps zoom_to_fit at ZOOM_MIN"
+	)
+
+	_view.frame_cells(_view.fighter_cells())
+	_expect(is_equal_approx(rig.zoom, 1.0), "re-framing normal fight restores 1.0x zoom")
+
+
+func _check_ordinary_fight_stays_calm() -> void:
+	print("-- ordinary fight keeps calm framing")
+	var rig := _view.rig as CameraRig
+	var enemy := _other_fighter(_combat.current_actor as Character)
+	var before: Vector3 = rig.focus
+	EventBus.turn_started.emit(enemy)
+	for _i: int in 4:
+		await get_tree().process_frame
+	_expect(
+		rig.focus.is_equal_approx(before),
+		"switching turns within the safe view does not swim the camera"
+	)
+	EventBus.turn_started.emit(_combat.current_actor)
+	await get_tree().process_frame
+
+
+func _check_damped_follow_tracks_walking_fighter() -> void:
+	print("-- damped follow keeps walking fighters in view")
+	var rig := _view.rig as CameraRig
+	var actor := _combat.current_actor as Character
+	var enemy := _other_fighter(actor)
+	if actor == null or enemy == null:
+		_fail("missing fighters for follow check")
+		return
+
+	# Place Hero just inside the right safe edge and let one frame settle `_last_actor_pos`.
+	var start_cell := Vector2i(8, 0)
+	var dest_cell := Vector2i(11, 0)
+	actor.cell = start_cell
+	await get_tree().process_frame
+	var focus_before: Vector3 = rig.focus
+
+	var saved_step_sec: float = actor.seconds_per_step
+	actor.seconds_per_step = 0.05
+	var route: Array[Vector2i] = [Vector2i(8, 0), Vector2i(9, 0), Vector2i(10, 0), dest_cell]
+	actor.walk_path(route)
+
+	var saw_intermediate := false
+	var target_x: float = IsoMetrics.cell_to_world(dest_cell).x
+	var deadline := Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if rig.focus.x > focus_before.x + 0.01 and rig.focus.x < target_x - 0.5:
+			saw_intermediate = true
+		if actor.cell == dest_cell and not rig.is_panning() and _on_screen(dest_cell):
+			break
+
+	actor.seconds_per_step = saved_step_sec
+	_expect(saw_intermediate, "walking past edge margin damps smoothly instead of snapping")
+	_expect(_on_screen(dest_cell), "followed walker at %s stays on screen" % dest_cell)
+	_expect(
+		_battlefield.model.rect.encloses(Battlefield.view_rect_at(rig.focus, rig.visible_tiles())),
+		"floor expanded to cover the panned camera view"
+	)
+	_expect(
+		_input._cell_at_screen(_screen_position(dest_cell)) == dest_cell,
+		"cell picking stays accurate after panning (%s)" % dest_cell
+	)
+
+	# Verify CombatManager.move_current crossing the edge margin also damps rather than snaps.
+	var saved_moves: int = actor.moves_left
+	actor.moves_left = 12
+	var move_dest := Vector2i(21, 0)
+	_battlefield.ensure_covers(IsoMetrics.cell_to_world(move_dest), rig.visible_tiles())
+	var focus_before_move: float = rig.focus.x
+	var moved_ok: bool = _combat.move_current(move_dest)
+	await get_tree().process_frame
+	_expect(
+		moved_ok and rig.focus.x > focus_before_move + 0.01
+		and rig.focus.x < IsoMetrics.cell_to_world(move_dest).x - 0.5,
+		"CombatManager.move_current past safe edge damps smoothly (%.2f)" % rig.focus.x
+	)
+	deadline = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline and (rig.is_panning() or not _on_screen(move_dest)):
+		await get_tree().process_frame
+	_expect(_on_screen(move_dest), "move_current destination %s settles on screen" % move_dest)
+	actor.moves_left = saved_moves
+
+	# Now switch turns to an out-of-view enemy and confirm turn_started damps to it.
+	var far_left := Vector2i(-14, 0)
+	enemy.cell = far_left
+	var focus_right: float = rig.focus.x
+	EventBus.turn_started.emit(enemy)
+	await get_tree().process_frame
+	_expect(
+		rig.focus.x < focus_right - 0.01 and rig.focus.x > IsoMetrics.cell_to_world(far_left).x + 1.0,
+		"turn_started toward distant fighter begins a damped pan (%.2f)" % rig.focus.x
+	)
+	deadline = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline and (rig.is_panning() or not _on_screen(far_left)):
+		await get_tree().process_frame
+	_expect(_on_screen(far_left), "distant active fighter at %s is brought on screen" % far_left)
+
+
+func _check_teleport_snaps_instantly() -> void:
+	print("-- external cell teleport snaps camera without tweening")
+	var rig := _view.rig as CameraRig
+	var actor := _combat.current_actor as Character
+	var enemy := _other_fighter(actor)
+	if actor == null or enemy == null:
+		_fail("missing fighters for teleport check")
+		return
+
+	# Ensure enemy is the active tracked actor, settled for one frame, then jump externally.
+	EventBus.turn_started.emit(enemy)
+	await get_tree().process_frame
+	var teleport_cell := Vector2i(40, 40)
+	enemy.cell = teleport_cell
+	await get_tree().process_frame
+	var expected_focus := IsoMetrics.cell_to_world(teleport_cell)
+	_expect(
+		rig.focus.is_equal_approx(expected_focus),
+		"CombatView snapped immediately in one frame to %s" % teleport_cell
+	)
+	_expect(_on_screen(teleport_cell), "teleported fighter is immediately on screen")
+	_expect(_battlefield.model.is_walkable(teleport_cell), "with floor under it")
+
+	# Direct CameraRig.follow(): smooth motion damps, sudden cell jump snaps.
+	var probe_rig := CameraRig.new()
+	var probe_cam := Camera3D.new()
+	probe_cam.name = "Camera3D"
+	probe_rig.add_child(probe_cam)
+	var probe := Character.new()
+	add_child(probe_rig)
+	add_child(probe)
+	probe.cell = Vector2i(2, 2)
+	probe_rig.follow(probe, true)
+	_expect(
+		probe_rig.focus.is_equal_approx(IsoMetrics.cell_to_world(Vector2i(2, 2))),
+		"CameraRig.follow(..., true) snaps on initial attach"
+	)
+	probe.position += Vector3(0.5, 0.0, 0.0)
+	await get_tree().process_frame
+	_expect(
+		probe_rig.focus.x > 2.51 and probe_rig.focus.x < 2.99,
+		"CameraRig.follow damps small steps (%.3f)" % probe_rig.focus.x
+	)
+	var jump_cell := Vector2i(-25, -25)
+	probe.cell = jump_cell
+	await get_tree().process_frame
+	_expect(
+		probe_rig.focus.is_equal_approx(IsoMetrics.cell_to_world(jump_cell)),
+		"CameraRig.follow snaps immediately on teleport jump"
+	)
+	probe.queue_free()
+	probe_rig.queue_free()
+
+	# Restore clean starting positions before the rendered-frame check.
+	actor.cell = Vector2i(0, 1)
+	enemy.cell = Vector2i(0, 3)
+	_view.frame_cells(_view.fighter_cells())
+	EventBus.turn_started.emit(actor)
+	await get_tree().process_frame
+
+
+func _check_pause_and_terrain_preservation() -> void:
+	print("-- pause round-trip preserves view, and ensure_covers preserves walls")
+	var rig := _view.rig as CameraRig
+	var actor := _combat.current_actor as Character
+	var enemy := _other_fighter(actor)
+	if actor == null or enemy == null:
+		_fail("missing fighters for pause/terrain check")
+		return
+
+	# Non-floor terrain on the battlefield must survive board expansion, and reach must refresh.
+	var wall_cell := actor.cell + Vector2i(1, 0)
+	_battlefield.model.set_terrain(wall_cell, TileType.Id.WALL)
+	_battlefield.ensure_covers(IsoMetrics.cell_to_world(Vector2i(30, 0)), rig.visible_tiles())
+	await get_tree().process_frame
+	_expect(
+		_battlefield.model.terrain_at(wall_cell) == TileType.Id.WALL,
+		"ensure_covers() preserves existing wall terrain at %s" % wall_cell
+	)
+	_expect(
+		_view.overlay.model == _battlefield.model
+		and not _view.overlay.layer_cells(CombatView.LAYER_REACH).has(wall_cell),
+		"and the reach overlay stays synced and excludes that preserved wall"
+	)
+
+	# Restoring default framing + zoom, then pausing and resuming must not reset zoom or tracking.
+	_battlefield.model.set_terrain(wall_cell, TileType.Id.FLOOR)
+	_view.frame_cells(_view.fighter_cells())
+	EventBus.turn_started.emit(actor)
+	await get_tree().process_frame
+	rig.zoom = 1.25
+	var focus_before_pause := rig.focus
+	GameManager.request_pause()
+	await get_tree().process_frame
+	GameManager.resume_from_pause()
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, 1.25) and rig.focus.is_equal_approx(focus_before_pause),
+		"PAUSE -> COMBAT keeps custom zoom and focus intact"
+	)
+	var saved_moves: int = actor.moves_left
+	var far_step := Vector2i(15, 1)
+	# Enough budget to actually reach it: `move_current` refuses a route longer than
+	# `moves_left`, and a refused move would pass this check for the wrong reason.
+	actor.moves_left = roundi(actor.cell.distance_to(far_step)) + 4
+	_battlefield.ensure_covers(IsoMetrics.cell_to_world(far_step), rig.visible_tiles())
+	var walked: bool = _combat.move_current(far_step)
+	await get_tree().process_frame
+	_expect(
+		walked and rig.is_panning() and is_equal_approx(rig.zoom, 1.25),
+		"active actor tracking and zoom still work after unpausing"
+	)
+	actor.moves_left = saved_moves
+	actor.cell = Vector2i(0, 1)
+	enemy.cell = Vector2i(0, 3)
+	_view.frame_cells(_view.fighter_cells())
+	EventBus.turn_started.emit(actor)
+	await get_tree().process_frame
+
+
+func _other_fighter(actor: Character) -> Character:
+	for fighter: Character in _hud.combatants():
+		if fighter != actor and not fighter.is_knocked_out():
+			return fighter
+	return null
 
 
 # -- the frame -----------------------------------------------------------------------------
@@ -319,9 +775,51 @@ func _check_the_frame_is_all_floor() -> void:
 		void_pixels == 0,
 		"floor under every pixel of the view, no background showing (%d pixels)" % void_pixels
 	)
+	var reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	if not reach.is_empty():
+		var reach_cell: Variant = null
+		for candidate_reach: Vector2i in reach:
+			var pos := _screen_position(candidate_reach)
+			if _on_screen(candidate_reach) and pos.y > 80.0 and pos.y < 360.0:
+				reach_cell = candidate_reach
+				break
+		if reach_cell != null:
+			var chosen: Vector2i = reach_cell
+			var parity := posmod(chosen.x + chosen.y, 2)
+			var far_cell: Variant = null
+			var board_rect := _battlefield.model.rect
+			for y: int in range(board_rect.position.y, board_rect.end.y):
+				for x: int in range(board_rect.position.x, board_rect.end.x):
+					var candidate := Vector2i(x, y)
+					if reach.has(candidate) or _hud.occupant_of(candidate) != null:
+						continue
+					if posmod(candidate.x + candidate.y, 2) != parity:
+						continue
+					if _on_screen(candidate) and _screen_position(candidate).y > 80.0 and _screen_position(candidate).y < 360.0:
+						far_cell = candidate
+						break
+				if far_cell != null:
+					break
+			if far_cell != null:
+				var reach_px := _pixel_at(image, _screen_position(chosen))
+				var far_px := _pixel_at(image, _screen_position(far_cell))
+				_expect(
+					reach_px.b > far_px.b + 0.05,
+					"reachable cell %s renders tinted over the floor (blue %.2f vs far %s %.2f)"
+					% [chosen, reach_px.b, far_cell, far_px.b]
+				)
 	image.save_png(OUT_PATH)
 	print("  frame saved to ", ProjectSettings.globalize_path(OUT_PATH))
 	material.set_shader_parameter(&"atlas", shipped)
+
+
+static func _pixel_at(image: Image, screen: Vector2) -> Color:
+	var scale: float = image.get_width() / float(IsoMetrics.VIEW_PX.x)
+	var px := Vector2i(
+		clampi(roundi(screen.x * scale), 0, image.get_width() - 1),
+		clampi(roundi(screen.y * scale), 0, image.get_height() - 1),
+	)
+	return image.get_pixelv(px)
 
 
 # -- the way out ---------------------------------------------------------------------------
@@ -337,6 +835,12 @@ func _check_the_world_gets_its_grid_back() -> void:
 		"and its camera"
 	)
 	_expect(_battlefield.model == null, "and the board is put away")
+	_expect(
+		not _view.overlay.has_layer(CombatView.LAYER_REACH)
+		and _view.overlay.mesh == null
+		and _view.overlay.model == null,
+		"and the reach overlay is cleared on leaving combat"
+	)
 	var cell := Vector2i(5, 5)
 	_expect(_clicks_on(cell) == 1, "so an exploration click is resolved once, not twice")
 	# The mutation: a board left standing between fights is a second cursor answering for

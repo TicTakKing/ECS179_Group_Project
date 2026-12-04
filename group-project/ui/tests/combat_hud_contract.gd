@@ -50,6 +50,7 @@ func _ready() -> void:
 	# last slime ends the fight and there would be no turn left to pass on.
 	_check_target_sides()
 	_check_armed_follows_the_rules()
+	_check_hover_feedback()
 	await _check_end_turn()
 	if await _wait_for_player_turn():
 		await _check_targeting()
@@ -356,6 +357,122 @@ func _check_armed_follows_the_rules() -> void:
 	_bar().refresh()
 
 
+func _check_hover_feedback() -> void:
+	print("-- hover feedback reads reachable_cells() step cost")
+	var hero := _hero()
+	var enemy := _enemy()
+	var input := _main.get_node("InputController") as InputController
+	var hover_panel := _hud.get_node("HoverInfo") as PanelContainer
+	_expect(not hover_panel.visible, "hover readout starts hidden before any cell hover")
+
+	var reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	var one_step := Vector2i.ZERO
+	var two_steps := Vector2i.ZERO
+	var neg_cell := Vector2i.ZERO
+	for cell: Vector2i in reach:
+		if reach[cell] == 1 and one_step == Vector2i.ZERO:
+			one_step = cell
+		elif reach[cell] == 2 and two_steps == Vector2i.ZERO:
+			two_steps = cell
+		if cell.x < 0 and neg_cell == Vector2i.ZERO:
+			neg_cell = cell
+
+	if one_step != Vector2i.ZERO:
+		input.cell_hovered.emit(one_step)
+		_expect(
+			hover_panel.visible and _hud.hover_text() == "Move: 1 step",
+			"hovering 1-step reachable cell shows 'Move: 1 step' (got '%s')" % _hud.hover_text()
+		)
+	if two_steps != Vector2i.ZERO:
+		input.cell_hovered.emit(two_steps)
+		_expect(
+			hover_panel.visible and _hud.hover_text() == "Move: 2 steps",
+			"hovering 2-step reachable cell shows 'Move: 2 steps' (got '%s')" % _hud.hover_text()
+		)
+
+	# Regression check: moving from positive (0, 0) to negative (-1, 0) must not be wiped
+	# by World's CellCursor emitting cell_hover_cleared for out-of-world coordinates.
+	if neg_cell != Vector2i.ZERO:
+		input.cell_hovered.emit(hero.cell)
+		input.cell_hovered.emit(neg_cell)
+		var expected_steps: int = reach[neg_cell]
+		var wanted := "Move: %d %s" % [expected_steps, "step" if expected_steps == 1 else "steps"]
+		_expect(
+			hover_panel.visible and _hud.hover_text() == wanted,
+			"hovering negative battlefield cell %s keeps hover intact ('%s')" % [neg_cell, _hud.hover_text()]
+		)
+
+	if enemy != null:
+		input.cell_hovered.emit(enemy.cell)
+		_expect(
+			hover_panel.visible and not _hud.hover_text().begins_with("Move:"),
+			"hovering an enemy cell does not advertise a move step cost ('%s')" % _hud.hover_text()
+		)
+
+	var far_cell := hero.cell + Vector2i(10, 0)
+	if (
+		not reach.has(far_cell)
+		and _combat.get_node(^"Battlefield").model.in_bounds(far_cell)
+		and _hud.occupant_of(far_cell) == null
+	):
+		input.cell_hovered.emit(far_cell)
+		_expect(
+			_hud.hover_text() == "Out of move range",
+			"hovering out-of-range cell reports 'Out of move range' (got '%s')" % _hud.hover_text()
+		)
+
+	# Moving updates the hovered step cost without needing a new mouse event.
+	for offset: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var step_cell: Vector2i = hero.cell + offset
+		var next_step: Vector2i = step_cell + offset
+		if reach.get(step_cell, -1) == 1 and reach.get(next_step, -1) == 2:
+			input.cell_hovered.emit(next_step)
+			_expect(_hud.hover_text() == "Move: 2 steps", "before moving, %s costs 2 steps" % next_step)
+			_hud._on_cell_selected(step_cell)
+			_expect(
+				_hud.hover_text() == "Move: 1 step",
+				"after moving 1 step toward it, the same hovered cell updates to 'Move: 1 step' (got '%s')"
+				% _hud.hover_text()
+			)
+			_combat.undo_move()
+			_expect(
+				_hud.hover_text() == "Move: 2 steps",
+				"and undo_move() restores 'Move: 2 steps' (got '%s')" % _hud.hover_text()
+			)
+			break
+
+	# Auto-play party clears hover feedback immediately.
+	if one_step != Vector2i.ZERO:
+		input.cell_hovered.emit(one_step)
+		_combat.auto_play_party = true
+		EventBus.combat_state_changed.emit()
+		_expect(not hover_panel.visible, "auto_play_party clears hover feedback")
+		_combat.auto_play_party = false
+		EventBus.combat_state_changed.emit()
+		_expect(hover_panel.visible, "and restoring player control restores hover feedback")
+
+	input.hover_cleared.emit()
+	_expect(not hover_panel.visible, "hover_cleared hides the hover readout")
+
+	# Re-hover a cell, then verify arming an ability updates hover to targeting mode.
+	if one_step != Vector2i.ZERO:
+		input.cell_hovered.emit(one_step)
+		for button in _buttons():
+			if button.ability == SWORD:
+				button.emit_signal("pressed")
+				break
+		_expect(
+			hover_panel.visible and not _hud.hover_text().begins_with("Move:"),
+			"arming an ability switches hover feedback from move cost to targeting ('%s')" % _hud.hover_text()
+		)
+		GameManager.request_pause()
+		input.cancel_pressed.emit()
+		_expect(_bar().armed == SWORD, "cancel_pressed during PAUSE does not disarm armed ability")
+		GameManager.resume_from_pause()
+		_hud._on_cancel()
+		input.hover_cleared.emit()
+
+
 ## A walkable, unoccupied cell next to `cell`, or null. Returns the cell itself rather than
 ## the direction, so the caller can step further along the same axis.
 func _free_cell_beside(cell: Vector2i) -> Variant:
@@ -376,8 +493,13 @@ func _check_end_turn() -> void:
 		if button.ability == SWORD:
 			button.emit_signal("pressed")
 	_expect(_bar().armed == SWORD, "something is armed going in")
+	var reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	if not reach.is_empty():
+		_main.get_node("InputController").cell_hovered.emit(reach.keys()[0])
 	end_turn.emit_signal("pressed")
 	_expect(_bar().armed == null, "ending the turn disarms")
+	var hover_panel := _hud.get_node("HoverInfo") as PanelContainer
+	_expect(not hover_panel.visible, "ending the turn hides hover feedback")
 	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame

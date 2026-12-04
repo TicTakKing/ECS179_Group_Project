@@ -29,6 +29,9 @@ const OVERSCAN: int = 1
 ## asked for before there is a roster to size one around.
 const SPAWN_ROWS: Rect2i = Rect2i(0, 0, 1, 4)
 
+## Safety ceiling on dynamic floor expansion if an actor teleports extremely far away.
+const MAX_EXPANDED_AREA: int = 16384
+
 ## The grid this node has announced, or null while it has none out. Kept so the grid that
 ## arrives on `grid_ready` can be told apart from the grids other views publish.
 var _published: GridModel = null
@@ -49,8 +52,31 @@ func _ready() -> void:
 
 
 ## Sizes the board around `cells` -- the fight's roster -- and publishes it.
-func take_board(cells: Array[Vector2i]) -> void:
-	set_model(board_for(cells))
+func take_board(cells: Array[Vector2i], view_tiles: Vector2i = IsoMetrics.VIEW_TILES) -> void:
+	set_model(board_for(cells, view_tiles))
+	_published = model
+
+
+## Expands the floor if needed so every pixel around `world_center` (for `view_tiles`) has
+## floor under it. Preserves terrain-only and existing non-floor terrain cells.
+func ensure_covers(world_center: Vector3, view_tiles: Vector2i = IsoMetrics.VIEW_TILES) -> void:
+	var needed := view_rect_at(world_center, view_tiles)
+	var has_model := model != null and model.rect.has_area()
+	if has_model and model.rect.encloses(needed):
+		return
+	var target_rect := needed if not has_model else model.rect.merge(needed)
+	if target_rect.size.x * target_rect.size.y > MAX_EXPANDED_AREA:
+		target_rect = needed
+	var next := GridModel.new(target_rect, TileType.Id.FLOOR)
+	if has_model:
+		var overlap := model.rect.intersection(target_rect)
+		for y: int in range(overlap.position.y, overlap.end.y):
+			for x: int in range(overlap.position.x, overlap.end.x):
+				var cell := Vector2i(x, y)
+				var terrain := model.terrain_at(cell)
+				if terrain != TileType.Id.FLOOR:
+					next.set_terrain(cell, terrain)
+	set_model(next)
 	_published = model
 
 
@@ -70,18 +96,28 @@ func center() -> Vector3:
 
 ## An all-floor board centred on `cells`: their span plus `MARGIN`, never smaller than the
 ## view plus `OVERSCAN`.
-static func board_for(cells: Array[Vector2i]) -> GridModel:
-	return GridModel.new(board_rect(cells), TileType.Id.FLOOR)
+static func board_for(cells: Array[Vector2i], view_tiles: Vector2i = IsoMetrics.VIEW_TILES) -> GridModel:
+	return GridModel.new(board_rect(cells, view_tiles), TileType.Id.FLOOR)
 
 
-static func board_rect(cells: Array[Vector2i]) -> Rect2i:
+static func board_rect(cells: Array[Vector2i], view_tiles: Vector2i = IsoMetrics.VIEW_TILES) -> Rect2i:
 	var span := span_of(cells)
 	var size := Vector2i(
-		maxi(span.size.x + MARGIN * 2, IsoMetrics.VIEW_TILES.x + OVERSCAN * 2),
-		maxi(span.size.y + MARGIN * 2, IsoMetrics.VIEW_TILES.y + OVERSCAN * 2),
+		maxi(span.size.x + MARGIN * 2, view_tiles.x + OVERSCAN * 2),
+		maxi(span.size.y + MARGIN * 2, view_tiles.y + OVERSCAN * 2),
 	)
 	var center_cell := Vector2(span.position) + Vector2(span.size) * 0.5
 	return Rect2i(Vector2i((center_cell - Vector2(size) * 0.5).round()), size)
+
+
+## Whole-cell rect covering a viewport of `view_tiles` centered on `world_center`, plus `OVERSCAN`.
+static func view_rect_at(world_center: Vector3, view_tiles: Vector2i = IsoMetrics.VIEW_TILES) -> Rect2i:
+	var half := Vector2(view_tiles) * (0.5 * IsoMetrics.CELL)
+	var min_x := floori((world_center.x - half.x) / IsoMetrics.CELL) - OVERSCAN
+	var min_z := floori((world_center.z - half.y) / IsoMetrics.CELL) - OVERSCAN
+	var end_x := ceili((world_center.x + half.x) / IsoMetrics.CELL) + OVERSCAN
+	var end_z := ceili((world_center.z + half.y) / IsoMetrics.CELL) + OVERSCAN
+	return Rect2i(Vector2i(min_x, min_z), Vector2i(end_x - min_x, end_z - min_z))
 
 
 ## The cells' bounding box, `SPAWN_ROWS` when there are none.

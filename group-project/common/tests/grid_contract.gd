@@ -17,6 +17,7 @@ func _ready() -> void:
 	await _check_occupants()
 	_check_dungeon_data()
 	_check_pathfinder()
+	_check_overlay()
 	await _check_world()
 	Pathfinder.set_grid(null)
 	if _failures == 0:
@@ -151,6 +152,50 @@ func _check_pathfinder() -> void:
 	grid.set_terrain(Vector2i(3, 4), TileType.Id.WALL)
 	_expect(Pathfinder.find_path(start, goal).is_empty() and not Pathfinder.is_walkable(Vector2i(3, 4)),
 			"terrain changes reach the pathfinder")
+
+
+func _check_overlay() -> void:
+	print("-- overlay")
+	var grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	grid.set_terrain(Vector2i(2, 2), TileType.Id.WALL)
+	var layers: Array[Dictionary] = [
+		{"cells": [Vector2i(0, 0), Vector2i(1, 0)] as Array[Vector2i], "color": Color.BLUE},
+		{"cells": [Vector2i(1, 0), Vector2i(2, 2)] as Array[Vector2i], "color": Color.RED},
+	]
+	var mesh := GridOverlay.build_mesh(grid, layers)
+	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_expect(vertices.size() == 4 * 6, "one quad per highlighted cell, a cell in two layers drawn twice")
+	var colors: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	_expect(colors[0] == Color.BLUE and colors[-1] == Color.RED, "layers draw in order, later on top")
+	var top := -INF
+	for v: Vector3 in vertices:
+		top = maxf(top, v.y)
+	_expect(is_equal_approx(top, IsoMetrics.CELL + GridOverlay.LIFT), "a wall's highlight sits on top of the wall")
+	_expect(GridOverlay.build_mesh(grid, [] as Array[Dictionary]) == null, "nothing highlighted, no mesh")
+
+	var overlay := GridOverlay.new()
+	add_child(overlay)
+	overlay.model = grid
+	# Higher priority must draw last even when added first.
+	overlay.show_cells(&"hover", [Vector2i(0, 0)] as Array[Vector2i], Color.RED, 30)
+	overlay.show_cells(&"reach", [Vector2i(0, 0)] as Array[Vector2i], Color.BLUE, 0)
+	overlay.rebuild()
+	var ordered_colors: PackedColorArray = overlay.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	_expect(
+		overlay.mesh != null
+		and overlay.has_layer(&"reach")
+		and overlay.layer_cells(&"reach") == ([Vector2i(0, 0)] as Array[Vector2i])
+		and ordered_colors[0] == Color.BLUE
+		and ordered_colors[-1] == Color.RED,
+		"priority keeps later layers on top regardless of call order"
+	)
+	overlay.clear(&"hover")
+	overlay.rebuild()
+	_expect(not overlay.has_layer(&"hover") and overlay.has_layer(&"reach"), "clear removes only the named layer")
+	overlay.clear_all()
+	overlay.rebuild()
+	_expect(overlay.mesh == null and not overlay.has_layer(&"reach"), "clear_all empties it")
+	overlay.queue_free()
 
 
 func _is_valid_route(grid: GridModel, path: Array[Vector2i], start: Vector2i, goal: Vector2i) -> bool:

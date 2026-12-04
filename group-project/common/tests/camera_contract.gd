@@ -2,13 +2,20 @@
 ## and one one-cell sprite must both measure exactly `IsoMetrics.TILE_PX` artwork
 ## pixels, with the whole grid landing on the artwork pixel grid.
 ##
-## Run it headless-ish from the project root:
+## Run it from the project root:
 ##     godot --path . common/tests/camera_contract.tscn
 ## It prints the measurements, saves the frame to `user://camera_contract.png` and
-## exits non-zero if anything is off.
+## exits non-zero if anything is off. Under `--headless` no window exists to render
+## into, so it checks the rig's camera configuration, skips the frame readback loudly,
+## and exits 0 (non-zero if the rig check fails).
 extends Node
 
 const OUT_PATH := "user://camera_contract.png"
+## Sample offset (in artwork px) from a tile border pixel into its tile's interior:
+## wider than a shared 2px seam, well inside a 32px cell.
+const BORDER_STEP_ARTWORK_PX: float = 4.0
+const BORDER_CONTRAST_RATIO: float = 1.15
+const BORDER_CONTRAST_MIN: float = 0.05
 
 var _failures: int = 0
 
@@ -24,13 +31,28 @@ func _ready() -> void:
 	# padded 64px frame, so `_check_sprites` has nothing to measure off him.
 	_use_measurable_art(world)
 	add_child(world)
+	await get_tree().process_frame
+
+	_check_camera(world)
+
+	if DisplayServer.get_name() == "headless":
+		print("rendered frame: SKIPPED (headless display cannot draw into a viewport)")
+		print("camera contract: ", "FAILED" if _failures > 0 else "SKIPPED (headless)")
+		get_tree().quit(1 if _failures > 0 else 0)
+		return
+
 	# Two full frames, so the world is built and drawn before the buffer is read back.
 	await RenderingServer.frame_post_draw
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 
-	var image: Image = get_viewport().get_texture().get_image()
-	var scale: float = image.get_width() / float(IsoMetrics.VIEW_PX.x)
+	var frame: Dictionary = _capture_frame()
+	if frame.is_empty():
+		print("camera contract: FAILED")
+		get_tree().quit(1)
+		return
+	var image: Image = frame["image"]
+	var scale: float = frame["scale"]
 	print("viewport %dx%d, %.1f device px per artwork px" % [image.get_width(), image.get_height(), scale])
 
 	_check_sprites(image, scale)
@@ -41,6 +63,39 @@ func _ready() -> void:
 	print("frame saved to ", ProjectSettings.globalize_path(OUT_PATH))
 	print("camera contract: ", "FAILED" if _failures > 0 else "ok")
 	get_tree().quit(1 if _failures > 0 else 0)
+
+
+## Verifies the rig configures its Camera3D from `IsoMetrics` rather than editor defaults.
+## Runs both headless and windowed so `--headless` still catches rig regressions.
+func _check_camera(world: Node) -> void:
+	print("camera rig")
+	var camera := world.get_node_or_null(^"CameraRig/Camera3D") as Camera3D
+	if camera == null:
+		_failures += 1
+		printerr("  FAIL CameraRig/Camera3D missing")
+		return
+	_expect("projection (orthogonal)", camera.projection, Camera3D.PROJECTION_ORTHOGONAL, "enum")
+	_expect("keep_aspect (keep width)", camera.keep_aspect, Camera3D.KEEP_WIDTH, "enum")
+	_expect("ortho width", camera.size, IsoMetrics.ORTHO_WIDTH, "world units")
+	_expect("pitch", -rad_to_deg(camera.rotation.x), IsoMetrics.PITCH_DEG, "deg")
+
+
+## Reads back the rendered viewport image and checks that its aspect matches `IsoMetrics.VIEW_PX`.
+func _capture_frame() -> Dictionary:
+	var image: Image = get_viewport().get_texture().get_image()
+	if image == null or image.is_empty():
+		_failures += 1
+		printerr("  FAIL rendered frame: viewport returned an empty image")
+		return {}
+	var scale_x: float = image.get_width() / float(IsoMetrics.VIEW_PX.x)
+	var scale_y: float = image.get_height() / float(IsoMetrics.VIEW_PX.y)
+	if scale_x <= 0.0 or not is_equal_approx(scale_x, scale_y):
+		_failures += 1
+		printerr("  FAIL viewport aspect %dx%d does not match %dx%d" % [
+			image.get_width(), image.get_height(), IsoMetrics.VIEW_PX.x, IsoMetrics.VIEW_PX.y,
+		])
+		return {}
+	return {"image": image, "scale": scale_x}
 
 
 func _expect(label: String, got: float, want: float, unit: String = "artwork px") -> void:
@@ -64,8 +119,8 @@ func _check_sprites(image: Image, scale: float) -> void:
 ## Tile borders are one artwork pixel of a lighter colour at every cell edge.
 func _check_tiles(image: Image, scale: float) -> void:
 	print("tile pitch")
-	var columns: Array[int] = _borders_along(image, roundi(2.5 * IsoMetrics.TILE_PX * scale), true)
-	var rows: Array[int] = _borders_along(image, roundi(1.5 * IsoMetrics.TILE_PX * scale), false)
+	var columns: Array[int] = _borders_along(image, roundi(2.5 * IsoMetrics.TILE_PX * scale), true, scale)
+	var rows: Array[int] = _borders_along(image, roundi(1.5 * IsoMetrics.TILE_PX * scale), false, scale)
 	_expect("horizontal", _pitch(columns, scale), IsoMetrics.TILE_PX)
 	_expect("vertical", _pitch(rows, scale), IsoMetrics.TILE_PX)
 	# A full screenful of cells, with none left over.
@@ -81,15 +136,31 @@ func _pitch(borders: Array[int], scale: float) -> float:
 	return (borders[borders.size() - 1] - borders[1]) / float(borders.size() - 2) / scale
 
 
-func _borders_along(image: Image, fixed: int, horizontal: bool) -> Array[int]:
-	var found: Array[int] = []
+## Finds tile border runs along one scanline by comparing each pixel's luminance against
+## the nearby tile interiors on either side. Relative contrast avoids both hardcoded green
+## thresholds and lighting-dependent cutoffs, so darker checkerboard variants at the
+## screen edge are still detected where they have no lighter neighbour.
+func _borders_along(image: Image, fixed: int, horizontal: bool, scale: float) -> Array[int]:
 	var length: int = image.get_width() if horizontal else image.get_height()
-	var previous := false
+	var step: int = maxi(3, roundi(BORDER_STEP_ARTWORK_PX * scale))
+	var lums := PackedFloat32Array()
+	lums.resize(length)
 	for i: int in length:
 		var p: Vector2i = Vector2i(i, fixed) if horizontal else Vector2i(fixed, i)
-		var c: Color = image.get_pixel(p.x, p.y)
-		# Lighter than either tile base, darker than anything on a sprite.
-		var is_border: bool = c.g > 0.45 and c.r < 0.45
+		lums[i] = image.get_pixel(p.x, p.y).get_luminance()
+
+	var found: Array[int] = []
+	var previous := false
+	for i: int in length:
+		var ref: float
+		if i < step:
+			ref = lums[i + step]
+		elif i + step >= length:
+			ref = lums[i - step]
+		else:
+			ref = maxf(lums[i - step], lums[i + step])
+		var cur: float = lums[i]
+		var is_border: bool = cur > ref * BORDER_CONTRAST_RATIO and (cur - ref) > BORDER_CONTRAST_MIN
 		if is_border and not previous:
 			found.append(i)
 		previous = is_border

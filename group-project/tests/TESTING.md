@@ -56,11 +56,22 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   This is the check that catches a font or margin change. Covered automatically by
   `ui/tests/layout_contract.tscn` — run `godot --headless --path . ui/tests/layout_contract.tscn`,
   which exits non-zero on failure.
-- [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
-  three archers standing on their cells playing their idle cycles. Needs a window, since
-  `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
-  and look at the saved frame, remembering that the contract test itself forces the
-  placeholder art back on so it has corner marks and cell borders to measure.
+- [x] The camera/grid contract (`IsoMetrics`) holds: orthogonal 45-degree rig configuration
+  is checked headless and windowed, and windowed runs verify 20x15 cells across/down, 32px
+  tile pitch, 32px sprite bounds, and 32px riser walls (`common/tests/camera_contract.tscn`
+  — `--headless` checks the rig and skips frame readback cleanly; run without `--headless`
+  to check rendered pixels).
+- [ ] `world.tscn` draws the real art cleanly by eye: cobble floor, cut-stone tops over
+  brick risers, and three archers standing on their cells playing their idle cycles. Needs
+  a window (`godot --path . common/tests/camera_contract.tscn` swaps placeholder art back
+  on to measure; run `world.tscn` or `main.tscn` directly to inspect the real art).
+- [x] No `.tscn` or `.tres` file carries `#` comments (Godot's text parser does not treat
+  `#` as a comment — it silently drops the following property or `[node]` header, or fails
+  to parse before a section header), and `world.tscn` + `combat.tscn` `SunLight` both load
+  with single-split shadows (`directional_shadow_mode == 0`, not default `2`). Covered
+  automatically by `common/tests/scene_contract.tscn` — run
+  `godot --headless --path . common/tests/scene_contract.tscn`, which exits non-zero on
+  failure.
 
 ## GameManager transitions
 
@@ -188,6 +199,9 @@ Godot --headless --path group-project ui/tests/theme_contract.tscn
 Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
 Godot --headless --path group-project ui/tests/layout_contract.tscn
+Godot --headless --path group-project common/tests/scene_contract.tscn
+Godot --headless --path group-project common/tests/camera_contract.tscn
+Godot --headless --path group-project common/tests/combat_view_contract.tscn
 ```
 
 Headless smoke (manual until CI):

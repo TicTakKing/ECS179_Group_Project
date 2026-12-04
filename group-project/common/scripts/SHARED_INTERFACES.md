@@ -83,3 +83,10 @@ off `tileset_terrain.png`, riser faces off `wall_2_3_tiles_tall.png`.
 Pixel art: set `detect_3d/compress_to=0` on any texture that will appear in the 3D world.
 Left at its default, Godot reimports it VRAM-compressed on first 3D use and the art comes
 out smeared.
+
+Text scenes (`.tscn` / `.tres`): never put `#` comments in `.tscn` or `.tres` files.
+Godot's text parser does not treat `#` as a comment — a `#` line silently swallows the
+next property (or the next `[node]` section) with no error or warning, or fails to parse
+before a section header (`Parse Error` / `Invalid color code: #`), and the editor strips
+comments on save anyway. Put scene explanations in the owning `.gd` script instead.
+Covered by `common/tests/scene_contract.tscn`.

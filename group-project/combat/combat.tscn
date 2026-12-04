@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://combat/battlefield.gd" id="4_battlefield"]
 [ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="5_cursor"]
 [ext_resource type="Script" path="res://combat/combat_view.gd" id="6_view"]
+[ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="7_overlay"]
 
 [sub_resource type="Environment" id="Environment_combat"]
 background_mode = 1
@@ -38,6 +39,9 @@ script = ExtResource("2_camera")
 [node name="GridRenderer" type="MeshInstance3D" parent="." unique_id=1900100211]
 script = ExtResource("3_grid")
 
+[node name="GridOverlay" type="MeshInstance3D" parent="." unique_id=1900100212]
+script = ExtResource("7_overlay")
+
 [node name="Battlefield" type="Node" parent="." node_paths=PackedStringArray("renderer") unique_id=137734510]
 script = ExtResource("4_battlefield")
 renderer = NodePath("../GridRenderer")
@@ -47,9 +51,10 @@ script = ExtResource("5_cursor")
 tile_controller = NodePath("../Battlefield")
 log_clicks = false
 
-[node name="CombatView" type="Node" parent="." node_paths=PackedStringArray("rig", "battlefield", "cursor", "fighters") unique_id=137734512]
+[node name="CombatView" type="Node" parent="." node_paths=PackedStringArray("rig", "battlefield", "overlay", "cursor", "fighters") unique_id=137734512]
 script = ExtResource("6_view")
 rig = NodePath("../CameraRig")
 battlefield = NodePath("../Battlefield")
+overlay = NodePath("../GridOverlay")
 cursor = NodePath("../CellCursor")
 fighters = NodePath("..")
