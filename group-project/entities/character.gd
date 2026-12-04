@@ -13,6 +13,18 @@ var cell: Vector2i = Vector2i.ZERO:
 		cell = value
 		if grid != null:
 			grid.move_occupant(self, value)
+		_apply_cell()
+
+## Seconds the artwork takes to cross one cell when a move is stepped through `step_to()`.
+## The same figure as `UnitMover.seconds_per_step`, which walks these same units in
+## exploration.
+@export var seconds_per_step: float = 0.25
+
+## The catch-up tween of the step being taken, if one is. Kept so a cell written from
+## anywhere else can cancel it, rather than leave the artwork sliding towards a cell the
+## unit has already left.
+var _move_tween: Tween = null
+
 ## The grid this character is registered on, if any. Set by whoever owns the grid
 ## (`TileController`), never by the character itself: combat's fighters, for one, are not on
 ## the world grid.
@@ -34,6 +46,66 @@ func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_s
 	is_player_side = player_side
 	status_effects.clear()
 	hp_changed.emit(data.hp, data.max_hp)
+
+
+## Puts the node where its cell is. Cells are authoritative and transforms are
+## presentation, so every write to `cell` lands here, including the one `setup()` makes
+## before the visual is mounted -- a fighter is placed before it is ever drawn.
+##
+## One cell is 1.0 world unit on XZ and a unit stands at the cell's centre: the contract
+## `IsoMetrics` owns and `Billboard`, `GridModel` and `CameraRig.focus_on_cell` already
+## share. The maths is not repeated here.
+func _apply_cell() -> void:
+	if _move_tween != null and _move_tween.is_valid():
+		_move_tween.kill()
+	_move_tween = null
+	position = IsoMetrics.cell_to_world(cell)
+
+
+## One cell, taken the way `UnitMover._step` takes one: the cell is set first -- that is
+## the move, and the grid knows about it immediately -- and then the artwork is put back
+## where it was and tweened across to catch up. Await it to walk a route a step at a time.
+##
+## This is what a walk goes through instead of writing `cell` directly. `MoveCommand` does
+## write it directly and `CombatManager` resolves a whole turn inside one frame, so in
+## combat the tween is always catching up to a move that has already happened; a combat
+## walk driver replays the route through here (`fighter_moved(actor, path)`, #48) rather
+## than letting the one write teleport the fighter.
+func step_to(to: Vector2i) -> void:
+	face(to - cell)
+	var from_position := position
+	cell = to
+	var to_position := position
+	# Nothing to catch up: a unit outside the tree has no tween to wait on, and a step
+	# that does not move is a facing change.
+	if not is_inside_tree() or from_position.is_equal_approx(to_position):
+		return
+	position = from_position
+	_move_tween = create_tween()
+	_move_tween.tween_property(self, ^"position", to_position, seconds_per_step)
+	await _move_tween.finished
+
+
+## Walks a route one cell at a time, so a multi-cell move reads as a route rather than as
+## a jump. `path` is a `Pathfinder` route: `path[0]` is the cell the unit is already on.
+func walk_path(path: Array[Vector2i]) -> void:
+	for i in range(1, path.size()):
+		await step_to(path[i])
+
+
+## Turns the attached visual to look along a grid step, keeping whatever it is doing.
+## `CharacterVisuals.FACING` is what turns the direction into a sprite row.
+##
+## Asks the children rather than naming `CharacterVisuals`, on purpose: the visual is the
+## artist's and is not on every branch yet, and a class named here that does not exist is
+## a parse error for the whole script. A character with nothing attached faces nowhere.
+func face(direction: Vector2i) -> void:
+	if direction == Vector2i.ZERO:
+		return
+	for child in get_children():
+		if child.has_method(&"face"):
+			child.face(direction)
+			return
 
 
 func apply_status(effect: StatusEffectData) -> void:
