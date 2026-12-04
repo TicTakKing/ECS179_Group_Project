@@ -9,7 +9,6 @@
 # Godot-specific ignores
 .import/
 export.cfg
-export_presets.cfg
 
 # Imported translations (automatically generated from CSV files)
 *.translation
@@ -110,6 +109,9 @@ $RECYCLE.BIN/
 
 # End of https://www.toptal.com/developers/gitignore/api/godot,linux,windows,osx,visualstudiocode
 ### Project ###
+# Export output. `export_presets.cfg` points the Web preset here.
+build/
+
 # Agent instructions and working spec, local only
 AGENTS.md
 CLAUDE.md
