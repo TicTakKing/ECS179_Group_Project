@@ -48,7 +48,7 @@ func _ready() -> void:
 	var main := MAIN_SCENE.instantiate()
 	add_child(main)
 	_build_ui()
-	_stage = FightStage.new(EventBus, main.get_node("Combat"))
+	_stage = FightStage.new(EventBus, main)
 	_stage.stepped.connect(func(step: Dictionary) -> void: _steps.append(step))
 	_start.call_deferred(2)
 

@@ -240,6 +240,11 @@ func _test_turn_order_ties_keep_spawn_order() -> void:
 func _test_combat_loop_still_runs() -> void:
 	var main: Node = load("res://common/scenes/main.tscn").instantiate()
 	root.add_child(main)
+	# These fights play the party through the AI too, handed back the way F4 does, whatever the shipped scenes set
+	var hud := main.get_node_or_null(^"UI/CombatHud")
+	if hud != null:
+		hud.drive_player_turns = false
+	main.get_node("Combat").auto_play_party = true
 	await process_frame
 	var bus := root.get_node("EventBus")
 	var outcome := []

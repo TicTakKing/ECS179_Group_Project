@@ -30,6 +30,11 @@ func _initialize() -> void:
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
 	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
 	AIPortScript = load("res://combat/ai_port.gd")
+	# These fights play the party through the AI too, handed back the way F4 does, whatever the shipped scenes set
+	var hud := current_scene.get_node_or_null(^"UI/CombatHud")
+	if hud != null:
+		hud.drive_player_turns = false
+	current_scene.get_node("Combat").auto_play_party = true
 
 	_test_ability_rules()
 	_test_turn_resources()

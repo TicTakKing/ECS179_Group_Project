@@ -1,7 +1,7 @@
 extends RefCounted
 ## Stages the fights fight_viewer.tscn and watch_fight.gd show, and turns combat's events into readable steps
 ## A step is a Dictionary whose "kind" is start, round, turn, move, ability or end, emitted on stepped as it happens
-## Takes the EventBus and the Combat node as arguments, so watch_fight.gd can load it in --script mode
+## Takes the EventBus and Main as arguments, so watch_fight.gd can load it in --script mode
 
 signal stepped(step: Dictionary)
 
@@ -13,8 +13,13 @@ var _combat: Node
 var _round := 0
 
 
-func _init(bus: Node, combat: Node) -> void:
-	_combat = combat
+func _init(bus: Node, main: Node) -> void:
+	_combat = main.get_node("Combat")
+	# Both sides AI-driven, the party handed back the way F4 does, whatever the shipped scenes set
+	var hud := main.get_node_or_null(^"UI/CombatHud")
+	if hud != null:
+		hud.drive_player_turns = false
+	_combat.auto_play_party = true
 	bus.turn_started.connect(_on_turn_started)
 	bus.fighter_moved.connect(_on_fighter_moved)
 	bus.ability_used.connect(_on_ability_used)
