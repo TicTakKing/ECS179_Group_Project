@@ -68,6 +68,7 @@ func _ready() -> void:
 	await _check_damped_follow_tracks_walking_fighter()
 	await _check_teleport_snaps_instantly()
 	await _check_pause_and_terrain_preservation()
+	await _check_the_turn_mark_is_lit()
 	if DisplayServer.get_name() == "headless":
 		print("-- the rendered frame: skipped, there is no window to draw into")
 	else:
@@ -299,11 +300,15 @@ func _check_reachable_highlight_tracks_turn() -> void:
 	)
 	_expect(
 		overlay.mesh != null and overlay.mesh.get_surface_count() == 1,
-		"and renders as one single-surface mesh"
+		"and renders as one single-surface mesh, however many layers it is carrying"
 	)
-	if overlay.mesh != null:
-		var verts: PackedVector3Array = overlay.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		_expect(verts.size() == expected.size() * 6, "one quad per reachable cell inside that single mesh")
+	# Through `layer_cells()` rather than by counting triangles: the mesh holds every layer
+	# the view has lit, so a vertex count is a claim about the other layers as much as about
+	# this one. The set is checked above; the size is what catches a duplicated cell.
+	_expect(
+		overlay.layer_cells(CombatView.LAYER_REACH).size() == expected.size(),
+		"carrying one cell per reachable cell and no duplicates (%d)" % expected.size()
+	)
 	_expect(not expected.has(actor.cell), "the actor's own cell is not highlighted as a move destination")
 	for cell: Vector2i in _view.fighter_cells():
 		_expect(
@@ -395,9 +400,15 @@ func _check_reachable_highlight_updates_and_clears() -> void:
 	await get_tree().process_frame
 	_expect(
 		not overlay.has_layer(CombatView.LAYER_REACH)
-		and not overlay.has_layer(CombatView.LAYER_HOVER)
-		and overlay.mesh == null,
-		"highlights clear when auto_play_party takes control"
+		and not overlay.has_layer(CombatView.LAYER_PATH)
+		and not overlay.has_layer(CombatView.LAYER_HOVER),
+		"the layers the player decides with clear when auto_play_party takes control"
+	)
+	# Not cleared with them, on purpose: whose turn it is still has an answer when the
+	# fight is playing itself, and that is when a player most wants it.
+	_expect(
+		overlay.has_layer(CombatView.LAYER_ACTOR),
+		"while the turn mark stays lit through a turn the player is not taking"
 	)
 	_combat.auto_play_party = false
 	EventBus.combat_state_changed.emit()
@@ -740,6 +751,53 @@ func _check_pause_and_terrain_preservation() -> void:
 	await get_tree().process_frame
 
 
+## Whose turn it is, on the board. The marker that said this used to be `UnitMover`'s, on a
+## node under `World` -- which `Main` hides and process-disables for the length of a fight,
+## so it said it where nobody could see it (#68). It is a layer on the battlefield overlay
+## now, above the hover layer, because a mouse resting on the acting fighter's own cell must
+## not paint over the answer to who is acting.
+func _check_the_turn_mark_is_lit() -> void:
+	print("-- the board says whose turn it is")
+	var overlay := _view.overlay
+	var actor := _combat.current_actor as Character
+	if actor == null:
+		_fail("no actor for the turn mark to be on")
+		return
+	await get_tree().process_frame
+	_expect(overlay.has_layer(CombatView.LAYER_ACTOR), "the overlay carries a turn mark")
+	var marked: Array[Vector2i] = overlay.layer_cells(CombatView.LAYER_ACTOR)
+	_expect(
+		marked.size() == 1 and marked[0] == actor.cell,
+		"on the acting fighter's cell (%s) and on no other: %s" % [actor.cell, str(marked)]
+	)
+	_expect(overlay.mesh != null, "and it is drawn, not only recorded")
+	_expect(
+		CombatView.PRIORITY_ACTOR > CombatView.PRIORITY_HOVER,
+		"over the hover layer rather than under it"
+	)
+
+	# The mutation: a mark painted once when the fight was framed would stay on the cell the
+	# fighter started the turn on.
+	actor.moves_left = maxi(actor.moves_left, 2)
+	EventBus.combat_state_changed.emit()
+	await get_tree().process_frame
+	var step: Vector2i = actor.cell
+	for cell: Vector2i in _combat.reachable_cells():
+		step = cell
+		break
+	if step == actor.cell:
+		_fail("the actor had nowhere to step, so the mark could not be seen following it")
+		return
+	var walked: bool = _combat.move_current(step)
+	await get_tree().process_frame
+	_expect(walked and actor.cell == step, "the actor steps to %s" % step)
+	var moved: Array[Vector2i] = overlay.layer_cells(CombatView.LAYER_ACTOR)
+	_expect(
+		moved.size() == 1 and moved[0] == step,
+		"and the mark goes with it rather than staying behind: %s" % [moved]
+	)
+
+
 func _other_fighter(actor: Character) -> Character:
 	for fighter: Character in _hud.combatants():
 		if fighter != actor and not fighter.is_knocked_out():
@@ -837,9 +895,10 @@ func _check_the_world_gets_its_grid_back() -> void:
 	_expect(_battlefield.model == null, "and the board is put away")
 	_expect(
 		not _view.overlay.has_layer(CombatView.LAYER_REACH)
+		and not _view.overlay.has_layer(CombatView.LAYER_ACTOR)
 		and _view.overlay.mesh == null
 		and _view.overlay.model == null,
-		"and the reach overlay is cleared on leaving combat"
+		"and the overlay -- reach, turn mark and all -- is cleared on leaving combat"
 	)
 	var cell := Vector2i(5, 5)
 	_expect(_clicks_on(cell) == 1, "so an exploration click is resolved once, not twice")

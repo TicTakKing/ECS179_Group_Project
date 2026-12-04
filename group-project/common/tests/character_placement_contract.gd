@@ -31,6 +31,8 @@ func _ready() -> void:
 	await _check_a_walk_takes_every_cell()
 	_check_facing_without_a_visual()
 	await _check_facing_follows_the_step()
+	_check_the_step_speed_is_shared()
+	await _check_a_write_mid_step_wins()
 	if _failures.is_empty():
 		print("character placement contract: OK")
 		get_tree().quit(0)
@@ -168,6 +170,38 @@ func _check_a_walk_takes_every_cell() -> void:
 		_fail("the walk did not reach %s: stopped on %s at %s" % [route[-1], unit.cell, unit.position])
 	if seen != route:
 		_fail("the walk went %s, not the route %s" % [seen, route])
+	unit.queue_free()
+
+
+## `step_to()` and `UnitMover` walk the same units at the same pace, off the one constant
+## they both default to (`CellStep.SECONDS_PER_STEP`, #68). Two defaults are what this is
+## here to stop drifting apart again.
+func _check_the_step_speed_is_shared() -> void:
+	var unit: Character = CharacterScript.new()
+	if not is_equal_approx(unit.seconds_per_step, CellStep.SECONDS_PER_STEP):
+		_fail("a new character steps at %.3fs, not CellStep's %.3fs"
+				% [unit.seconds_per_step, CellStep.SECONDS_PER_STEP])
+	unit.free()
+
+
+## A cell written from anywhere else during a step wins: `MoveCommand` writes `cell`
+## straight through, and the artwork must not go on sliding towards a cell the fighter has
+## already left. `_apply_cell()` kills the step's tween, which is why `step_to()` can only
+## take the tween back from `CellStep` after the cell has been written and not before.
+func _check_a_write_mid_step_wins() -> void:
+	var unit := _spawn("Interrupted", Vector2i(1, 1))
+	unit.seconds_per_step = 0.4
+	# Left running: the write has to land while the step is still in flight.
+	unit.step_to(Vector2i(2, 1))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	unit.cell = Vector2i(5, 5)
+	if not _placed_at(unit, Vector2i(5, 5)):
+		_fail("a write mid-step left the fighter at %s, not on cell (5, 5)" % unit.position)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not _placed_at(unit, Vector2i(5, 5)):
+		_fail("the killed step kept sliding: %s" % unit.position)
 	unit.queue_free()
 
 

@@ -7,18 +7,25 @@
 ## exists once `CombatManager` has spawned it, which happens inside `start_battle()`, after
 ## the state change into combat. So the board is sized and the camera pointed on the first
 ## turn, and `CombatManager.reachable_cells()` is drawn and re-queried on every turn and
-## combat state change.
+## combat state change. The mark on whoever is acting is one of those layers, which is
+## where it lives now that `UnitMover`'s world marker has stopped marking combat actors it
+## could not be seen marking (#68).
 class_name CombatView
 extends Node
 
 const LAYER_REACH := &"reach"
 const LAYER_PATH := &"path"
 const LAYER_HOVER := &"hover"
+const LAYER_ACTOR := &"actor"
 
 const PRIORITY_REACH := 0
 const PRIORITY_ATTACK := 10  # Reserved for future attack-range layer once LoS lands.
 const PRIORITY_PATH := 20
 const PRIORITY_HOVER := 30
+## Over the hover layer: a hovered cell is where the player is thinking of going, and the
+## answer to "who is acting" should not be painted over by a mouse that happens to rest on
+## the actor's own cell.
+const PRIORITY_ACTOR := 40
 
 ## Margin from each viewport edge (in artwork pixels) inside which the active fighter stays
 ## without moving the camera, keeping ordinary fights calm and non-swimming.
@@ -32,6 +39,9 @@ const COLOR_PATH := Color(0.37, 0.78, 0.52, 0.45)
 const COLOR_HOVER_REACHABLE := Color(0.88, 0.70, 0.35, 0.50)
 ## Hovered non-reachable cell (or while targeting an armed ability).
 const COLOR_HOVER_OTHER := Color(0.80, 0.84, 0.89, 0.16)
+## The cell of whoever is acting. Warm and nearly white, so it is not read as another gold
+## hover and not read as reach or path.
+const COLOR_ACTOR := Color(0.98, 0.94, 0.84, 0.38)
 
 @export var rig: CameraRig
 @export var battlefield: Battlefield
@@ -142,16 +152,19 @@ func frame_cells(cells: Array[Vector2i]) -> void:
 
 
 ## Re-queries `CombatManager.reachable_cells()` and updates the floor highlight layers.
-## Clears everything outside an active player-controlled turn.
+## Outside an active player-controlled turn the layers the player decides with are cleared
+## and the turn mark is left lit, because whose turn it is still has an answer then.
 func refresh_highlights() -> void:
 	if overlay == null:
 		return
+	if (GameManager.is_state(GameManager.State.COMBAT) and battlefield != null
+			and overlay.model != battlefield.model):
+		overlay.model = battlefield.model
+	_refresh_turn_mark()
 	if not _is_player_turn():
 		_reach = {}
-		overlay.clear_all()
+		_clear_decision_layers()
 		return
-	if battlefield != null and overlay.model != battlefield.model:
-		overlay.model = battlefield.model
 	_reach = fighters.reachable_cells()
 	var reach_cells: Array[Vector2i] = []
 	reach_cells.assign(_reach.keys())
@@ -164,6 +177,51 @@ func clear_highlights() -> void:
 	_hovered_cell = null
 	if overlay != null:
 		overlay.clear_all()
+
+
+## Reach, path and hover: the three layers that answer "where can this fighter go", which
+## only an active player turn has an answer for. The turn mark is not one of them.
+func _clear_decision_layers() -> void:
+	if overlay == null:
+		return
+	overlay.clear(LAYER_REACH)
+	overlay.clear(LAYER_PATH)
+	overlay.clear(LAYER_HOVER)
+
+
+## Tints the acting fighter's cell, so a fight says on the board whose turn it is and not
+## only in the HUD's turn order bar.
+##
+## This used to be `UnitMover`'s selection marker, which marked the combat actor on a node
+## under `World` -- hidden and process-disabled for the length of a fight, so the mark was
+## never seen (#68). It is a tint layer here rather than a marker node because combat
+## already speaks in tint layers and `GridOverlay` already puts a cell's highlight on that
+## cell's top face, height and all.
+##
+## Lit on every turn, the AI's included: it is not a player affordance the way reach and
+## path are, and an enemy acting is exactly when a player wants to know who is acting.
+func _refresh_turn_mark() -> void:
+	if overlay == null:
+		return
+	var actor := _acting_fighter()
+	if actor == null:
+		overlay.clear(LAYER_ACTOR)
+		return
+	overlay.show_cells(
+		LAYER_ACTOR, [actor.cell] as Array[Vector2i], COLOR_ACTOR, PRIORITY_ACTOR
+	)
+
+
+## Whoever `CombatManager` has the turn on, or null when there is no fight to have one.
+func _acting_fighter() -> Character:
+	if not GameManager.is_state(GameManager.State.COMBAT):
+		return null
+	if fighters == null or not ("current_actor" in fighters):
+		return null
+	var actor := fighters.current_actor as Character
+	if actor == null or not is_instance_valid(actor) or actor.is_queued_for_deletion():
+		return null
+	return actor
 
 
 func _refresh_hover_layers() -> void:

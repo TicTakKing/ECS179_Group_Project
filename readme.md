@@ -113,7 +113,7 @@ flowchart TB
   CM -->|"turn_started<br/>combat_state_changed"| EB["EventBus"]
   EB --> HUD
   EB --> CV
-  CV -->|"reachable_cells() + path + hover"| GO["GridOverlay"]
+  CV -->|"reachable_cells() + path + hover + turn mark"| GO["GridOverlay"]
   CV -->|"follow, teleport snap, zoom-to-fit"| CR2["Combat CameraRig"]
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
@@ -130,6 +130,7 @@ group-project/
                               iso_mesh.tres (drop-on material for any new mesh)
   levels/                     camera_rig.gd, unit_mover.gd, world.tscn
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
+  common/scripts/cell_step.gd the one per-cell step: UnitMover and Character share it
   levels/dungeon/             stub for Alex's generator; fills DungeonData
   combat/                     CombatManager, CombatView, Battlefield, TurnQueue, CommandQueue, commands/, ai/
   combat/abilities/*.tres     one resource per ability: cost, dice, stat, range

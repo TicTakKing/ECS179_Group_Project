@@ -16,9 +16,9 @@ var cell: Vector2i = Vector2i.ZERO:
 		_apply_cell()
 
 ## Seconds the artwork takes to cross one cell when a move is stepped through `step_to()`.
-## The same figure as `UnitMover.seconds_per_step`, which walks these same units in
-## exploration.
-@export var seconds_per_step: float = 0.25
+## `UnitMover` walks these same units in exploration off the same constant, so the figure
+## is agreed in one place rather than defaulted twice.
+@export var seconds_per_step: float = CellStep.SECONDS_PER_STEP
 
 ## The catch-up tween of the step being taken, if one is. Kept so a cell written from
 ## anywhere else can cancel it, rather than leave the artwork sliding towards a cell the
@@ -62,9 +62,9 @@ func _apply_cell() -> void:
 	position = IsoMetrics.cell_to_world(cell)
 
 
-## One cell, taken the way `UnitMover._step` takes one: the cell is set first -- that is
-## the move, and the grid knows about it immediately -- and then the artwork is put back
-## where it was and tweened across to catch up. Await it to walk a route a step at a time.
+## One cell, taken through `CellStep` -- the same helper `UnitMover` steps a hub walk with,
+## so the snap-rewind-tween order is written down once. Await it to walk a route a step at
+## a time.
 ##
 ## This is what a walk goes through instead of writing `cell` directly. `MoveCommand` does
 ## write it directly and `CombatManager` resolves a whole turn inside one frame, so in
@@ -73,16 +73,11 @@ func _apply_cell() -> void:
 ## than letting the one write teleport the fighter.
 func step_to(to: Vector2i) -> void:
 	face(to - cell)
-	var from_position := position
-	cell = to
-	var to_position := position
-	# Nothing to catch up: a unit outside the tree has no tween to wait on, and a step
-	# that does not move is a facing change.
-	if not is_inside_tree() or from_position.is_equal_approx(to_position):
+	# The cell write inside `start()` runs `_apply_cell()`, which kills whatever tween was
+	# in flight, so the assignment has to come after it rather than before.
+	_move_tween = CellStep.start(self, to, seconds_per_step)
+	if _move_tween == null:
 		return
-	position = from_position
-	_move_tween = create_tween()
-	_move_tween.tween_property(self, ^"position", to_position, seconds_per_step)
 	await _move_tween.finished
 
 
