@@ -1,11 +1,8 @@
 [gd_scene format=3 uid="uid://7ehj0j2ondhr"]
 
 [ext_resource type="Script" uid="uid://bu1rgsicy11jt" path="res://entities/character.gd" id="1_char"]
-[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="2_vcqk5"]
 
 [node name="Character" type="Node3D" unique_id=341970074]
 script = ExtResource("1_char")
 
 [node name="SelectionMarker" type="MeshInstance3D" parent="." unique_id=1554917587]
-
-[node name="CharacterVisuals" parent="." unique_id=1160024994 instance=ExtResource("2_vcqk5")]

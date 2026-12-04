@@ -2,6 +2,7 @@
 
 [ext_resource type="Texture2D" uid="uid://n33ww2l4m40t" path="res://common/assets/characters/hero/sprite_sheets/hero_idle.png" id="1_e6kgu"]
 [ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/sprite_sheets/archer_attack.png" id="2_insk0"]
+[ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/sprite_sheets/archer_death.png" id="3_insk0"]
 [ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/sprite_sheets/archer_hurt.png" id="3_km70r"]
 [ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/sprite_sheets/archer_idle.png" id="4_p2hb7"]
 [ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/sprite_sheets/archer_walk.png" id="5_yombl"]
@@ -287,10 +288,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("3_insk0")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -299,10 +300,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -311,10 +312,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_vaisa"]
@@ -339,10 +340,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("3_insk0")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -351,10 +352,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -363,10 +364,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_ppoqe"]
@@ -391,10 +392,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("3_insk0")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -403,10 +404,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -415,10 +416,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_nhh2u"]
@@ -443,10 +444,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("3_insk0")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -455,10 +456,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -467,10 +468,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_hd88v"]

@@ -28,7 +28,7 @@ var has_action: bool = false
 var has_bonus_action: bool = false
 var moves_left: int = 0
 ## The look, made from `data.visual` by setup(). Only listens to this node.
-var visual: CharacterVisuals
+var visuals: CharacterVisuals
 
 func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_side: bool = true) -> void:
 	data = from
@@ -115,15 +115,17 @@ func pay(cost: AbilityData.Cost) -> void:
 	
 
 func _mount_visual(scene: PackedScene) -> void:
-	if visual != null:
-		visual.queue_free()
-		visual = null
-	# No visual yet = the base scene, whose empty IsoSprite3D draws FakeArt.
-	var node := (scene if scene != null else DEFAULT_VISUAL).instantiate()
-	visual = node as CharacterVisuals
-	if visual == null:
-		push_error("Character %s: visual scene root must be a CharacterVisual" % name)
+	if visuals != null:
+		visuals.queue_free()
+		visuals = null
+	if scene == null:
+		push_warning("Character %s has no visual: set `visual` on its CharacterDefinition" % name)
+		return
+	var node := scene.instantiate()
+	visuals = node as CharacterVisuals
+	if visuals == null:
+		push_error("Character %s: visual scene root must be a CharacterVisuals" % name)
 		node.free()
 		return
-	add_child(visual)
-	visual.bind(self)
+	add_child(visuals)
+	visuals.bind(self)
