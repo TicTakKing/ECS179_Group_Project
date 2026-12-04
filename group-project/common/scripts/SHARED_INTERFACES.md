@@ -16,6 +16,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |
 | CellCursor | Combat / exploration | `EventBus.cell_clicked(cell, info)`, `cell_hovered(cell, info)`, `cell_hover_cleared` |
 | Boss cell | GameManager | `start_boss_encounter()` |
+| Recruiting an NPC in the world (#50) | PartyFollow | `add_follower(unit)` puts the NPC's world body at the back of the line, `remove_follower(unit)` takes it out |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
 | Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |

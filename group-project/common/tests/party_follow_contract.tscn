@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://common/tests/party_follow_contract.gd" id="1_party_follow_contract"]
+
+[node name="PartyFollowContract" type="Node"]
+script = ExtResource("1_party_follow_contract")
