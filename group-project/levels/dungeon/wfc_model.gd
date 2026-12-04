@@ -24,14 +24,8 @@ func _init(template : Image, width : int, height : int, size : int) -> void:
 	analyzer = PatternAnalyzer.new(template, kernel_size)
 
 
-func run(limit : int, generator_seed : int = 0)-> bool:
+func run(limit : int, rng : RandomNumberGenerator)-> bool:
 	_initialize_values()
-	
-	var rng := RandomNumberGenerator.new()
-	if generator_seed == 0:
-		rng.randomize()
-	else:
-		rng.seed = generator_seed
 	
 	for s in range(0, limit):
 		var node := _select_next_node(rng)

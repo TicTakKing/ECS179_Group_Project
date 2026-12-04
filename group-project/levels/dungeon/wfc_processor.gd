@@ -50,18 +50,18 @@ func set_inputs(input_image: Image, kernel_size : int):
 	mutex.unlock()
 
 
-func generate(width : int, height : int, processor_seed : int):
-	model_thread.start(_generate.bind(_input_image, _kernel_size, width, height, processor_seed))
+func generate(width : int, height : int, seed : int):
+	model_thread.start(_generate.bind(_input_image, _kernel_size, width, height, seed))
 
 
-func _generate(template : Image, size : int, width : int, height : int, processor_seed : int):
+func _generate(template : Image, size : int, width : int, height : int, seed : int):
 	mutex.lock()
 	var wfcmodel := WFCModel.new(template, width, height, size)
 	var rng = RandomNumberGenerator.new()
-	rng.seed = processor_seed
+	rng.seed = seed
 	var success := false
 	while not success:
-		success = wfcmodel.run(width * height, rng.randi() | 1)
+		success = wfcmodel.run(width * height, rng)
 	
 	_output_image = Image.create_empty(width, height, false, Image.FORMAT_RGBAF)
 	_output_image.copy_from(wfcmodel.output_image)
