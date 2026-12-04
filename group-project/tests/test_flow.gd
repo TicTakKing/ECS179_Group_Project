@@ -30,6 +30,7 @@ func _initialize() -> void:
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
 	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
 	AIPortScript = load("res://combat/ai_port.gd")
+	_let_the_ai_play_the_party()
 
 	_test_ability_rules()
 	_test_turn_resources()
@@ -52,6 +53,31 @@ func _initialize() -> void:
 
 	print("Flow tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	quit(1 if _failures > 0 else 0)
+
+
+## Most of the fight tests below wait for a battle to resolve itself, and there is nobody
+## here to take a player's turn. A shipped run hands those turns to the player -- `main.tscn`
+## sets `CombatHud.drive_player_turns` and `combat.tscn` sets `auto_play_party = false` --
+## so the suite has to ask for an auto-playing party rather than inherit one. Without this,
+## every `_wait_until_not_combat()` spins out its 200 tries while the manager waits on input
+## that never comes.
+##
+## The HUD is the half that has to be turned off, and it has to go first: `CombatHud`
+## re-asserts `auto_play_party = false` on the manager whenever it is driving turns, so
+## setting the manager's flag alone is overwritten the moment the next fight starts.
+##
+## Call this again after anything that reloads `main.tscn`, which rebuilds both nodes on
+## the scene's own defaults. `_test_player_turn_api` is the exception and drives a player
+## turn deliberately, so it sets the flags the other way itself.
+func _let_the_ai_play_the_party() -> void:
+	var hud := current_scene.get_node_or_null("UI/CombatHud")
+	var combat := current_scene.get_node_or_null("Combat")
+	if hud == null or combat == null:
+		push_error("FAIL: no CombatHud or Combat node to configure")
+		_failures += 1
+		return
+	hud.drive_player_turns = false
+	combat.auto_play_party = true
 
 
 func _check(passed: bool, label: String) -> void:
@@ -400,6 +426,8 @@ func _test_restart_game() -> void:
 	_check(party.members.size() == 1 and party.members[0].hp == party.members[0].max_hp, "restart resets the party")
 	var menus := current_scene.get_node("UI/Menus")
 	_check(not menus.get_node("GameOverMenu").visible, "menus hidden after restart")
+	# The reload built a fresh `Combat` on the scene's own defaults.
+	_let_the_ai_play_the_party()
 
 
 func _test_player_turn_api() -> void:
