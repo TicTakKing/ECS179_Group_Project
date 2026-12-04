@@ -79,7 +79,7 @@ flowchart TB
 
     subgraph hudlayer["UI — CanvasLayer"]
       HUD["CombatHud<br/>turn order, unit, abilities, hover"]
-      MEN["Menus<br/>pause / game over / victory"]
+      MEN["Menus<br/>main menu / pause / game over / victory"]
       DB["DialogueBox"]
     end
   end
@@ -126,7 +126,8 @@ group-project/
   common/scripts/             InputController, DialogueRunner, IsoMetrics, PathGrid, Roll
   common/scripts/SHARED_INTERFACES.md   the contract between tracks — read before adding a signal
   common/scenes/main.tscn     the scene that runs
-  common/shaders/             tile, billboard, selection marker, grid overlay
+  common/shaders/             tile, billboard, selection marker, grid overlay,
+                              iso_mesh.tres (drop-on material for any new mesh)
   levels/                     camera_rig.gd, unit_mover.gd, world.tscn
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
   levels/dungeon/             stub for Alex's generator; fills DungeonData
@@ -148,7 +149,7 @@ Characters are data, not subclasses: one `Character` scene configured from a
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `f8da056` on 2026-12-04.
+> commit/date below in the same commit. Last checked against `269dccd` on 2026-12-04.
 
 # External Code, Ideas, and Structure #
 
