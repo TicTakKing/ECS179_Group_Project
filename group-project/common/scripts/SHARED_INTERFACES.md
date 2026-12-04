@@ -19,6 +19,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
 | Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
+| CombatManager | UI / combat view | `EventBus.fighters_joined(fighters)` when fighters enter a fight under way, such as a boss's adds, already in `turn_order()` |
 | Audio #15 | AudioManager | drop files at `res://audio/music/<key>.ogg` / `res://audio/sfx/<key>.ogg` |
 | Anyone adding abilities | AbilityData / CharacterStats | new `.tres` in `combat/abilities/` (cost, dice, stat, range); add it to a preset in `entities/stats/` and set per-dungeon `uses` there |
 | InputController | Everyone | single owner of raw input — subscribe, never read `Input` or add `_input` |
@@ -28,6 +29,8 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Anything that tweens | InputController | `lock(reason)` / `release(reason)` while a tween or transition owns the screen |
 
 Encounter dict keys: `id`, `enemies` (`id`, `name`, `stats` as a `CharacterStats` preset from `entities/stats/`), `is_boss`.
+An enemy entry can also carry `adds`, more enemy entries it calls once, at the end of the turn that drops it to `adds_at`
+(a fraction of its max HP, 0.5 when left out).
 
 Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `pause`,
 `select`, `camera_rotate_*`, `camera_zoom_*`. Bind to the action, never to a keycode, and

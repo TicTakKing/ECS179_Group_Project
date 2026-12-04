@@ -8,6 +8,8 @@ const AIPortScript := preload("res://combat/ai_port.gd")
 const MoveCommandScript := preload("res://combat/commands/move_command.gd")
 const AbilityCommandScript := preload("res://combat/commands/ability_command.gd")
 const TURN_DELAY_SEC := 0.2
+## Steps from the calling enemy an add may land, so adds arrive beside it rather than across the field
+const ADD_REACH := 3
 
 signal _player_turn_ended
 
@@ -31,6 +33,8 @@ var _done_this_round: Dictionary[Character, bool] = {}
 var _last_position: int = -1
 ## Where the current fighter stood before each move this turn, for undo. Cleared once they act.
 var _move_history: Array[Dictionary] = []
+## Adds waiting on an enemy's HP, by that enemy: at (fraction of its max HP) and enemies (entries to spawn)
+var _pending_adds: Dictionary[Character, Dictionary] = {}
 
 
 func _ready() -> void:
@@ -88,6 +92,8 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 				_take_turn(actor)
 		_done_this_round[actor] = true
 		current_actor = null
+		# Between turns, so adds never arrive in the middle of someone's move
+		_call_adds()
 		EventBus.combat_state_changed.emit()
 		# process_always=false: the timer freezes while the game is paused.
 		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
@@ -276,12 +282,57 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 	var specs: Array = encounter_data.get("enemies", EncounterData.slime_default().enemies)
 	var col := 0
 	for spec in specs:
-		var data := _member_from_spec(spec)
-		var actor := CHARACTER_SCENE.instantiate() as Character
-		add_child(actor)
-		actor.setup(data, Vector2i(col, 3), false)
-		_enemies.append(actor)
+		var actor := _spawn_enemy(spec, Vector2i(col, 3))
+		if spec.has("adds"):
+			_pending_adds[actor] = {"at": float(spec.get("adds_at", 0.5)), "enemies": spec["adds"]}
 		col += 1
+
+
+func _spawn_enemy(spec: Dictionary, cell: Vector2i) -> Character:
+	var actor := CHARACTER_SCENE.instantiate() as Character
+	add_child(actor)
+	actor.setup(_member_from_spec(spec), cell, false)
+	_enemies.append(actor)
+	return actor
+
+
+## Spawns the adds of any enemy now at or under its threshold, once each, on the free cells nearest it
+## A knocked out enemy calls nothing, so a boss dropped from full in one blow brings no adds
+func _call_adds() -> void:
+	for caller in _pending_adds.keys():
+		var call: Dictionary = _pending_adds[caller]
+		if not is_instance_valid(caller) or caller.is_knocked_out():
+			_pending_adds.erase(caller)
+			continue
+		if caller.data.hp > caller.data.max_hp * call["at"]:
+			continue
+		_pending_adds.erase(caller)
+		var joined: Array[Character] = []
+		for spec in call["enemies"]:
+			var cell: Variant = _free_cell_near(caller.cell)
+			if cell == null:
+				break
+			var add := _spawn_enemy(spec, cell)
+			add.initiative = randi_range(1, 20) + add.data.stats.dexterity
+			# Positions after the slot shift by one, so the round tracker's last position moves with them
+			if _queue.add(add) <= _last_position:
+				_last_position += 1
+			joined.append(add)
+		if not joined.is_empty():
+			print("[Combat] %s calls %d adds" % [caller.name, joined.size()])
+			EventBus.fighters_joined.emit(joined)
+
+
+## Nearest walkable cell to center that no living fighter stands on, within ADD_REACH steps, null if none
+func _free_cell_near(center: Vector2i) -> Variant:
+	var taken := _cells_of_others(null)
+	for distance in range(1, ADD_REACH + 1):
+		for dx in range(-distance, distance + 1):
+			var dy := distance - absi(dx)
+			for cell: Vector2i in [center + Vector2i(dx, dy), center + Vector2i(dx, -dy)]:
+				if not taken.has(cell) and Pathfinder.is_walkable(cell):
+					return cell
+	return null
 
 
 ## An enemy entry is either {"character": CharacterDefinition} or the older {"id", "name", "stats"}.
@@ -319,3 +370,4 @@ func _clear_fighters() -> void:
 			actor.queue_free()
 	_party.clear()
 	_enemies.clear()
+	_pending_adds.clear()
