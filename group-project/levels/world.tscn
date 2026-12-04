@@ -9,6 +9,8 @@
 [ext_resource type="Script" uid="uid://i8vqqqryccdk" path="res://levels/unit_mover.gd" id="7_mover"]
 [ext_resource type="Script" uid="uid://byjcy0apourf4" path="res://levels/dungeon/dungeon_loader.gd" id="8_687qm"]
 [ext_resource type="Script" uid="uid://xu6e2iapi54n" path="res://levels/dungeon/wfc_processor.gd" id="9_lmpr0"]
+[ext_resource type="Image" uid="uid://mo5163d6cbpb" path="res://levels/dungeon/generation_template.exr" id="9_re8x6"]
+[ext_resource type="Image" uid="uid://c341q2tcyuj7o" path="res://levels/dungeon/generation_color_palette.exr" id="10_re8x6"]
 
 [sub_resource type="Environment" id="Environment_world"]
 background_mode = 1
@@ -76,6 +78,9 @@ tile_controller = NodePath("../TileController")
 
 [node name="DungeonLoader" type="Node" parent="." unique_id=1263187539]
 script = ExtResource("8_687qm")
+template = ExtResource("9_re8x6")
+color_palette = ExtResource("10_re8x6")
+generation_seed = 123456
 metadata/_custom_type_script = "uid://byjcy0apourf4"
 
 [node name="WFCProcessor" type="Node" parent="DungeonLoader" unique_id=786851327]
