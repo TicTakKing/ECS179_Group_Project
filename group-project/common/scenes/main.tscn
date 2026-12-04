@@ -39,6 +39,7 @@ mouse_filter = 2
 script = ExtResource("8_dialogue_box")
 
 [node name="CombatHud" parent="UI" instance=ExtResource("9_combat_hud")]
+drive_player_turns = true
 
 [node name="Menus" parent="UI" instance=ExtResource("7_menus")]
 

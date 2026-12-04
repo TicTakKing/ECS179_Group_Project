@@ -1,6 +1,6 @@
 ## Holds the test hooks (#38): that the four debug actions exist in the input map, that
-## `InputController` turns each into a `debug_requested` intent, and that F4 then F1 in a
-## real `main.tscn` leaves the combat HUD on screen waiting on a player turn.
+## `InputController` turns each into a `debug_requested` intent, and that F1 in a real
+## `main.tscn` leaves the combat HUD on screen waiting on a player turn.
 ##
 ##     godot --headless --path . common/tests/debug_hooks_contract.tscn
 ##
@@ -82,15 +82,15 @@ func _check_each_action_is_heard() -> void:
 			_fail("pressing '%s' emitted no debug_requested" % action)
 
 
-## The reason these exist. With the party's turns on the AI a one-on-one fight resolves
-## inside a frame and the HUD is never seen, so the hook has to hand over the turns first.
+## The reason these exist. Combat has a view to pick cells against now (#49), so the party's
+## turns ship with the HUD and F1 alone has to leave it up and waiting. F4 is what it always
+## was, a toggle; what it is for has reversed, and it is now the way to a fight that plays
+## itself in front of a tester.
 func _check_hud_comes_up() -> void:
 	if _hud.visible:
 		_fail("the HUD is visible outside combat")
-	_input.debug_requested.emit(&"debug_player_turns")
-	await get_tree().process_frame
 	if not _hud.drive_player_turns:
-		_fail("debug_player_turns did not hand the party's turns to the HUD")
+		_fail("the party's turns do not start with the HUD")
 	var combat := _main.get_node_or_null(^"Combat")
 	if combat != null and combat.auto_play_party:
 		_fail("the battle loop is still set to play the party itself")
@@ -103,6 +103,14 @@ func _check_hud_comes_up() -> void:
 		_fail("the HUD is not on screen in combat")
 	if combat != null and combat.current_actor == null:
 		_fail("the fight is not holding on an actor, so the HUD has nothing to show")
+	# Both halves have to move together, or the HUD lets go of turns the loop still waits
+	# for and the fight stalls with nobody able to play it.
+	_input.debug_requested.emit(&"debug_player_turns")
+	await get_tree().process_frame
+	if _hud.drive_player_turns:
+		_fail("debug_player_turns did not hand the party's turns back to the AI")
+	if combat != null and not combat.auto_play_party:
+		_fail("the battle loop was not handed them back")
 
 
 static func _pressed(event: InputEvent) -> InputEvent:

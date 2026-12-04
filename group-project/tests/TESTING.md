@@ -38,12 +38,20 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   button is enabled exactly when `use_ability` would accept it, an out-of-reach swing
   spends nothing, and ending the turn passes it on. Covered automatically by
   `ui/tests/combat_hud_contract.tscn` — run `godot --headless --path . ui/tests/combat_hud_contract.tscn`,
-  which exits non-zero on failure. It sets `drive_player_turns` itself; the shipped default
-  is off.
+  which exits non-zero on failure. It sets `drive_player_turns` itself; the script's default
+  is off and `main.tscn` overrides it on, now that combat has a view to pick cells against.
 - [ ] The combat HUD reads well on screen: three panels round a 640x480 edge with room for
   the fight, a legible pip row, and an armed button that reads as armed. Needs a window —
-  run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. Combat
-  has no camera yet, so the space behind the panels is empty.
+  run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. The
+  fighters behind the panels are still invisible: the enemy definitions carry no `visual`
+  (#60, #62).
+- [x] A fight has a view: the combat camera is the one in use and is framed off `IsoMetrics`,
+  the board is floor under every pixel of it, a cell under the cursor resolves to that cell
+  through `IsoMetrics.screen_to_camera`, and picking one moves the fighter whose turn it is.
+  The battlefield grid displaces the world's for the fight and hands it back afterwards.
+  Covered automatically by `common/tests/combat_view_contract.tscn` — run
+  `godot --headless --path . common/tests/combat_view_contract.tscn`, which exits non-zero on
+  failure. Run it with a window as well and it measures the rendered frame and saves it.
 - [x] The combat HUD fits the 640x480 design viewport and its panels do not overlap.
   This is the check that catches a font or margin change. Covered automatically by
   `ui/tests/layout_contract.tscn` — run `godot --headless --path . ui/tests/layout_contract.tscn`,
