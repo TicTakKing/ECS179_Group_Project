@@ -1,34 +1,31 @@
 [gd_scene format=3 uid="uid://b018wjslgodn2"]
 
 [ext_resource type="Script" uid="uid://dq3ax5lpps1ei" path="res://levels/camera_rig.gd" id="1_camera"]
-[ext_resource type="Script" path="res://levels/grid/grid_renderer.gd" id="2_grid"]
-[ext_resource type="Script" path="res://levels/grid/tile_controller.gd" id="5_tiles"]
-[ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
-[ext_resource type="Script" path="res://levels/unit_mover.gd" id="7_mover"]
+[ext_resource type="Script" uid="uid://ca1pnuh50g3hc" path="res://levels/grid/grid_renderer.gd" id="2_grid"]
 [ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
-[ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/archer_frames.tres" id="4_archer"]
+[ext_resource type="SpriteFrames" uid="uid://brwcqwuwkwguj" path="res://common/assets/characters/archer/archer_frames.tres" id="4_archer"]
+[ext_resource type="Script" uid="uid://dby8gmudp6uol" path="res://levels/grid/tile_controller.gd" id="5_tiles"]
+[ext_resource type="Script" uid="uid://oln0if4u5lx8" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
+[ext_resource type="Script" uid="uid://i8vqqqryccdk" path="res://levels/unit_mover.gd" id="7_mover"]
+[ext_resource type="Script" uid="uid://byjcy0apourf4" path="res://levels/dungeon/dungeon_loader.gd" id="8_687qm"]
+[ext_resource type="Script" uid="uid://xu6e2iapi54n" path="res://levels/dungeon/wfc_processor.gd" id="9_lmpr0"]
 
 [sub_resource type="Environment" id="Environment_world"]
 background_mode = 1
-background_color = Color(0.03, 0.035, 0.03, 1.0)
-tonemap_mode = 0
+background_color = Color(0.03, 0.035, 0.03, 1)
 ambient_light_source = 2
 ambient_light_color = Color(1, 1, 1, 1)
 ambient_light_energy = 0.18
 
 [node name="World" type="Node3D" unique_id=653338918]
 
-[node name="WorldLighting" type="WorldEnvironment" parent="." unique_id=3198472600]
+[node name="WorldLighting" type="WorldEnvironment" parent="." unique_id=-1096494696]
 environment = SubResource("Environment_world")
 
-[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472601]
-rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=-1096494695]
+transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 0, 0)
 shadow_enabled = true
 shadow_bias = 0.3
-shadow_normal_bias = 2.0
-# Single split: the scene is small and fully bounded (one screenful), so the usual
-# 4-split PSSM buys nothing and its split-boundary seams are pure downside here.
-directional_shadow_mode = 0
 directional_shadow_max_distance = 64.0
 
 [node name="CameraRig" type="Node3D" parent="." unique_id=412764477]
@@ -46,7 +43,6 @@ script = ExtResource("3_billboard")
 size_px = Vector2i(64, 64)
 body_px = Rect2i(16, 15, 32, 32)
 frames = ExtResource("4_archer")
-animation = &"idle_down"
 cell = Vector2i(10, 7)
 
 [node name="Follower" type="MeshInstance3D" parent="Characters" unique_id=1900100203]
@@ -65,15 +61,23 @@ frames = ExtResource("4_archer")
 animation = &"idle_left"
 cell = Vector2i(14, 4)
 
-[node name="TileController" type="Node" parent="." node_paths=PackedStringArray("renderer", "characters") unique_id=137734500]
+[node name="TileController" type="Node" parent="." unique_id=137734500 node_paths=PackedStringArray("renderer", "characters")]
 script = ExtResource("5_tiles")
 renderer = NodePath("../GridRenderer")
 characters = NodePath("../Characters")
 
-[node name="CellCursor" type="Node" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734501]
+[node name="CellCursor" type="Node" parent="." unique_id=137734501 node_paths=PackedStringArray("tile_controller")]
 script = ExtResource("6_cursor")
 tile_controller = NodePath("../TileController")
 
-[node name="UnitMover" type="Node3D" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734502]
+[node name="UnitMover" type="Node3D" parent="." unique_id=137734502 node_paths=PackedStringArray("tile_controller")]
 script = ExtResource("7_mover")
 tile_controller = NodePath("../TileController")
+
+[node name="DungeonLoader" type="Node" parent="." unique_id=1263187539]
+script = ExtResource("8_687qm")
+metadata/_custom_type_script = "uid://byjcy0apourf4"
+
+[node name="WFCProcessor" type="Node" parent="DungeonLoader" unique_id=786851327]
+script = ExtResource("9_lmpr0")
+metadata/_custom_type_script = "uid://xu6e2iapi54n"
