@@ -54,6 +54,7 @@ func _ready() -> void:
 	await _check_controller()
 	_check_picking()
 	await _check_ui_routing()
+	await _check_camera_routing()
 	if _failures == 0:
 		print("input contract: all checks passed")
 	else:
@@ -335,6 +336,39 @@ func _press(action: StringName) -> void:
 	Input.parse_input_event(event)
 
 
+func _tap_action(action: StringName) -> void:
+	var down := InputEventAction.new()
+	down.action = action
+	down.pressed = true
+	Input.parse_input_event(down)
+	var up := InputEventAction.new()
+	up.action = action
+	up.pressed = false
+	Input.parse_input_event(up)
+
+
+func _click_screen(pos: Vector2) -> void:
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = pos
+	down.global_position = pos
+	Input.parse_input_event(down)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = pos
+	up.global_position = pos
+	Input.parse_input_event(up)
+
+
+func _await_yaw_landing(rig: CameraRig, timeout_sec: float = 3.0) -> bool:
+	var deadline := Time.get_ticks_msec() + roundi(timeout_sec * 1000.0)
+	while rig.is_rotating() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	return not rig.is_rotating()
+
+
 ## A real gamepad button, pressed and let go. The release matters: `Input` holds the action
 ## down until it arrives, and a button that is never released is a button that cannot be
 ## pressed a second time.
@@ -446,3 +480,181 @@ func _check_ui_routing() -> void:
 		"pad B closes pause and drops menu focus"
 	)
 	main.queue_free()
+
+
+## End-to-end camera routing against `main.tscn`: zoom and yaw-rotation actions go through
+## `InputController` to `World/CameraRig`, yaw turns hold `CameraRig.LOCK_ROTATE` until
+## `yaw_landed`, and controller locks block camera actions.
+func _check_camera_routing() -> void:
+	print("-- camera routing")
+	await get_tree().process_frame
+	var main := MAIN.instantiate()
+	add_child(main)
+	await get_tree().process_frame
+
+	var controller := main.get_node_or_null(^"InputController") as InputController
+	var rig := main.get_node_or_null(^"World/CameraRig") as CameraRig
+	var camera := main.get_node_or_null(^"World/CameraRig/Camera3D") as Camera3D
+	_expect(
+		controller != null and rig != null and camera != null,
+		"main provides InputController and World/CameraRig"
+	)
+	if controller == null or rig == null or camera == null:
+		main.queue_free()
+		await get_tree().process_frame
+		return
+
+	_expect(
+		camera.current and controller.context == InputController.Context.EXPLORATION,
+		"World/CameraRig owns the live camera in EXPLORATION"
+	)
+
+	# Zoom in / out by ZOOM_STEP and clamp within [ZOOM_MIN, ZOOM_MAX].
+	var start_zoom := rig.zoom
+	_tap_action(&"camera_zoom_in")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, start_zoom + CameraRig.ZOOM_STEP),
+		"camera_zoom_in steps zoom up by ZOOM_STEP (got %.2f)" % rig.zoom
+	)
+	_tap_action(&"camera_zoom_out")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, start_zoom),
+		"camera_zoom_out steps zoom back down by ZOOM_STEP (got %.2f)" % rig.zoom
+	)
+
+	var steps_to_max := roundi((CameraRig.ZOOM_MAX - rig.zoom) / CameraRig.ZOOM_STEP) + 2
+	for _i in steps_to_max:
+		_tap_action(&"camera_zoom_in")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, CameraRig.ZOOM_MAX),
+		"repeated camera_zoom_in clamps at ZOOM_MAX (got %.2f)" % rig.zoom
+	)
+
+	var steps_to_min := roundi((CameraRig.ZOOM_MAX - CameraRig.ZOOM_MIN) / CameraRig.ZOOM_STEP) + 2
+	for _i in steps_to_min:
+		_tap_action(&"camera_zoom_out")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, CameraRig.ZOOM_MIN),
+		"repeated camera_zoom_out clamps at ZOOM_MIN (got %.2f)" % rig.zoom
+	)
+
+	var steps_to_default := roundi((1.0 - rig.zoom) / CameraRig.ZOOM_STEP)
+	for _i in steps_to_default:
+		_tap_action(&"camera_zoom_in")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, 1.0),
+		"zoom steps back to 1.0 before rotation checks (got %.2f)" % rig.zoom
+	)
+
+	# Yaw rotation right/left, LOCK_ROTATE holding, exploration intent suppression, and yaw_landed.
+	var landed_steps: Array[int] = []
+	var locked_on_landing: Array[bool] = []
+	rig.yaw_landed.connect(func(step: int) -> void:
+		landed_steps.append(step)
+		locked_on_landing.append(controller.active_locks().has(CameraRig.LOCK_ROTATE))
+	)
+	var click_cells: Array[Vector2i] = []
+	controller.cell_selected.connect(func(cell: Vector2i) -> void:
+		click_cells.append(cell)
+	)
+	var screen_center := get_viewport().get_visible_rect().size * 0.5
+
+	_tap_action(&"camera_rotate_right")
+	await get_tree().process_frame
+	_expect(
+		rig.yaw_steps == 1 and rig.is_rotating(),
+		"camera_rotate_right starts a 1-step turn (yaw_steps=%d)" % rig.yaw_steps
+	)
+	_expect(
+		controller.active_locks().has(CameraRig.LOCK_ROTATE),
+		"turning holds CameraRig.LOCK_ROTATE in InputController.active_locks()"
+	)
+
+	# Exploration intents (cell_selected and camera zoom) are suppressed mid-turn.
+	var zoom_mid_turn := rig.zoom
+	_click_screen(screen_center)
+	_tap_action(&"camera_zoom_in")
+	await get_tree().process_frame
+	_expect(
+		click_cells.is_empty(),
+		"cell_selected is suppressed while LOCK_ROTATE is held during a turn"
+	)
+	_expect(
+		is_equal_approx(rig.zoom, zoom_mid_turn),
+		"camera zoom is suppressed while LOCK_ROTATE is held during a turn"
+	)
+
+	_expect(await _await_yaw_landing(rig), "camera_rotate_right turn lands")
+	_expect(
+		landed_steps == [1],
+		"yaw_landed fires with step 1 (got %s)" % [landed_steps]
+	)
+	_expect(
+		locked_on_landing == [false]
+			and not controller.active_locks().has(CameraRig.LOCK_ROTATE)
+			and not controller.is_locked(),
+		"LOCK_ROTATE is released when yaw_landed fires"
+	)
+
+	# Exploration intents work again after the turn finishes.
+	_click_screen(screen_center)
+	await get_tree().process_frame
+	_expect(
+		click_cells.size() == 1,
+		"cell_selected works again once the turn finishes (got %s)" % [click_cells]
+	)
+
+	# Rotate left back to 0.
+	_tap_action(&"camera_rotate_left")
+	await get_tree().process_frame
+	_expect(
+		rig.yaw_steps == 0
+			and rig.is_rotating()
+			and controller.active_locks().has(CameraRig.LOCK_ROTATE),
+		"camera_rotate_left turns back a quarter step and holds LOCK_ROTATE"
+	)
+	_expect(await _await_yaw_landing(rig), "camera_rotate_left turn lands")
+	_expect(
+		landed_steps == [1, 0] and not controller.is_locked(),
+		"camera_rotate_left fires yaw_landed(0) and releases LOCK_ROTATE"
+	)
+
+	# External InputController lock blocks camera zoom and rotation.
+	controller.lock(&"test_camera_lock")
+	var locked_zoom := rig.zoom
+	var locked_yaw := rig.yaw_steps
+	_tap_action(&"camera_zoom_in")
+	_tap_action(&"camera_zoom_out")
+	_tap_action(&"camera_rotate_right")
+	_tap_action(&"camera_rotate_left")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, locked_zoom)
+			and rig.yaw_steps == locked_yaw
+			and not rig.is_rotating(),
+		"InputController lock prevents camera zoom and rotation"
+	)
+	_expect(
+		controller.active_locks() == [&"test_camera_lock"],
+		"blocked rotation leaves active_locks() with only the external lock"
+	)
+	controller.release(&"test_camera_lock")
+	_expect(not controller.is_locked(), "releasing the external lock unlocks InputController")
+
+	_tap_action(&"camera_zoom_in")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, locked_zoom + CameraRig.ZOOM_STEP),
+		"camera zoom responds again after external lock release"
+	)
+	_tap_action(&"camera_zoom_out")
+	await get_tree().process_frame
+
+	main.queue_free()
+	await get_tree().process_frame
+	_expect(not is_instance_valid(main), "main is cleanly freed after camera routing check")
