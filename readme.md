@@ -34,14 +34,14 @@ Two views of how the game is wired: what is alive at runtime, and the path a sin
 takes through it. Godot's project root is [`group-project/`](group-project/), so every
 `res://` path below is relative to that folder.
 
-### What is alive at runtime
+## What is alive at runtime
 
 Five autoloads exist for the whole run. `main.tscn` is the only scene that is ever loaded:
-`Main` does not swap scenes, it shows one of its two branches and hides the other.
+`Main` keeps both branches mounted and toggles visibility between them.
 
 ```mermaid
 flowchart TB
-  subgraph auto["Autoloads — alive for the whole run"]
+  subgraph auto["Autoloads: alive for the whole run"]
     GM["GameManager<br/>states + TRANSITIONS"]
     EB["EventBus<br/>signals only, no logic"]
     PM["PartyManager<br/>roster, snapshot, retry"]
@@ -49,12 +49,12 @@ flowchart TB
     AU["AudioManager"]
   end
 
-  subgraph scene["main.tscn — the only scene that runs"]
+  subgraph scene["main.tscn: the only scene that runs"]
     MAIN["Main"]
     IN["InputController<br/>sole owner of raw input"]
     DR["DialogueRunner<br/>recruit / fight"]
 
-    subgraph world["World — levels/world.tscn"]
+    subgraph world["World: levels/world.tscn"]
       TC["TileController<br/>owns the world GridModel"]
       GR["GridRenderer"]
       CR1["CameraRig<br/>45° ortho + zoom"]
@@ -64,7 +64,7 @@ flowchart TB
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
 
-    subgraph fight["Combat — combat/combat.tscn"]
+    subgraph fight["Combat: combat/combat.tscn"]
       CM["CombatManager<br/>turns, budgets, win/lose"]
       TQ["TurnQueue"]
       CQ["CommandQueue<br/>Move / Ability / Wait"]
@@ -78,7 +78,7 @@ flowchart TB
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 
-    subgraph hudlayer["UI — CanvasLayer"]
+    subgraph hudlayer["UI: CanvasLayer"]
       HUD["CombatHud<br/>turn order, unit, abilities, hover"]
       MEN["Menus<br/>main menu / pause / game over / victory"]
       DB["DialogueBox"]
@@ -96,7 +96,7 @@ flowchart TB
   EB -->|"transition_requested"| TR
 ```
 
-### The path a click takes
+## The path a click takes
 
 `InputController` is the only node that reads `Input`. It publishes intents, `CellCursor`
 resolves them against whichever `GridModel` is current, and from there a click or hover is
@@ -123,13 +123,13 @@ flowchart TB
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
 
-### Where things live
+## Where things live
 
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
   common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, Roll
-  common/scripts/SHARED_INTERFACES.md   the contract between tracks — read before adding a signal
+  common/scripts/SHARED_INTERFACES.md   the contract between tracks (read before adding a signal)
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash), selection marker, grid overlay,
                               transition (fade/wipe), iso_mesh.tres (drop-on material for any new mesh)
@@ -144,12 +144,11 @@ group-project/
   entities/stats/*.tres       stat presets and their ability lists
   dialogue/*.json             conversation trees; rook and mira are recruitable
   ui/                         theme/, hud/, menus, tooltip/, dice/, pause/
-  */tests/*_contract.gd       headless (and windowed) contract suites — see tests/TESTING.md
+  */tests/*_contract.gd       headless (and windowed) contract suites (see tests/TESTING.md)
 ```
 
-Characters are data, not subclasses: one `Character` scene configured from a
-`CharacterDefinition` plus a `CharacterStats` preset, which is why `slime.tres` and
-`boss.tres` need no scenes of their own.
+One `Character` scene handles every character by loading a `CharacterDefinition` and a
+`CharacterStats` preset, so `slime.tres` and `boss.tres` need no separate scenes.
 
 > **Keep these diagrams current.** They are documentation of how the game is wired, and a
 > stale diagram costs more than no diagram. If you rename a node, move a system between
@@ -165,8 +164,8 @@ If you used tutorials or other intellectual guidance to create aspects of your p
 
 Known so far, to be completed and licensed properly:
 
-- CraftPix 32x32 four-direction character packs (purchased) -- the character art
-- Epic RPG World Old Prison tileset (purchased) -- environment art
+- CraftPix 32x32 four-direction character packs (purchased): the character art
+- Epic RPG World Old Prison tileset (purchased): environment art
 - Macie's UI sheets and the Simplified Gothic font, under
   [`group-project/ui/assets/`](group-project/ui/assets/) and
   [`group-project/common/assets/`](group-project/common/assets/); the font's licence is at
@@ -190,11 +189,11 @@ using the template further down; a role title or a feature list is not evidence 
 
 Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
 
-- [`group-project/ui/theme/`](group-project/ui/theme/) -- one `Theme` registered as
+- [`group-project/ui/theme/`](group-project/ui/theme/): one `Theme` registered as
   `gui/theme/custom`, so every Control inherits it and nothing needs a `theme_override_*`
-- [`group-project/ui/hud/`](group-project/ui/hud/) -- turn order bar, unit panel, ability
+- [`group-project/ui/hud/`](group-project/ui/hud/): turn order bar, unit panel, ability
   bar with uses pips, hover step-cost/target readout, End turn
-- [`group-project/ui/tooltip/`](group-project/ui/tooltip/) -- tooltips composed from live
+- [`group-project/ui/tooltip/`](group-project/ui/tooltip/): tooltips composed from live
   data, re-composing while open
 
 ### Sub-Role
@@ -203,31 +202,31 @@ Input handling, camera setup, character movement, graphics, and performance. See
 [`AGENTS.md`](AGENTS.md) for the area split.
 
 - [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd)
-- [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd) -- click a
+- [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd): click a
   unit, click a cell, and it walks there
-- [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd) -- orthographic
+- [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd): orthographic
   45-degree camera rig (`IsoMetrics`), clamped discrete zoom, damped follow, and teleport snap
 - [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd),
   [`group-project/combat/battlefield.gd`](group-project/combat/battlefield.gd),
   [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd), and
-  [`group-project/common/shaders/grid_overlay.gdshader`](group-project/common/shaders/grid_overlay.gdshader)
-  -- combat camera view, terrain-only battlefield floor, and single-mesh move/path/hover overlay
+  [`group-project/common/shaders/grid_overlay.gdshader`](group-project/common/shaders/grid_overlay.gdshader):
+  combat camera view, terrain-only battlefield floor, and single-mesh move/path/hover overlay
 - [`group-project/common/shaders/selection_marker.gdshader`](group-project/common/shaders/selection_marker.gdshader)
 - [`group-project/common/shaders/transition.gdshader`](group-project/common/shaders/transition.gdshader) and
-  [`group-project/common/scripts/transition_controller.gd`](group-project/common/scripts/transition_controller.gd)
-  -- full-screen fade and directional dungeon-entry wipe driven from `EventBus.transition_requested`
+  [`group-project/common/scripts/transition_controller.gd`](group-project/common/scripts/transition_controller.gd):
+  full-screen fade and directional dungeon-entry wipe driven from `EventBus.transition_requested`
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
-  [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader)
-  -- hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
-- [`group-project/entities/character.gd`](group-project/entities/character.gd) -- `IsoMetrics`
+  [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
+  hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
+- [`group-project/entities/character.gd`](group-project/entities/character.gd): `IsoMetrics`
   cell placement and `step_to()` / `walk_path()`
 - [`group-project/export_presets.cfg`](group-project/export_presets.cfg) and
-  [`group-project/common/tests/perf_budget_contract.gd`](group-project/common/tests/perf_budget_contract.gd)
-  -- Web export test/doc exclusion filter, single-mesh draw checks, and 60 FPS budget contract
+  [`group-project/common/tests/perf_budget_contract.gd`](group-project/common/tests/perf_budget_contract.gd):
+  Web export test/doc exclusion filter, single-mesh draw checks, and 60 FPS budget contract
 
 ### Contributions outside of roles.
 
-- [`group-project/ui/tests/state_rig.tscn`](group-project/ui/tests/state_rig.tscn) -- a
+- [`group-project/ui/tests/state_rig.tscn`](group-project/ui/tests/state_rig.tscn): a
   tester rig that hosts the real `main.tscn` and routes through `GameManager.TRANSITIONS`
   to reach every state, plus a viewer for the UI sheets
 - F1-F4 debug hooks, the only way into combat in a normal run; scaffolding, marked for
@@ -276,7 +275,7 @@ Input handling, camera setup, character movement, graphics, and performance. See
 ### Contributions outside of roles.
 ### Joint contributions.
 
-<!-- ROSTER TO CONFIRM: the four above are the GitHub accounts that have authored commits
+<!-- ROSTER TO CONFIRM: the four above are the GitHub accounts that have pushed commits
      or opened pull requests. The branches `Macie`, `Alex` and `Coco` exist with no distinct
      commit author of their own, so whoever those belong to needs a section here too.
      Macie is credited for the UI art and the character packs throughout SPEC and the
