@@ -96,6 +96,8 @@ func _ready() -> void:
 			rig.bind_input(input)
 		if not rig.zoom_changed.is_connected(_on_rig_zoom_changed):
 			rig.zoom_changed.connect(_on_rig_zoom_changed)
+		if not rig.yaw_turning.is_connected(_on_rig_yaw_turning):
+			rig.yaw_turning.connect(_on_rig_yaw_turning)
 	_hud = get_node_or_null(hud_path) as CombatHud
 	if _hud != null and _hud.has_signal(&"ability_armed_changed"):
 		_hud.ability_armed_changed.connect(_on_ability_armed_changed)
@@ -449,6 +451,19 @@ func _process(_delta: float) -> void:
 
 
 func _on_rig_zoom_changed(_new_zoom: float) -> void:
+	_cover_the_view()
+
+
+## A quarter turn swaps which board axis is across the screen, so a board that was wide
+## enough may not be deep enough. Same answer as a zoom step, and for the same reason the rig
+## announces both before it re-clamps: grow the floor first, so the clamp reads the board the
+## view is about to need rather than the one it had.
+func _on_rig_yaw_turning(_to_steps: int) -> void:
+	_cover_the_view()
+
+
+## Grows the board to cover whatever the camera can now see from where it is.
+func _cover_the_view() -> void:
 	if _framing or not _framed or not GameManager.is_state(GameManager.State.COMBAT):
 		return
 	if battlefield != null and rig != null:

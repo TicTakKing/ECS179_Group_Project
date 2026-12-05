@@ -63,6 +63,8 @@ func _ready() -> void:
 	await _check_the_gesture_reaches_the_fight()
 	await _check_reachable_highlight_updates_and_clears()
 	_check_zoom_is_clamped_and_discrete()
+	await _check_the_view_turns_without_eating_input()
+	_check_the_camera_stays_on_the_board()
 	_check_wide_roster_fits_and_picks()
 	await _check_ordinary_fight_stays_calm()
 	await _check_damped_follow_tracks_walking_fighter()
@@ -216,11 +218,18 @@ func _check_the_fight_is_on_screen() -> void:
 			_battlefield.model.is_walkable(cell),
 			"with floor under it, wherever it is"
 		)
-	(_view.rig as CameraRig).focus = stale
+	# The bounds come off for the mutation. The pan clamp (#77) will not let the camera be
+	# parked on a board it is no longer over, which is the whole point of it -- so with it in
+	# force the old focus is unreachable and this would pass without proving anything.
+	var rig := _view.rig as CameraRig
+	var kept: Rect2i = rig.bounds
+	rig.bounds = Rect2i()
+	rig.focus = stale
 	var all_off := true
 	for cell: Vector2i in moved:
 		all_off = all_off and not _on_screen(cell)
 	_expect(all_off, "and without the camera following, it would be off screen entirely")
+	rig.bounds = kept
 
 	# Put the view back on the real fight, for the checks below.
 	_view.frame_cells(_view.fighter_cells())
@@ -485,6 +494,86 @@ func _check_zoom_is_clamped_and_discrete() -> void:
 	_input.camera_zoom_requested.emit(-1)
 	_expect(is_equal_approx(rig.zoom, 1.0), "InputController zoom_out steps back to 1.0")
 	_view.frame_cells(_view.fighter_cells())
+
+
+## Turning the view during a fight (#77). The rotate intent reaches every rig the same way
+## the zoom intent does, so the hidden world rig has to sit it out, and the lock the turn
+## takes has to come back: a leaked one kills world input for the rest of the session and
+## `pause` is the only intent that still answers.
+func _check_the_view_turns_without_eating_input() -> void:
+	print("-- the view turns in 90-degree steps, and gives input back")
+	var rig := _view.rig as CameraRig
+	var world_rig := _world.get_node(^"CameraRig") as CameraRig
+	var focus_before: Vector3 = rig.focus
+	var world_yaw_before: int = world_rig.yaw_steps
+
+	_input.camera_rotate_requested.emit(1)
+	_expect(rig.is_rotating(), "a rotate intent turns the fight's camera")
+	_expect(_input.is_locked(), "and holds world input off while it swings")
+	_expect(world_rig.yaw_steps == world_yaw_before, "while the hidden world rig ignores it")
+	var deadline := Time.get_ticks_msec() + 3000
+	while rig.is_rotating() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	_expect(not rig.is_rotating() and rig.yaw_steps == 1, "the turn lands on the next step")
+	_expect(not _input.is_locked(), "and the lock comes back, so the fight is still playable")
+	_expect(
+		rig.visible_size().is_equal_approx(Vector2(IsoMetrics.ORTHO_HEIGHT, IsoMetrics.ORTHO_WIDTH)),
+		"the view now covers the board's depth across the screen, not its width"
+	)
+	_expect(
+		_battlefield.model.rect.size.x >= rig.visible_tiles().x
+		and _battlefield.model.rect.size.y >= rig.visible_tiles().y,
+		"turning expands the floor to cover the rotated view (%s >= %s)"
+		% [_battlefield.model.rect.size, rig.visible_tiles()]
+	)
+	_expect(_view_is_on_the_board(rig), "the rotated view stays completely on the board")
+	_expect(
+		_view.overlay.model == _battlefield.model,
+		"and the reach overlay tracks the rotated floor model"
+	)
+
+	# Back to where the rest of the contract expects it.
+	rig.yaw_steps = 0
+	_expect(not rig.is_rotating() and not _input.is_locked(), "assigning the step snaps and takes no lock")
+	rig.focus = focus_before
+	_view.frame_cells(_view.fighter_cells())
+
+
+## The pan clamp (#77) against a board that moves under it: `Battlefield` grows the floor as
+## the fight wanders, so the bounds the rig clamps to are not the ones it started with.
+func _check_the_camera_stays_on_the_board() -> void:
+	print("-- the camera stays over the board")
+	var rig := _view.rig as CameraRig
+	_expect(rig.bounds == _battlefield.model.rect, "the rig clamps to the board it was handed")
+	rig.focus = IsoMetrics.cell_to_world(Vector2i(-200, -200))
+	_expect(
+		_view_is_on_the_board(rig),
+		"a focus far off the board is pulled back onto it (%v)" % rig.focus
+	)
+
+	# The mutation: without the clamp the same write puts the view in the void, which is the
+	# failure `_check_the_frame_is_all_floor` photographs.
+	var kept: Rect2i = rig.bounds
+	rig.bounds = Rect2i()
+	rig.focus = IsoMetrics.cell_to_world(Vector2i(-200, -200))
+	_expect(not _view_is_on_the_board(rig), "and only the clamp is what stops it")
+	rig.bounds = kept
+	_view.frame_cells(_view.fighter_cells())
+	_expect(_view_is_on_the_board(rig), "re-framing leaves the whole view over the board")
+
+
+## Whether every pixel of the view has board under it. The clamp's own promise, stated in
+## cells: `Battlefield.view_rect_at` is not the measure here, because it adds an overscan
+## cell the clamp deliberately does not reserve.
+func _view_is_on_the_board(rig: CameraRig) -> bool:
+	if _battlefield.model == null:
+		return false
+	var half := rig.visible_size() * 0.5
+	var board := Rect2(Vector2(_battlefield.model.rect.position), Vector2(_battlefield.model.rect.size))
+	var seen := Rect2(Vector2(rig.focus.x, rig.focus.z) - half, half * 2.0)
+	# Grown by a thousandth of a cell: the clamp puts the view exactly on the board edge, and
+	# `Rect2.encloses` on an exact edge is at the mercy of the last bit of the subtraction.
+	return board.grow(0.001).encloses(seen)
 
 
 func _check_wide_roster_fits_and_picks() -> void:

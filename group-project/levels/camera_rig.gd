@@ -4,7 +4,15 @@
 ## view direction and never moves on its own, so animating the rig is the only way the
 ## view changes. Framing comes from `IsoMetrics`, not from editor values.
 ##
-## Yaw is still outstanding (see SPEC.md).
+## Yaw turns in whole 90-degree steps and nothing in between (#77). Two reasons, both of
+## them about pixels. The clip-space stretch in `common/shaders/iso_stretch.gdshaderinc` is
+## only exact at 45 degrees of pitch, and the one thing that keeps a cell 32x32 artwork
+## pixels at any yaw is that at a multiple of 90 both world X and world Z still land on a
+## screen axis at `IsoMetrics.PX_PER_UNIT`. At any yaw in between, neither does, so
+## `_apply_focus`'s snap to whole artwork pixels would be snapping to the wrong grid and tile
+## edges would crawl. A turn is therefore a tween between two exact steps, and the only
+## frames off the pixel grid are the ones the tween passes through -- which is also why world
+## input is held off for its duration rather than for politeness.
 ##
 ## Deliberately not `@tool`: `Camera3D.projection`, `size` and the rest are stored
 ## properties, so configuring them in the editor would bake today's numbers into
@@ -27,14 +35,35 @@ const ZOOM_STEP: float = 0.25
 const DEFAULT_FOLLOW_DAMPING: float = 10.0
 const DEFAULT_TELEPORT_CELLS: float = 2.5
 
+## Distinct yaws, and the angle between two of them.
+const YAW_STEPS: int = 4
+const YAW_STEP_DEG: float = 90.0
+
+## How long one step takes. Long enough that the player can keep track of which way the map
+## turned, short enough that it is not a cutscene -- and it is dead time, because world input
+## is locked for all of it.
+const YAW_TWEEN_SEC: float = 0.22
+
+## The `InputController` lock held for the length of a turn. Named rather than anonymous so
+## `InputController.active_locks()` says which rig is holding input down when it is held down
+## by mistake.
+const LOCK_ROTATE := &"camera_yaw"
+
 signal zoom_changed(new_zoom: float)
+## A turn to `to_steps` has started. Fired before the clamp re-runs, for the same reason
+## `zoom_changed` is: a listener that grows the level to cover the new view has to have done
+## it before the clamp decides what is in bounds.
+signal yaw_turning(to_steps: int)
+## A turn has landed on `new_steps`, exactly on the step.
+signal yaw_landed(new_steps: int)
 
 ## Point the view is centered on, in world space. Snapped to whole artwork pixels, so
-## tile edges and sprite pixels never land on a half pixel. Y is honoured, for looking
-## at raised ground. Assigning directly snaps immediately and stops any active follow/pan.
+## tile edges and sprite pixels never land on a half pixel, and pulled inside `bounds`.
+## Y is honoured, for looking at raised ground. Assigning directly snaps immediately and
+## stops any active follow/pan.
 @export var focus: Vector3 = Vector3(10.0, 0.0, 7.5):
 	set(value):
-		focus = value
+		focus = _clamp_focus(value)
 		_apply_focus()
 		if not _internal_focus_write:
 			_follow_target = null
@@ -51,8 +80,46 @@ signal zoom_changed(new_zoom: float)
 			return
 		zoom = next
 		_apply_zoom()
-		_apply_focus()
+		# The signal before the clamp, deliberately. A listener that grows the level to cover
+		# the wider view -- `CombatView` does, through `Battlefield.ensure_covers` -- has to
+		# have grown it before the clamp decides what counts as in bounds. The other order
+		# shoves the camera to the middle of a board that is about to be big enough anyway.
 		zoom_changed.emit(zoom)
+		_reclamp()
+
+## Which of the four 90-degree views is in force. `rotate_steps` is how the player changes it
+## and tweens between steps; assigning it from outside is a snap, which ends any turn under
+## way and hands back the input lock that turn was holding.
+@export_range(0, YAW_STEPS - 1, 1) var yaw_steps: int = 0:
+	set(value):
+		var next := wrapi(value, 0, YAW_STEPS)
+		if next == yaw_steps and not _rotating:
+			return
+		yaw_steps = next
+		if not _internal_yaw_write:
+			_abort_rotation()
+		# Both routes announce before they clamp, so a listener that grows the level for the
+		# swapped axes (`CombatView`) has grown it before the clamp reads it.
+		yaw_turning.emit(yaw_steps)
+		_reclamp()
+
+## The level's extent in cells, or an empty rect for "no bounds, show whatever is there".
+##
+## Learned from `EventBus.grid_ready` rather than wired by anyone, because that signal
+## already fires whenever `TileController` or `Battlefield` builds or swaps a grid, and
+## several nodes subscribe to it directly already.
+##
+## Every rig in the tree hears every grid, so while a fight is on the world's rig holds the
+## battlefield's extent and vice versa. Telling the two apart would mean a second rule about
+## which grid belongs to which scene, so the adoption stays ungated and `_reclamp` carries
+## the gate instead: a rig whose camera is not the live one records the bounds and leaves its
+## focus alone. Without that the hidden world rig would be dragged onto the battlefield every
+## time the board was republished and would come back from the fight pointing somewhere else
+## -- invisible only while the placeholder world is exactly one screenful and re-centres.
+var bounds: Rect2i = Rect2i():
+	set(value):
+		bounds = value
+		_reclamp()
 
 ## Exponential follow rate (1/s). Higher tracks tighter; <= 0 snaps immediately.
 @export var follow_damping: float = DEFAULT_FOLLOW_DAMPING
@@ -65,7 +132,8 @@ signal zoom_changed(new_zoom: float)
 ## toward the camera (`billboard_sprite.gdshader`) as a uniform, rather than having
 ## them read `INV_VIEW_MATRIX`: that matrix is the *light's* view during a shadow
 ## pass, not the main camera's, which would billboard (and shadow-cast) sprites
-## toward the light instead. Kept live for when the rig gains yaw (see SPEC.md).
+## toward the light instead. Re-read every frame, so it tracks a yaw turn through the tween
+## and not only at the two ends of it.
 static var screen_right: Vector3 = Vector3.RIGHT
 
 @onready var _camera: Camera3D = $Camera3D
@@ -75,13 +143,33 @@ var _last_target_position: Vector3 = Vector3.ZERO
 var _desired_focus: Vector3 = Vector3(10.0, 0.0, 7.5)
 var _panning: bool = false
 var _internal_focus_write: bool = false
+var _internal_yaw_write: bool = false
+
+## The controller whose input a turn holds off, and whether this rig is currently holding it.
+## The flag is what makes a double lock or a double release impossible, whichever way the
+## turn ends -- landed, aborted, or the rig taken out of the tree underneath it.
+var _input: InputController = null
+var _holding_input: bool = false
+
+var _yaw_tween: Tween = null
+var _rotating: bool = false
 
 
 func _ready() -> void:
 	_configure_camera()
+	rotation.y = yaw_radians(yaw_steps)
+	EventBus.grid_ready.connect(_on_grid_ready)
 	_set_focus_immediate(focus)
 	_desired_focus = focus
 	_update_screen_right()
+
+
+## A rig taken out of the tree or process-disabled mid-turn never reaches its tween callback,
+## and the lock it is holding would outlive it: world input dead for the rest of the session,
+## with `pause` the one intent that still answers.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_EXIT_TREE or what == NOTIFICATION_PAUSED:
+		_abort_rotation()
 
 
 func _process(delta: float) -> void:
@@ -90,6 +178,8 @@ func _process(delta: float) -> void:
 
 
 func _update_screen_right() -> void:
+	if _camera == null or not _camera.current or not is_inside_tree() or not _camera.is_inside_tree():
+		return
 	screen_right = _camera.global_transform.basis.x
 
 
@@ -107,12 +197,21 @@ func _configure_camera() -> void:
 	_camera.position = Vector3(0.0, sin(pitch), cos(pitch)) * BOOM_LENGTH
 
 
-## Binds `InputController.camera_zoom_requested` so zoom works only when this camera is live.
+## Binds `InputController.camera_zoom_requested` and `camera_rotate_requested`, and keeps the
+## controller so a turn can hold its input off. Both intents reach every rig in the tree, so
+## each one checks that it owns the live camera before acting: without that, a keypress during
+## a fight would turn the hidden world camera too, and both rigs would take the lock.
 func bind_input(input: InputController) -> void:
 	if input == null:
 		return
+	if _input != input:
+		# A rig re-bound mid-turn would otherwise hand the lock back to the wrong controller.
+		_release_input()
+		_input = input
 	if not input.camera_zoom_requested.is_connected(_on_zoom_requested):
 		input.camera_zoom_requested.connect(_on_zoom_requested)
+	if not input.camera_rotate_requested.is_connected(_on_rotate_requested):
+		input.camera_rotate_requested.connect(_on_rotate_requested)
 
 
 func _on_zoom_requested(steps: int) -> void:
@@ -120,14 +219,108 @@ func _on_zoom_requested(steps: int) -> void:
 		zoom_by(steps)
 
 
+func _on_rotate_requested(steps: int) -> void:
+	if _camera != null and _camera.current:
+		rotate_steps(steps)
+
+
 ## Adjusts zoom by `steps` discrete increments, clamped to [ZOOM_MIN, ZOOM_MAX].
 func zoom_by(steps: int) -> void:
 	self.zoom = zoom + float(steps) * ZOOM_STEP
 
 
+# -- yaw -----------------------------------------------------------------------------------
+
+## The rig's own rotation for a given step.
+static func yaw_radians(steps: int) -> float:
+	return deg_to_rad(float(wrapi(steps, 0, YAW_STEPS)) * YAW_STEP_DEG)
+
+
+func is_rotating() -> bool:
+	return _rotating
+
+
+## Turns the view by `steps` 90-degree steps about the rig's own pivot, tweened, with world
+## input held off until it lands.
+##
+## Rotating the rig is all a turn is: the rig node sits at `focus` and the `Camera3D` hangs
+## off it on the boom, so a yaw on the rig swings the camera around the point it is looking
+## at rather than orbiting the world origin.
+##
+## `yaw_steps` commits the moment the turn starts rather than when it finishes. Nothing
+## cancels a turn once it is under way, and `visible_size()` has to answer for the view the
+## player is about to have -- `Battlefield` sizes a board off it. A request arriving mid-turn
+## is dropped rather than queued: input is locked for the duration, so the only way to make
+## one is from code, and a queue would keep the camera spinning for as long as something kept
+## asking.
+func rotate_steps(steps: int) -> void:
+	if steps == 0 or _rotating or not is_inside_tree():
+		return
+	var to: float = rotation.y + deg_to_rad(float(steps) * YAW_STEP_DEG)
+	_rotating = true
+	_internal_yaw_write = true
+	self.yaw_steps = yaw_steps + steps
+	_internal_yaw_write = false
+	_hold_input()
+	_yaw_tween = create_tween()
+	(_yaw_tween.tween_property(self, ^"rotation:y", to, YAW_TWEEN_SEC)
+			.set_trans(Tween.TRANS_SINE)
+			.set_ease(Tween.EASE_IN_OUT))
+	_yaw_tween.tween_callback(_land_rotation)
+
+
+func _land_rotation() -> void:
+	_rotating = false
+	_yaw_tween = null
+	# Exactly on the step, not wherever the last interpolated frame left it. `screen_right`
+	# goes to the billboard shader as a uniform, and a sprite facing a thousandth of a degree
+	# off the camera is a sprite whose pixels no longer line up with the tile under its feet.
+	rotation.y = yaw_radians(yaw_steps)
+	_update_screen_right()
+	_release_input()
+	yaw_landed.emit(yaw_steps)
+
+
+## Ends a turn in progress without waiting for the tween, snapping to the step it was headed
+## for. The lock comes back here too, which is the whole point.
+func _abort_rotation() -> void:
+	if _yaw_tween != null:
+		if _yaw_tween.is_valid():
+			_yaw_tween.kill()
+		_yaw_tween = null
+	_rotating = false
+	rotation.y = yaw_radians(yaw_steps)
+	_release_input()
+	_update_screen_right()
+
+
+func _hold_input() -> void:
+	if _holding_input or _input == null or not is_instance_valid(_input):
+		return
+	_holding_input = true
+	_input.lock(LOCK_ROTATE)
+
+
+func _release_input() -> void:
+	if not _holding_input:
+		return
+	_holding_input = false
+	if _input != null and is_instance_valid(_input):
+		_input.release(LOCK_ROTATE)
+
+
+# -- framing -------------------------------------------------------------------------------
+
 ## Visible world-space extent (X width, Z depth on the ground plane) at the current zoom.
+##
+## The two numbers swap at an odd `yaw_steps`. The frustum is always `ORTHO_WIDTH` across the
+## screen, but at 90 or 270 degrees screen-right runs along world Z, so what is on screen
+## horizontally is the grid's depth. Callers measure the grid rather than the screen --
+## `fits_span` is handed a cell span, `Battlefield` a cell rect, the bounds clamp a cell
+## rect -- so this answers in world axes.
 func visible_size(at_zoom: float = zoom) -> Vector2:
-	return Vector2(IsoMetrics.ORTHO_WIDTH / at_zoom, IsoMetrics.ORTHO_HEIGHT / at_zoom)
+	var size := Vector2(IsoMetrics.ORTHO_WIDTH / at_zoom, IsoMetrics.ORTHO_HEIGHT / at_zoom)
+	return Vector2(size.y, size.x) if yaw_steps % 2 == 1 else size
 
 
 ## Whole-cell span needed to cover the viewport at the current zoom.
@@ -168,7 +361,7 @@ func follow(target: Node3D, snap: bool = false) -> void:
 	_follow_target = target
 	var pos := local_position_of(target)
 	_last_target_position = pos
-	_desired_focus = pos
+	_desired_focus = _clamp_focus(pos)
 	if snap:
 		_panning = false
 		_set_focus_immediate(pos)
@@ -177,9 +370,13 @@ func follow(target: Node3D, snap: bool = false) -> void:
 
 
 ## Smoothly damps `focus` toward `world_pos` without attaching a target node.
+##
+## The destination is clamped here and not only on arrival: `_step_follow` stops panning when
+## `focus` has reached `_desired_focus`, and a destination the clamp will never let `focus`
+## reach would leave `is_panning()` true forever -- which `CombatView` reads.
 func pan_to(world_pos: Vector3) -> void:
 	_follow_target = null
-	_desired_focus = world_pos
+	_desired_focus = _clamp_focus(world_pos)
 	_panning = true
 
 
@@ -215,12 +412,12 @@ func _step_follow(delta: float) -> void:
 		var target_pos := local_position_of(_follow_target)
 		if target_pos.distance_to(_last_target_position) >= teleport_distance:
 			_last_target_position = target_pos
-			_desired_focus = target_pos
+			_desired_focus = _clamp_focus(target_pos)
 			_panning = false
 			_set_focus_immediate(target_pos)
 			return
 		_last_target_position = target_pos
-		_desired_focus = target_pos
+		_desired_focus = _clamp_focus(target_pos)
 		_panning = true
 
 	if not _panning:
@@ -264,5 +461,49 @@ func _artwork_px() -> float:
 	return IsoMetrics.CELL / (float(IsoMetrics.TILE_PX) * zoom)
 
 
+## Snapping on world axes rather than screen axes is correct at every yaw the rig can be at:
+## at a multiple of 90 degrees, world X and world Z are each on a screen axis at
+## `IsoMetrics.PX_PER_UNIT`, and so is world Y (`sin(45) * STRETCH` is 1). Mid-tween none of
+## the three is, which is one of the reasons a turn is input-locked.
 func _apply_focus() -> void:
 	position = focus.snappedf(_artwork_px())
+
+
+# -- level bounds --------------------------------------------------------------------------
+
+func _on_grid_ready(grid: GridModel) -> void:
+	bounds = grid.rect if grid != null else Rect2i()
+
+
+## Re-applies the clamp to the focus already in force, after something other than a focus
+## write changed what "in bounds" means: a zoom step, a yaw step, or a new level.
+func _reclamp() -> void:
+	if _camera == null or not _camera.current:
+		return
+	_desired_focus = _clamp_focus(_desired_focus)
+	_set_focus_immediate(focus)
+
+
+## `value` pulled inside the level, so the view never runs off the end of the map.
+##
+## An axis the view is wider than is centred rather than clamped: no position keeps the void
+## off both of its edges, and the centre is the one that is wrong evenly. Y is left alone --
+## a `Rect2i` of cells says nothing about height, and the focus's Y is there for looking at
+## raised ground.
+func _clamp_focus(value: Vector3) -> Vector3:
+	if not bounds.has_area():
+		return value
+	var half := visible_size() * 0.5
+	var low := Vector2(bounds.position) * IsoMetrics.CELL
+	var high := Vector2(bounds.end) * IsoMetrics.CELL
+	return Vector3(
+		_clamp_axis(value.x, low.x, high.x, half.x),
+		value.y,
+		_clamp_axis(value.z, low.y, high.y, half.y),
+	)
+
+
+static func _clamp_axis(value: float, low: float, high: float, half: float) -> float:
+	if high - low <= half * 2.0:
+		return (low + high) * 0.5
+	return clampf(value, low + half, high - half)

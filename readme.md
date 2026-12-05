@@ -57,7 +57,7 @@ flowchart TB
     subgraph world["World: levels/world.tscn"]
       TC["TileController<br/>owns the world GridModel"]
       GR["GridRenderer"]
-      CR1["CameraRig<br/>45° ortho + zoom"]
+      CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
       UM["UnitMover<br/>click a unit, click a cell"]
       CHS["Characters"]
@@ -70,7 +70,7 @@ flowchart TB
       CQ["CommandQueue<br/>Move / Ability / Wait"]
       AIP["AIPort → ai_controller"]
       BF["Battlefield<br/>owns terrain-only GridModel"]
-      CR2["CameraRig<br/>zoom + follow + snap"]
+      CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
       CV["CombatView<br/>camera + highlights"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
@@ -208,7 +208,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd): click a
   unit, click a cell, and it walks there
 - [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd): orthographic
-  45-degree camera rig (`IsoMetrics`), clamped discrete zoom, damped follow, and teleport snap
+  45-degree camera rig (`IsoMetrics`), clamped discrete zoom, 90-degree step yaw rotation,
+  damped follow, teleport snap, and level-bounds clamping
 - [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd),
   [`group-project/combat/battlefield.gd`](group-project/combat/battlefield.gd),
   [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd), and
