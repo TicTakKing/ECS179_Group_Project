@@ -2,8 +2,8 @@
 ## 1) `billboard_sprite.gdshader` compiles and exposes `hit_flash` and `flash_color`.
 ## 2) `combat.tscn` wires `HitFeedback` to the combat root and `CameraRig`.
 ## 3) `Character.setup()` initial `hp_changed` does NOT spawn a label or trigger hitstop.
-## 4) Damage spawns a `UiDesign.DANGER` floating `Label`, flashes both `Billboard`
-##    (`hit_flash`) and `Character` `AnimatedSprite3D` (`modulate`), triggers
+## 4) Damage spawns a `UiDesign.DANGER` floating `Label`, flashes mounted visuals
+##    (`Billboard` shader `hit_flash` and `SpriteBase3D` `modulate`), triggers
 ##    `Engine.time_scale < 1.0`, and cleanly restores `Engine.time_scale == 1.0`
 ##    (including across overlapping hits and `_exit_tree()`).
 ## 5) Healing spawns a `+N` `UiDesign.GOOD` floating `Label` without leaving hitstop stuck.
@@ -30,6 +30,7 @@ func _ready() -> void:
 	_check_combat_scene_wiring()
 	await _check_spawn_vs_damage_and_heal()
 	await _check_billboard_flash_and_projection()
+	await _check_mounted_sprite_flash()
 	await _check_hitstop_overlap_and_exit_cleanup()
 	await _check_state_change_cleanup_and_reentry()
 	_check_missing_camera_fallback()
@@ -139,17 +140,11 @@ func _check_spawn_vs_damage_and_heal() -> void:
 		"Character.setup() initial hp_changed does not trigger hitstop"
 	)
 
-	var sprite := hero.get_node(^"Sprite") as AnimatedSprite3D
-	var base_modulate: Color = sprite.modulate
 	var dealt := hero.take_hit(8)
 	_expect(dealt > 0, "take_hit(8) deals %d damage" % dealt)
 	_expect(
 		Engine.time_scale < 1.0,
 		"damage triggers hitstop (Engine.time_scale = %.3f < 1.0)" % Engine.time_scale
-	)
-	_expect(
-		not sprite.modulate.is_equal_approx(base_modulate),
-		"damage flashes Character Sprite modulate"
 	)
 
 	var labels := feedback.floating_labels()
@@ -173,10 +168,6 @@ func _check_spawn_vs_damage_and_heal() -> void:
 	_expect(
 		is_equal_approx(Engine.time_scale, 1.0),
 		"Engine.time_scale restores to 1.0 after hitstop"
-	)
-	_expect(
-		sprite.modulate.is_equal_approx(base_modulate),
-		"Character Sprite modulate restores cleanly after flash"
 	)
 
 	# Heal check: no hitstop stuck, GOOD color, +N text.
@@ -282,6 +273,44 @@ func _check_billboard_flash_and_projection() -> void:
 	feedback.queue_free()
 	billboard.queue_free()
 	rig.queue_free()
+	await get_tree().process_frame
+
+
+func _check_mounted_sprite_flash() -> void:
+	print("-- mounted SpriteBase3D modulate flash and restore")
+	var fighters_root := Node3D.new()
+	add_child(fighters_root)
+
+	var feedback := HitFeedback.new()
+	feedback.fighters = fighters_root
+	feedback.hitstop_enabled = false
+	feedback.flash_sec = 0.08
+	feedback.float_sec = 0.20
+	add_child(feedback)
+	await get_tree().process_frame
+
+	var hero := CHARACTER_SCENE.instantiate() as Character
+	fighters_root.add_child(hero)
+	var sprite := AnimatedSprite3D.new()
+	hero.add_child(sprite)
+	hero.setup(PartyMemberData.new(&"hero", "Hero", FIGHTER_STATS), Vector2i(1, 1), true)
+
+	var base_modulate: Color = sprite.modulate
+	var dealt := hero.take_hit(6)
+	_expect(dealt > 0, "mounted-sprite take_hit(6) deals %d damage" % dealt)
+	_expect(
+		not sprite.modulate.is_equal_approx(base_modulate),
+		"damage flashes mounted SpriteBase3D child modulate"
+	)
+
+	await get_tree().create_timer(0.14, true, false, true).timeout
+	_expect(
+		sprite.modulate.is_equal_approx(base_modulate),
+		"mounted SpriteBase3D modulate restores cleanly after flash"
+	)
+
+	feedback.queue_free()
+	fighters_root.queue_free()
 	await get_tree().process_frame
 
 

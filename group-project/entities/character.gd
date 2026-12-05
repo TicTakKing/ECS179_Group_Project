@@ -4,11 +4,8 @@ extends Node3D
 ##
 ## It draws nothing itself. `Character.tscn` is this script on a bare `Node3D`: the artwork
 ## is a child scene attached at runtime, which `face()` reaches by asking the children for a
-## `face` method rather than by naming its class. A sprite saved into `Character.tscn` would
-## be a second path to the screen that nothing drives (#75), so the `Sprite`
-## `AnimatedSprite3D` left in that scene is frameless and inert. It is there only because
-## `common/tests/hit_feedback_contract.gd` looks it up by name to flash it; `origin/Macie`
-## deletes the node, so that check has to move to the mounted visual either way.
+## `face` method rather than by naming its class. Saving a sprite into `Character.tscn` would
+## create a second rendering path alongside the mounted visual (#75).
 
 signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
