@@ -1001,9 +1001,20 @@ func _check_the_world_gets_its_grid_back() -> void:
 	)
 	var cell := Vector2i(5, 5)
 	_expect(_clicks_on(cell) == 1, "so an exploration click is resolved once, not twice")
-	# The mutation: a board left standing between fights is a second cursor answering for
-	# cells nobody is fighting over, and `UnitMover` acts on exploration clicks.
+	var cursor := _combat.get_node(^"CellCursor") as CellCursor
+	_expect(
+		cursor.active_state == GameManager.State.COMBAT,
+		"combat CellCursor is gated to GameManager.State.COMBAT"
+	)
 	_battlefield.take_board([cell] as Array[Vector2i])
-	_expect(_clicks_on(cell) == 2, "whereas a board left standing would answer as well")
+	_expect(
+		_clicks_on(cell) == 1,
+		"even with a board present in EXPLORATION, active_state gating keeps the combat cursor quiet"
+	)
+	# The mutation: without active_state gating, a board left standing between fights is a
+	# second cursor answering for cells nobody is fighting over.
+	cursor.active_state = -1
+	_expect(_clicks_on(cell) == 2, "whereas an ungated cursor on a standing board would answer as well")
+	cursor.active_state = GameManager.State.COMBAT
 	_battlefield.clear_board()
 	EventBus.grid_ready.emit(tiles.model)

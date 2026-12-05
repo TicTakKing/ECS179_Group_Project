@@ -73,7 +73,7 @@ flowchart TB
       CR2["CameraRig<br/>zoom + follow + snap"]
       CV["CombatView<br/>camera + highlights"]
       GO["GridOverlay"]
-      CU2["CellCursor"]
+      CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end

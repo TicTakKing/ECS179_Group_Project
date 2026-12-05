@@ -51,6 +51,7 @@ renderer = NodePath("../GridRenderer")
 script = ExtResource("5_cursor")
 tile_controller = NodePath("../Battlefield")
 log_clicks = false
+active_state = 3
 
 [node name="CombatView" type="Node" parent="." node_paths=PackedStringArray("rig", "battlefield", "overlay", "cursor", "fighters") unique_id=137734512]
 script = ExtResource("6_view")

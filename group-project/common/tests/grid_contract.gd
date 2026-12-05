@@ -19,6 +19,7 @@ func _ready() -> void:
 	_check_pathfinder()
 	_check_overlay()
 	await _check_world()
+	await _check_cursor_state_gate()
 	Pathfinder.set_grid(null)
 	if _failures == 0:
 		print("grid contract: all checks passed")
@@ -261,4 +262,61 @@ func _check_world() -> void:
 	GameManager.current_dungeon = null
 	input.queue_free()
 	world.queue_free()
+	await get_tree().process_frame
+
+
+func _check_cursor_state_gate() -> void:
+	print("-- cursor active_state gate")
+	var tiles := TileController.new()
+	var cursor := CellCursor.new()
+	cursor.tile_controller = tiles
+	cursor.log_clicks = false
+	cursor.active_state = GameManager.State.COMBAT
+	var input := InputController.new()
+	add_child(tiles)
+	add_child(cursor)
+	add_child(input)
+	tiles.set_model(GridModel.new(Rect2i(0, 0, 4, 4)))
+	cursor.bind_input(input)
+
+	var hovered: Array[Vector2i] = []
+	var cleared := [0]
+	var clicked: Array[Vector2i] = []
+	var on_hover := func(cell: Vector2i, _info: Dictionary) -> void: hovered.append(cell)
+	var on_clear := func() -> void: cleared[0] += 1
+	var on_click := func(cell: Vector2i, _info: Dictionary) -> void: clicked.append(cell)
+	EventBus.cell_hovered.connect(on_hover)
+	EventBus.cell_hover_cleared.connect(on_clear)
+	EventBus.cell_clicked.connect(on_click)
+
+	# Outside active_state (currently EXPLORATION), all input signals are ignored even with a grid.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(hovered.is_empty() and cleared[0] == 0 and clicked.is_empty(),
+			"cursor ignores hover, hover_cleared, and click outside active_state even when a grid is present")
+
+	# Inside active_state (COMBAT), hover, hover_cleared, and click emit normally.
+	GameManager.change_state(GameManager.State.COMBAT)
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(2, 2))
+	_expect(hovered == ([Vector2i(1, 1)] as Array[Vector2i])
+			and cleared[0] == 1
+			and clicked == ([Vector2i(2, 2)] as Array[Vector2i]),
+			"cursor emits hover, hover_cleared, and click inside active_state")
+
+	# Leaving active_state clears active hover via state_changed, and ignores subsequent hover_cleared.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	_expect(cleared[0] == 2, "leaving active_state clears active hover")
+	input.hover_cleared.emit()
+	_expect(cleared[0] == 2, "hover_cleared after leaving active_state is ignored")
+
+	EventBus.cell_hovered.disconnect(on_hover)
+	EventBus.cell_hover_cleared.disconnect(on_clear)
+	EventBus.cell_clicked.disconnect(on_click)
+	input.queue_free()
+	cursor.queue_free()
+	tiles.queue_free()
 	await get_tree().process_frame

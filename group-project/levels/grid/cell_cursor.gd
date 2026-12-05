@@ -28,7 +28,7 @@ func _ready() -> void:
 ## Called by `Main`, which owns both this world and the `InputController`.
 func bind_input(input: InputController) -> void:
 	input.cell_hovered.connect(_on_cell_hovered)
-	input.hover_cleared.connect(_clear_hover)
+	input.hover_cleared.connect(_on_hover_cleared)
 	input.cell_selected.connect(_on_cell_selected)
 
 
@@ -47,7 +47,6 @@ func _grid() -> GridModel:
 
 func _on_cell_hovered(cell: Vector2i) -> void:
 	if not _is_active():
-		_clear_hover()
 		return
 	var grid := _grid()
 	if grid == null or not grid.in_bounds(cell):
@@ -55,6 +54,12 @@ func _on_cell_hovered(cell: Vector2i) -> void:
 		return
 	_hovering = true
 	EventBus.cell_hovered.emit(cell, grid.describe(cell))
+
+
+func _on_hover_cleared() -> void:
+	if not _is_active():
+		return
+	_clear_hover()
 
 
 func _clear_hover() -> void:
