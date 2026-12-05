@@ -45,5 +45,6 @@ void fragment() {
 }
 
 void light() {
-	DIFFUSE_LIGHT += ALBEDO * ATTENUATION;
+	// Engine multiplies accumulated DIFFUSE_LIGHT by ALBEDO on output; omit ALBEDO here to avoid squaring it.
+	DIFFUSE_LIGHT += ATTENUATION;
 }

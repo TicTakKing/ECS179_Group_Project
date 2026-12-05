@@ -43,7 +43,7 @@ void fragment() {
 
 // Flat lighting, the same as tile.gdshader and billboard_sprite.gdshader: a fully lit
 // texel is its own colour plus the environment's ambient term, and only a texel actually
-// in shadow darkens toward ambient-only.
+// in shadow darkens toward ambient-only. Engine multiplies DIFFUSE_LIGHT by ALBEDO on output.
 void light() {
-	DIFFUSE_LIGHT += ALBEDO * ATTENUATION;
+	DIFFUSE_LIGHT += ATTENUATION;
 }

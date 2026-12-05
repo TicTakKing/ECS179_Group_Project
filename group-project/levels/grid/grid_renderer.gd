@@ -13,22 +13,18 @@
 ## building them in the editor would serialize the generated mesh, material and textures
 ## into `world.tscn`.
 ##
-## Lighting, and why the shared `common/scenes/game_environment.tres` leans on ambient and
-## exposure rather than on the sun: `common/shaders/tile.gdshader`'s `light()` adds
-## `ALBEDO * ATTENUATION` to `DIFFUSE_LIGHT`, and the engine then multiplies the accumulated
-## diffuse term by albedo again on the way out (`drivers/gles3/shaders/scene.glsl`,
-## `diffuse_light *= albedo`, which a custom `light()` does not turn off). A lit texel
-## therefore renders at albedo *squared*. The old-prison floor averages sRGB(42, 55, 69), and
-## squaring that is what put it on screen at sRGB(14, 22, 32) with the sun full on it --
-## darker than the artwork itself. `DIFFUSE_LIGHT += ATTENUATION` in each of `tile`,
-## `billboard_sprite` and `iso_mesh` is the fix; none of those three is this file, and until
-## it lands the sun is worth about 1% of the floor's brightness, so shadows barely read and
-## the ambient term is carrying the image.
+## Lighting: `common/shaders/tile.gdshader`, `billboard_sprite.gdshader`, and
+## `iso_mesh.gdshader` each add `ATTENUATION` (not `ALBEDO * ATTENUATION`) to
+## `DIFFUSE_LIGHT`, because `gl_compatibility` (`drivers/gles3/shaders/scene.glsl`)
+## already applies `diffuse_light *= albedo` on output. Multiplying by `ALBEDO` inside
+## `light()` squared the albedo, dropping the old-prison floor (average sRGB(42, 55, 69))
+## down to ~1% sun contribution so shadows barely read.
 ##
-## The environment is tuned for the fix as well as for today: ambient 0.9 and exposure 1.5
-## put the lit floor at sRGB(50, 74, 105) as the shaders stand and sRGB(83, 113, 146) once
-## they are corrected, against sRGB(49, 72, 102) in shadow. Whoever fixes the three shaders
-## should expect to drop one of the two numbers, in one shared file.
+## With all three shaders fixed, `common/scenes/game_environment.tres` is tuned to
+## `ambient_light_energy = 0.4` and `tonemap_exposure = 0.9` under filmic tonemapping with
+## cool ambient tint `(0.88, 0.93, 1)`. Near the camera, that places the lit floor around
+## sRGB(55, 75, 98) against sRGB(21, 33, 48) in shadow, keeping the mid-bright palette
+## while giving cast shadows clear contrast without crushing dark texels.
 class_name GridRenderer
 extends MeshInstance3D
 
