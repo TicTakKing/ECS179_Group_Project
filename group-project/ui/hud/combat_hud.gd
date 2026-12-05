@@ -13,6 +13,18 @@ extends Control
 ## target, because an ability needs a cell or a unit and a button has neither. With nothing
 ## armed, a picked cell is a move instead -- the same gesture, read against what the player
 ## has armed.
+##
+## That split is also what the keyboard follows for a player on a gamepad. The bar holds
+## the keyboard while the question is *what* to do and gives it up once the question is
+## *where*: arming releases it so the cell cursor can be stepped, a landed ability takes it
+## back, and `cancel` toggles between the two ends so neither is ever unreachable with the
+## turn still live. A turn ending releases it whatever happened, because `InputController`
+## stands down while any Control holds it.
+##
+## None of that happens for a mouse and keyboard, which is why every grab asks
+## `InputController.is_pad_driving()` first. A focused Button eats Space and Enter -- both
+## of which are `confirm` -- and the arrow keys, so grabbing focus for a player who did not
+## need it fires their first ability for them.
 
 signal ability_armed_changed(ability: AbilityData)
 
@@ -54,6 +66,7 @@ func _ready() -> void:
 	if _input != null:
 		_input.cell_selected.connect(_on_cell_selected)
 		_input.cancel_pressed.connect(_on_cancel)
+		_input.input_device_changed.connect(_on_input_device_changed)
 	EventBus.turn_started.connect(_on_turn_started)
 	EventBus.combat_state_changed.connect(_on_combat_state_changed)
 	EventBus.combat_ended.connect(_on_combat_ended)
@@ -84,14 +97,18 @@ func _claim_player_turns() -> void:
 
 
 func _on_state_changed(new_state: int) -> void:
-	# PAUSE keeps the fight alive underneath, so the HUD stays up with it.
+	# PAUSE keeps the fight alive underneath, so the HUD stays up with it,
+	# but release bar focus so a focused button does not sit behind the pause menu.
 	if new_state == GameManager.State.PAUSE:
+		_ability_bar.release_keyboard()
 		return
 	if new_state == GameManager.State.COMBAT:
 		_claim_player_turns()
 	visible = new_state == GameManager.State.COMBAT
 	if not visible:
 		_clear()
+	elif GameManager.previous_state == GameManager.State.PAUSE:
+		_hand_keyboard_to_bar()
 
 
 func _on_combat_ended(_won: bool) -> void:
@@ -125,9 +142,12 @@ func _on_turn_started(actor: Node) -> void:
 	# The bar belongs to whoever is acting, and it is only usable when that is the player.
 	var mine := _is_player_turn()
 	_bar_actor = _actor if mine else null
-	_ability_bar.show_actor(_bar_actor)
-	# The frames come down with their contents, rather than sitting empty between turns.
+	# The frame comes down with its contents, rather than sitting empty between turns, and
+	# goes up *before* the bar is filled: the bar grabs the keyboard as it fills, and a
+	# control cannot take focus while an ancestor is still hidden.
 	($Actions as Control).visible = mine
+	_ability_bar.show_actor(_bar_actor)
+	_hand_keyboard_to_bar()
 	($UnitInfo as Control).visible = _actor != null and is_instance_valid(_actor)
 	_refresh_hover()
 
@@ -142,12 +162,15 @@ func _on_combat_state_changed() -> void:
 		($UnitInfo as Control).visible = _actor != null and is_instance_valid(_actor)
 	var mine := _is_player_turn()
 	var wanted_bar := _actor if mine else null
+	($Actions as Control).visible = mine
 	if wanted_bar != _bar_actor:
 		_bar_actor = wanted_bar
 		_ability_bar.show_actor(_bar_actor)
+		_hand_keyboard_to_bar()
 	else:
+		# Mid-turn: a refresh re-reads the rules and must not move the keyboard, or every
+		# command the player gave would snatch it back off the board.
 		_ability_bar.refresh()
-	($Actions as Control).visible = mine
 	_unit_info.refresh()
 	if _actor != null and is_instance_valid(_actor):
 		_turn_order.mark_current(_actor)
@@ -248,15 +271,54 @@ func _on_cell_selected(cell: Vector2i) -> void:
 
 ## Cancel disarms before it does anything else, so backing out of a mis-click never ends
 ## the turn by accident.
+##
+## On a pad it is also the way between the bar and the board, and it has to work in both
+## directions. With something armed it drops the ability and the bar takes the keyboard
+## back. With nothing armed it is a toggle: from the bar it hands the keyboard to the cell
+## cursor, and from the board it brings it back. A one-way release is what leaves a pad
+## player on the board with no way to reach End Turn and the turn still live.
 func _on_cancel() -> void:
 	if not visible or not GameManager.is_state(GameManager.State.COMBAT):
 		return
-	_ability_bar.disarm()
+	if _ability_bar.armed != null:
+		_ability_bar.disarm()  # Hands the keyboard back through `_on_ability_armed`.
+		return
+	if _ability_bar.holds_keyboard():
+		_ability_bar.release_keyboard()
+	else:
+		_hand_keyboard_to_bar()
 
 
+## Arming is the handover: the target has to come off the grid, so the bar cannot still be
+## holding the keyboard that moves the cell cursor. Disarming is the handover back, and it
+## covers the ability that has just landed as well as the one the player changed their mind
+## about -- `_on_cell_selected` disarms once a command goes through, and without this the
+## pad would be left pointing at a board with nothing left to point at.
 func _on_ability_armed(ability: AbilityData) -> void:
+	if ability != null:
+		_ability_bar.release_keyboard()
+	else:
+		_hand_keyboard_to_bar()
 	_after_command()
 	ability_armed_changed.emit(ability)
+
+
+## Gives the bar the keyboard when a pad is what the player is holding, and makes sure
+## nothing of ours is holding it otherwise.
+func _hand_keyboard_to_bar() -> void:
+	if _bar_actor != null and _is_player_turn() and _pad_driving() and _ability_bar.armed == null:
+		_ability_bar.focus_first()
+	else:
+		_ability_bar.release_keyboard()
+
+
+func _on_input_device_changed(using_pad: bool) -> void:
+	if not using_pad:
+		_ability_bar.release_keyboard()
+
+
+func _pad_driving() -> bool:
+	return _input != null and _input.is_pad_driving()
 
 
 ## Ends the turn through the manager. Disarms first, because an ability left armed would

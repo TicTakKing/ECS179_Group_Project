@@ -409,9 +409,9 @@ func _test_menus_follow_state() -> void:
 	_check(menus.get_node("GameOverMenu").visible, "game over menu shows on GAME_OVER")
 	_check(not menus.get_node("PauseMenu").visible, "pause menu hidden on GAME_OVER")
 	var esc := InputEventAction.new()
-	esc.action = &"ui_cancel"
+	esc.action = &"pause"
 	esc.pressed = true
-	menus._unhandled_input(esc)
+	current_scene.get_node("InputController")._unhandled_input(esc)
 	_check(gm.current_state == gm.State.GAME_OVER, "Esc does nothing on game over")
 
 

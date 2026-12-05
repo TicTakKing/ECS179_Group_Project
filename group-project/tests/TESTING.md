@@ -40,6 +40,22 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   `ui/tests/combat_hud_contract.tscn` — run `godot --headless --path . ui/tests/combat_hud_contract.tscn`,
   which exits non-zero on failure. It sets `drive_player_turns` itself; the script's default
   is off and `main.tscn` overrides it on, now that combat has a view to pick cells against.
+- [x] A fight can be played with no mouse in the room: a d-pad direction steps the cell
+  cursor, starting from the acting fighter's cell when nothing has pointed at the board yet,
+  `confirm` picks the cell the cursor is standing on, the step follows the view when the rig
+  is turned, and a lock puts the cursor out. The pause menus take Escape and the pad's B
+  button as `InputController` intents instead of reading them, so `ui/menus.gd` implements no
+  `_unhandled_input` of its own. Covered automatically by `common/tests/input_contract.tscn`
+  — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on
+  failure.
+- [x] The ability bar can be driven without a mouse: its buttons name their focus neighbours
+  and wrap, the first one the actor can afford takes the keyboard when a player turn starts,
+  and the keyboard goes back to the world when the turn's decision moves to the board
+  (arming, or cancelling out of the bar) and when the turn ends. The handing back is the half
+  that breaks silently — `InputController` stands down while any Control holds the keyboard.
+  Covered automatically by `ui/tests/combat_hud_contract.tscn` — run
+  `godot --headless --path . ui/tests/combat_hud_contract.tscn`, which exits non-zero on
+  failure.
 - [ ] The combat HUD reads well on screen: three panels round a 640x480 edge with room for
   the fight, a legible pip row, and an armed button that reads as armed. Needs a window —
   run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. The

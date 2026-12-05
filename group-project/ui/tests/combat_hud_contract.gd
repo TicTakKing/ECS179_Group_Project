@@ -46,6 +46,7 @@ func _ready() -> void:
 	_check_turn_order()
 	_check_unit_info()
 	_check_bar_reflects_the_rules()
+	await _check_focus_handling()
 	# Ending the turn is checked before anything is swung, because a sword that kills the
 	# last slime ends the fight and there would be no turn left to pass on.
 	_check_target_sides()
@@ -234,6 +235,190 @@ func _check_bar_reflects_the_rules() -> void:
 			_expect(not pips.visible, "an unlimited ability shows no pips at all")
 
 
+## A turn has to be playable on a pad, the keyboard has to come back afterwards, and a
+## mouse-and-keyboard player must never be given it at all.
+##
+## Two failures live here, both silent. `InputController` stands down while any Control
+## holds the keyboard, so a button still focused once the bar's part of the turn is over
+## leaves the player unable to move the cell cursor. And a focused Button eats Space and
+## Enter -- both bound to `confirm` -- so focus handed to somebody playing with a mouse
+## fires their first ability for them.
+func _check_focus_handling() -> void:
+	print("-- the bar takes the keyboard for the pad, and only for the pad")
+	var input := _main.get_node("InputController") as InputController
+	# A real pad button, not an `InputEventAction`: an action carries no device, so the
+	# controller cannot tell what is in the player's hands from one.
+	_press_pad(JOY_BUTTON_DPAD_UP)
+	await get_tree().process_frame
+	_expect(input.is_pad_driving(), "a d-pad press marks the pad as the device in use")
+
+	# Re-enter the turn-start path now that there is a pad: the turn itself began before
+	# this test had pressed anything.
+	_hud._on_turn_started(_hero())
+	var end_turn := _hud.get_node("Actions/Bar/EndTurn") as Button
+	var ring: Array[Button] = []
+	for button in _buttons():
+		ring.append(button)
+	ring.append(end_turn)
+	var wrapped := true
+	for i in ring.size():
+		var right := ring[i].get_node_or_null(ring[i].focus_neighbor_right)
+		var left := ring[i].get_node_or_null(ring[i].focus_neighbor_left)
+		if right != ring[(i + 1) % ring.size()] or left != ring[(i - 1 + ring.size()) % ring.size()]:
+			wrapped = false
+	_expect(
+		wrapped,
+		"the %d buttons name their neighbours and wrap, instead of inheriting tree order"
+			% ring.size()
+	)
+	_expect(
+		_focus_owner() == _first_usable(),
+		"a pad player's turn starts with the keyboard on the first thing the actor can do (got %s)"
+			% [_focus_name()]
+	)
+
+	_arm_sword()
+	_expect(_bar().armed == SWORD, "arming the sword arms it")
+	_expect(
+		_focus_owner() == null,
+		"and releases the keyboard, because the target has to come off the grid"
+	)
+
+	# Cancel is a toggle, and it has to work in both directions: a one-way release leaves a
+	# pad player pointing at the board with End Turn out of reach and the turn still live.
+	_hud._on_cancel()
+	_expect(_bar().armed == null, "cancel disarms")
+	_expect(
+		_focus_owner() == _first_usable(),
+		"and gives the keyboard back to the bar, which is what the player is choosing from"
+	)
+	_hud._on_cancel()
+	_expect(_focus_owner() == null, "cancelling again hands the keyboard to the board")
+	_hud._on_cancel()
+	_expect(
+		_focus_owner() == _first_usable(),
+		"and cancelling from the board brings it back, so neither end is a dead end (got %s)"
+			% [_focus_name()]
+	)
+
+	# The same signal path a landed ability takes: `_on_cell_selected` disarms once the
+	# command goes through, and the keyboard has to come back with it.
+	_arm_sword()
+	_expect(_focus_owner() == null, "armed again, the board has the keyboard")
+	_bar().disarm()
+	_expect(
+		_focus_owner() == _first_usable(),
+		"a disarm the player did not ask for still hands the keyboard back (got %s)"
+			% [_focus_name()]
+	)
+
+	# Pausing must drop bar focus so nothing behind the pause screen keeps eating confirm,
+	# and resuming on a pad brings it back.
+	GameManager.request_pause()
+	_expect(
+		not _bar().holds_keyboard(),
+		"pausing drops the bar's keyboard focus (got %s)" % [_focus_name()]
+	)
+	GameManager.resume_from_pause()
+	_expect(
+		_focus_owner() == _first_usable(),
+		"and resuming on a pad hands it back (got %s)" % [_focus_name()]
+	)
+	# Pausing on a pad and switching to the mouse before resuming must leave nothing focused.
+	GameManager.request_pause()
+	_move_mouse_onto_the_hud()
+	await get_tree().process_frame
+	GameManager.resume_from_pause()
+	_expect(
+		_focus_owner() == null,
+		"resuming after switching to mouse in pause leaves nothing focused (got %s)"
+			% [_focus_name()]
+	)
+	_press_pad(JOY_BUTTON_DPAD_UP)
+	await get_tree().process_frame
+	_hud._on_turn_started(_hero())
+
+	# And the other device. Switching to the mouse drops focus immediately, and a mouse
+	# player's turn must start with nothing focused.
+	_move_mouse_onto_the_hud()
+	await get_tree().process_frame
+	_expect(not input.is_pad_driving(), "a mouse motion marks the mouse as the device in use")
+	_expect(
+		_focus_owner() == null,
+		"switching to the mouse mid-turn drops the bar's keyboard focus immediately (got %s)"
+			% [_focus_name()]
+	)
+	_hud._on_turn_started(_hero())
+	_expect(
+		_focus_owner() == null,
+		"so a mouse player's turn starts with nothing holding the keyboard (got %s)"
+			% [_focus_name()]
+	)
+	# Back to the pad for the checks that follow, and the cursor's hover is cleared so the
+	# hover readout starts where the next check expects it.
+	_press_pad(JOY_BUTTON_DPAD_UP)
+	await get_tree().process_frame
+	_hud._on_turn_started(_hero())
+	input.hover_cleared.emit()
+
+
+func _focus_owner() -> Control:
+	return get_viewport().gui_get_focus_owner()
+
+
+func _focus_name() -> String:
+	var holder := _focus_owner()
+	return String(holder.name) if holder != null else "nothing"
+
+
+## The button a turn should open on: the first the actor can afford, since Godot will not
+## focus a disabled one.
+func _first_usable() -> Button:
+	for button in _buttons():
+		if not button.disabled:
+			return button
+	return _hud.get_node("Actions/Bar/EndTurn") as Button
+
+
+## Which buttons are pressable, for a failure message that says why focus landed where it
+## did instead of only naming the node.
+func _bar_state() -> String:
+	var parts: PackedStringArray = []
+	for button in _buttons():
+		parts.append("%s%s" % [button.name, " (greyed)" if button.disabled else ""])
+	parts.append("EndTurn")
+	return "bar: " + ", ".join(parts)
+
+
+func _arm_sword() -> void:
+	for button in _buttons():
+		if button.ability == SWORD:
+			button.emit_signal("pressed")
+			return
+
+
+## A real gamepad button, pressed and let go, so the controller sees the device.
+func _press_pad(button: int) -> void:
+	var down := InputEventJoypadButton.new()
+	down.button_index = button
+	down.pressed = true
+	Input.parse_input_event(down)
+	var up := InputEventJoypadButton.new()
+	up.button_index = button
+	up.pressed = false
+	Input.parse_input_event(up)
+
+
+## Aimed at the unit info panel rather than at the board: a `PanelContainer` stops the
+## motion, so the mouse is seen without a cell hover being resolved under it.
+func _move_mouse_onto_the_hud() -> void:
+	var panel := _hud.get_node("UnitInfo") as Control
+	var event := InputEventMouseMotion.new()
+	event.position = panel.global_position + panel.size * 0.5
+	event.global_position = event.position
+	Input.parse_input_event(event)
+
+
 func _check_targeting() -> void:
 	print("-- arm, then pick a target")
 	var hero := _hero()
@@ -301,6 +486,27 @@ func _check_targeting() -> void:
 		sword_button.disabled,
 		"and its button greys out, because use_ability would now refuse it"
 	)
+	# The whole turn was spent on the board, so this is the press that would otherwise
+	# leave a pad player stranded there with the turn still running. A sword that killed
+	# the last enemy is the other case: CombatManager ends the turn immediately (`current_actor`
+	# becomes null while TURN_DELAY_SEC ticks down to `_finish`), and nothing should hold
+	# the keyboard at all.
+	if _combat.current_actor == hero and GameManager.is_state(GameManager.State.COMBAT):
+		# On a button the player can still press, rather than on one particular button:
+		# the swing has just greyed out the sword, and which ability is left depends on
+		# what the turn had already spent.
+		var holder := _focus_owner()
+		_expect(
+			holder != null and _bar().is_ancestor_of(holder) and not (holder as Button).disabled,
+			"and the keyboard comes back to a button that can still be pressed, so the turn can be ended (got %s, %s)"
+				% [_focus_name(), _bar_state()]
+		)
+	else:
+		_expect(
+			_focus_owner() == null,
+			"and the swing ended the turn, so nothing is left holding the keyboard (got %s)"
+				% [_focus_name()]
+		)
 
 
 ## An ability aimed at an enemy must not land on an ally, and one aimed at yourself must
@@ -468,7 +674,15 @@ func _check_hover_feedback() -> void:
 		GameManager.request_pause()
 		input.cancel_pressed.emit()
 		_expect(_bar().armed == SWORD, "cancel_pressed during PAUSE does not disarm armed ability")
-		GameManager.resume_from_pause()
+		# The same press closes the pause screen, because the menus take `cancel` from the
+		# controller now instead of reading Escape themselves. So the fight is already back
+		# by here, and resuming again would be an illegal transition.
+		_expect(
+			not GameManager.is_state(GameManager.State.PAUSE),
+			"and it closes the pause screen, which is the menus' half of the same intent"
+		)
+		if GameManager.is_state(GameManager.State.PAUSE):
+			GameManager.resume_from_pause()
 		_hud._on_cancel()
 		input.hover_cleared.emit()
 
@@ -505,5 +719,11 @@ func _check_end_turn() -> void:
 		await get_tree().process_frame
 		if _combat.current_actor != hero:
 			_expect(true, "pressing it passes the turn on")
+			# The release that matters most: the turn is over, so the world gets the
+			# keyboard back whether the player ended the turn with a mouse or a pad.
+			_expect(
+				get_viewport().gui_get_focus_owner() == null,
+				"and nothing is left holding the keyboard once the turn is somebody else's"
+			)
 			return
 	_fail("the turn never ended")

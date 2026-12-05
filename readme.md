@@ -91,7 +91,7 @@ flowchart TB
   GM -->|"state_changed"| MAIN
   MAIN -->|"shown in EXPLORATION"| world
   MAIN -->|"shown in COMBAT"| fight
-  MAIN -->|"binds cursor, mover, and rig"| IN
+  MAIN -->|"binds cursor, mover, rig, and menus"| IN
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
@@ -106,7 +106,7 @@ twice, and the HUD holds no copy of the rules.
 
 ```mermaid
 flowchart TB
-  MOUSE["mouse / keyboard"] -->|"cell_selected / cell_hovered"| CUR
+  MOUSE["mouse / keyboard / gamepad"] -->|"cell_selected / cell_hovered"| CUR
   CUR["CellCursor<br/>drops off-map cells, attaches cell info"]
   CUR -->|"EventBus.cell_clicked(cell, info)"| UM["UnitMover<br/>in EXPLORATION"]
   CUR -->|"EventBus.cell_clicked(cell, info)"| HUD["CombatHud<br/>in COMBAT (+ hover readout)"]
@@ -193,7 +193,7 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
 - [`group-project/ui/theme/`](group-project/ui/theme/): one `Theme` registered as
   `gui/theme/custom`, so every Control inherits it and nothing needs a `theme_override_*`
 - [`group-project/ui/hud/`](group-project/ui/hud/): turn order bar, unit panel, ability
-  bar with uses pips, hover step-cost/target readout, End turn
+  bar with uses pips and gamepad focus ring, hover step-cost/target readout, End turn
 - [`group-project/ui/tooltip/`](group-project/ui/tooltip/): tooltips composed from live
   data, re-composing while open
 - [`group-project/ui/party/`](group-project/ui/party/): out-of-combat party list driven by
@@ -204,7 +204,8 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
 Input handling, camera setup, character movement, graphics, and performance. See
 [`AGENTS.md`](AGENTS.md) for the area split.
 
-- [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd)
+- [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd):
+  mouse, keyboard, and gamepad intents, named locks, and d-pad cell cursor stepping
 - [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd): click a
   unit, click a cell, and it walks there
 - [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd): orthographic
