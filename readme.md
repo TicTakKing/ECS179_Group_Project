@@ -74,6 +74,7 @@ flowchart TB
       CV["CombatView<br/>camera + highlights"]
       GO["GridOverlay"]
       CU2["CellCursor"]
+      HF["HitFeedback<br/>flash, hitstop, floating numbers"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 
@@ -82,6 +83,8 @@ flowchart TB
       MEN["Menus<br/>main menu / pause / game over / victory"]
       DB["DialogueBox"]
     end
+
+    TR["Transition<br/>fade + dungeon wipe (layer 100)"]
   end
 
   GM -->|"state_changed"| MAIN
@@ -90,6 +93,7 @@ flowchart TB
   MAIN -->|"binds cursor, mover, and rig"| IN
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
+  EB -->|"transition_requested"| TR
 ```
 
 ### The path a click takes
@@ -110,6 +114,7 @@ flowchart TB
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
   CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
+  CH -->|"hp_changed"| HF["HitFeedback<br/>flash, hitstop, numbers"]
   CM -->|"turn_started<br/>combat_state_changed"| EB["EventBus"]
   EB --> HUD
   EB --> CV
@@ -123,16 +128,16 @@ flowchart TB
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
-  common/scripts/             InputController, DialogueRunner, IsoMetrics, PathGrid, Roll
+  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, Roll
   common/scripts/SHARED_INTERFACES.md   the contract between tracks — read before adding a signal
   common/scenes/main.tscn     the scene that runs
-  common/shaders/             tile, billboard, selection marker, grid overlay,
-                              iso_mesh.tres (drop-on material for any new mesh)
+  common/shaders/             tile, billboard (hit flash), selection marker, grid overlay,
+                              transition (fade/wipe), iso_mesh.tres (drop-on material for any new mesh)
   levels/                     camera_rig.gd, unit_mover.gd, world.tscn
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
   common/scripts/cell_step.gd the one per-cell step: UnitMover and Character share it
   levels/dungeon/             stub for Alex's generator; fills DungeonData
-  combat/                     CombatManager, CombatView, Battlefield, TurnQueue, CommandQueue, commands/, ai/
+  combat/                     CombatManager, CombatView, HitFeedback, Battlefield, TurnQueue, CommandQueue, commands/, ai/
   combat/abilities/*.tres     one resource per ability: cost, dice, stat, range
   entities/                   Character, Billboard, CharacterDefinition
   entities/characters/*.tres  hero, rook, mira, slime, boss
@@ -208,6 +213,12 @@ Input handling, camera setup, character movement, graphics, and performance. See
   [`group-project/common/shaders/grid_overlay.gdshader`](group-project/common/shaders/grid_overlay.gdshader)
   -- combat camera view, terrain-only battlefield floor, and single-mesh move/path/hover overlay
 - [`group-project/common/shaders/selection_marker.gdshader`](group-project/common/shaders/selection_marker.gdshader)
+- [`group-project/common/shaders/transition.gdshader`](group-project/common/shaders/transition.gdshader) and
+  [`group-project/common/scripts/transition_controller.gd`](group-project/common/scripts/transition_controller.gd)
+  -- full-screen fade and directional dungeon-entry wipe driven from `EventBus.transition_requested`
+- [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
+  [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader)
+  -- hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
 - [`group-project/entities/character.gd`](group-project/entities/character.gd) -- `IsoMetrics`
   cell placement and `step_to()` / `walk_path()`
 

@@ -72,6 +72,21 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   automatically by `common/tests/scene_contract.tscn` — run
   `godot --headless --path . common/tests/scene_contract.tscn`, which exits non-zero on
   failure.
+- [x] Screen transitions (`TransitionController` + `common/shaders/transition.gdshader`)
+  render on layer 100 (`PROCESS_MODE_ALWAYS`), map `&"fade"` to alpha fade and `&"wipe"` /
+  `&"dungeon_wipe"` / `&"dungeon_entry"` to directional wipe, block pointer input only while
+  active, emit `EventBus.transition_finished(kind)`, and reset cleanly on interruption or
+  tree exit. Covered automatically by `common/tests/transition_contract.tscn` — run
+  `godot --headless --path . common/tests/transition_contract.tscn`, which exits non-zero
+  on failure.
+- [x] Hit and damage feedback (`HitFeedback` + `billboard_sprite.gdshader` `hit_flash`)
+  suppresses `Character.setup()`'s initial `hp_changed`, flashes `Billboard` and
+  `SpriteBase3D` targets, triggers hitstop on damage and restores `Engine.time_scale`
+  cleanly across overlaps and state exits, and projects floating damage/heal numbers via
+  `IsoMetrics.camera_to_screen()` with zero `theme_override_*` properties. Covered
+  automatically by `common/tests/hit_feedback_contract.tscn` — run
+  `godot --headless --path . common/tests/hit_feedback_contract.tscn`, which exits non-zero
+  on failure.
 
 ## GameManager transitions
 

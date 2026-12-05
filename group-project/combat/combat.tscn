@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="5_cursor"]
 [ext_resource type="Script" path="res://combat/combat_view.gd" id="6_view"]
 [ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="7_overlay"]
+[ext_resource type="Script" path="res://combat/hit_feedback.gd" id="8_hit_feedback"]
 
 [sub_resource type="Environment" id="Environment_combat"]
 background_mode = 1
@@ -58,3 +59,8 @@ battlefield = NodePath("../Battlefield")
 overlay = NodePath("../GridOverlay")
 cursor = NodePath("../CellCursor")
 fighters = NodePath("..")
+
+[node name="HitFeedback" type="Node" parent="." node_paths=PackedStringArray("fighters", "camera_rig") unique_id=137734513]
+script = ExtResource("8_hit_feedback")
+fighters = NodePath("..")
+camera_rig = NodePath("../CameraRig")
