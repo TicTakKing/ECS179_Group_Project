@@ -122,9 +122,16 @@ func _test_ability_rules() -> void:
 	for i in 50:
 		var roll: int = SWORD.roll(a.data.stats, rng).total
 		_check(roll >= 4 and roll <= 14, "2d6+2 rolls 4..14, got %d" % roll)
+	var used := []
+	var on_used := func(actor: Node, target: Node, ability: Resource, amount: int) -> void:
+		used.append([actor, target, ability, amount])
+	bus.ability_used.connect(on_used)
 	a.start_turn()
 	far.execute()
+	bus.ability_used.disconnect(on_used)
 	_check(b.data.hp < 20, "adjacent sword hit deals damage")
+	_check(used.size() == 1 and used[0][0] == a and used[0][1] == b and used[0][2] == SWORD and used[0][3] == 20 - b.data.hp,
+			"a hit reports who swung, at whom, with what and for how much")
 
 	a.data.hp = 5
 	var potion = AbilityCommandScript.new(a, a, POTION)
@@ -138,6 +145,13 @@ func _test_ability_rules() -> void:
 	potion.execute()
 	_check(a.data.hp == hp_before, "third potion does nothing")
 	_check(not AbilityCommandScript.new(a, b, POTION).can_execute(), "potion is self-only (range 0)")
+
+	a.start_turn()
+	b.data.hp = 0
+	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "can't attack a knocked out fighter")
+	b.data.hp = 20
+	a.data.hp = 0
+	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "a knocked out fighter can't act")
 	a.free()
 	b.free()
 
@@ -155,9 +169,15 @@ func _test_turn_resources() -> void:
 	# Open floor on the world's placeholder grid, clear of its wall blocks.
 	a.cell = Vector2i(0, 9)
 	_check(not MoveCommandScript.new(a, Vector2i(5, 9)).can_execute(), "can't move 5 with move range 4")
+	var walked := []
+	var on_moved := func(_actor: Node, path: Array[Vector2i]) -> void: walked.append(path)
+	bus.fighter_moved.connect(on_moved)
 	MoveCommandScript.new(a, Vector2i(2, 9)).execute()
 	MoveCommandScript.new(a, Vector2i(2, 11)).execute()
+	bus.fighter_moved.disconnect(on_moved)
 	_check(a.cell == Vector2i(2, 11) and a.moves_left == 0, "move, then move again, within budget")
+	_check(walked.size() == 2 and walked[0].size() == 3 and walked[0][0] == Vector2i(0, 9) and walked[1][-1] == Vector2i(2, 11),
+			"each move reports the route it walked, starting where it left")
 	_check(not MoveCommandScript.new(a, Vector2i(2, 12)).can_execute(), "no moves left")
 	a.free()
 	b.free()
@@ -215,12 +235,17 @@ func _test_moves_blocked_by_fighters() -> void:
 func _test_initiative_order() -> void:
 	var slow := _fighter("Slow", Vector2i.ZERO)
 	var fast := _fighter("Fast", Vector2i.ZERO)
+	var down := _fighter("Down", Vector2i.ZERO)
 	slow.initiative = 3
 	fast.initiative = 18
-	var queue = TurnQueueScript.new([slow, fast] as Array[Character])
+	down.initiative = 25
+	down.data.hp = 0
+	var queue = TurnQueueScript.new([slow, fast, down] as Array[Character])
 	_check(queue.next_actor() == fast and queue.next_actor() == slow, "higher initiative goes first")
+	_check(queue.next_actor() == fast, "a knocked out fighter's turn is skipped, even at the top of the order")
 	slow.free()
 	fast.free()
+	down.free()
 
 
 func _test_status_ticks_and_expires() -> void:
@@ -386,9 +411,11 @@ func _test_pause_mid_fight_resumes() -> void:
 
 
 func _test_retry_refights_same_enemy() -> void:
+	var hp_before: int = party.members[0].hp
 	bus.encounter_started.emit(_ogre())
 	await _wait_until_not_combat()
 	_check(gm.current_state == gm.State.GAME_OVER, "hero loses to ogre")
+	_check(party.members[0].hp == 0 and party._snapshot[0].hp == hp_before, "the fight snapshots HP as it started, for retry")
 	current_scene.request_retry()
 	await process_frame
 	var enemies: Array = current_scene.get_node("Combat")._enemies
@@ -473,4 +500,7 @@ func _test_player_turn_api() -> void:
 	_check(combat.current_actor != hero, "end_turn passes the turn")
 	_check(combat.turn_status(hero) != combat.TurnStatus.IN_PROGRESS, "a finished turn no longer shows in progress")
 	gm.change_state(gm.State.EXPLORATION)
+	await process_frame
+	var left := combat.get_children().filter(func(child: Node) -> bool: return child is Character)
+	_check(not combat._running and left.is_empty(), "leaving combat mid-fight stops the battle and frees its fighters")
 	combat.auto_play_party = true

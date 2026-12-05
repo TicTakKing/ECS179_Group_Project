@@ -60,6 +60,7 @@ flowchart TB
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
       UM["UnitMover<br/>click a unit, click a cell"]
+      PFW["PartyFollow<br/>followers trail Hero"]
       CHS["Characters"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
@@ -91,7 +92,7 @@ flowchart TB
   GM -->|"state_changed"| MAIN
   MAIN -->|"shown in EXPLORATION"| world
   MAIN -->|"shown in COMBAT"| fight
-  MAIN -->|"binds cursor, mover, rig, and menus"| IN
+  MAIN -->|"binds cursor, mover, follow, rig, and menus"| IN
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
@@ -134,7 +135,7 @@ group-project/
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash), selection marker, grid overlay,
                               transition (fade/wipe), iso_mesh.tres (drop-on material for any new mesh)
-  levels/                     camera_rig.gd, unit_mover.gd, world.tscn
+  levels/                     camera_rig.gd, unit_mover.gd, party_follow.gd, world.tscn
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
   common/scripts/cell_step.gd the one per-cell step: UnitMover and Character share it
   levels/dungeon/             stub for Alex's generator; fills DungeonData

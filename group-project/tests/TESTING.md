@@ -139,30 +139,47 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## Command pattern / TurnQueue
 
-- [ ] `TurnQueue` orders by descending DEX, skips knocked-out actors.
-- [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
-- [ ] `AbilityCommand` reduces target HP; respects KO.
-- [ ] `CommandQueue.execute_all` runs Move then Ability in order.
-- [ ] `WaitCommand` is a no-op success path when no foes remain.
+- [x] `TurnQueue` goes highest initiative first, keeps spawn order on ties, and skips knocked out
+  fighters (`test_flow.gd`, `test_rules.gd`).
+- [x] `MoveCommand` walks the `Pathfinder` route within the move budget and reports it on
+  `EventBus.fighter_moved` (`test_flow.gd`).
+- [x] `AbilityCommand` lands through armor, refuses knocked out fighters on either end, and reports
+  the result on `EventBus.ability_used` (`test_flow.gd`, `test_rules.gd`).
+- [x] `CommandQueue.execute_all` runs Move then Ability in order (`test_ai.gd`).
+- [x] `WaitCommand` is a no-op when no foes remain (`test_ai.gd`).
 
 ## CombatManager
 
-- [ ] `EventBus.encounter_started` → state `COMBAT` → battle loop starts.
-- [ ] Default slime encounter can be won by starter Hero.
-- [ ] Wipe → `combat_ended(false)` → `GAME_OVER`.
-- [ ] Win → heal party → `EXPLORATION`.
-- [ ] Snapshot taken at battle start (retry restores pre-fight HP).
-- [ ] Leaving `COMBAT` mid-fight aborts `_running` and frees actors.
-- [ ] Enemy turns go through `AIPort.build_turn` (stub today; Dominic `AIAction` later).
+- [x] `EventBus.encounter_started` → state `COMBAT` → battle loop starts (`test_flow.gd`).
+- [x] Default slime encounter can be won by starter Hero (`test_rules.gd`).
+- [x] A wipe ends in `GAME_OVER` (`test_flow.gd`).
+- [x] Win → heal party → `EXPLORATION` (`test_rules.gd`).
+- [x] Snapshot taken at battle start, so retry restores pre-fight HP (`test_flow.gd`).
+- [x] Leaving `COMBAT` mid-fight aborts `_running` and frees actors (`test_flow.gd`).
+- [x] Enemy turns, and party turns while `auto_play_party` is on, go through `AIPort.build_turn`.
 
-## AI port (integration with Dominic #13)
+## AI port (Dominic #13)
 
-- [x] Stub builds Move (only when out of range) + basic-attack AbilityCommand. The move walks
-  the `Pathfinder` route, so it detours around walls, and other living fighters' cells are
-  blocked. A fighter plugging the only gap means no move and nothing spent (`test_flow.gd`).
-- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
+- [x] `AIPort.build_turn` asks `AIController` for a plan and pushes a Move, then the action,
+  then the bonus action, or a Wait when there's nothing to do. The move walks the `Pathfinder`
+  route, so it detours around walls, and other living fighters' cells are blocked. A fighter
+  plugging the only gap means no move and nothing spent (`test_flow.gd`).
+- [x] `AIController` plans on the real rules: reach from `Pathfinder.reachable`, damage from
+  each ability's exact dice odds through the target's armor, uses and costs checked, heals only
+  when low, and an action plus a bonus action in one turn (`test_ai.gd`).
+- [x] A Fighter beats a Slime with every turn planned and played through `AIPort` (`test_ai.gd`).
 - [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
-- [ ] When the AI is wired in, build `AIBattle` from the same walkable set `Pathfinder` uses.
+
+## Watching a fight
+
+Both sides are AI-driven, through the real game loop, in four matchups: the Hero alone or with
+Rook and Mira, against two slimes or the boss.
+
+- Open `tests/fight_viewer.tscn` and press F6. The fight plays on the grid at a watchable pace,
+  with a log alongside, and the buttons along the top restart it as any matchup.
+- Or headless, printing the same log:
+  `Godot --headless --path group-project --script res://tests/watch_fight.gd -- 2`, where the
+  number picks the matchup in the viewer's button order, starting at 0.
 
 ## Combat Rules (11/10)
 
@@ -259,6 +276,7 @@ Godot --headless --path group-project common/tests/grid_contract.tscn
 Godot --headless --path group-project common/tests/hit_feedback_contract.tscn
 Godot --headless --path group-project common/tests/input_contract.tscn
 Godot --headless --path group-project common/tests/iso_mesh_contract.tscn
+Godot --headless --path group-project common/tests/party_follow_contract.tscn
 Godot --headless --path group-project common/tests/perf_budget_contract.tscn
 Godot --headless --path group-project common/tests/scene_contract.tscn
 Godot --headless --path group-project common/tests/transition_contract.tscn
@@ -327,6 +345,18 @@ marking whoever is acting — two owners of one gesture is how a unit gets moved
 Not covered, because combat has no camera of its own yet: moving a fighter during a
 battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed calls
 `CombatManager.move_current`) but there is nothing on screen to pick a cell against.
+
+## Followers (#52)
+
+`PartyFollow` on `levels/world.tscn` walks each follower into the cell the unit ahead of it
+just left, stepping through `UnitMover` so followers face and tween like any walk.
+
+- [x] The line follows one cell at a time; a follower out of line walks back into place once
+  the leader stops, and the ones behind follow its steps; no two units ever share a cell; a
+  recruit added with `add_follower` joins the back; and catching up holds input, giving it
+  back when it ends, when exploration ends, or when a follower is walled in. Covered
+  automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
+  failure.
 
 ## Test hooks: F1-F4 (#38)
 

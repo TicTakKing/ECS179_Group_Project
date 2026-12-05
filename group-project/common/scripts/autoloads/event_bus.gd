@@ -24,6 +24,10 @@ signal action_chosen(actor_id: StringName, command_description: String)
 signal turn_started(actor: Node)
 ## Combat: anything the combat UI shows changed (a move, an ability, an undo, a turn ending). Re-read CombatManager.
 signal combat_state_changed()
+## Combat: actor walked path, path[0] being the cell it left, so presentation can replay each step
+signal fighter_moved(actor: Node, path: Array[Vector2i])
+## Combat: actor used ability on target, amount being the damage after armor or the HP actually healed
+signal ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)

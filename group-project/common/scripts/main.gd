@@ -23,6 +23,9 @@ func _ready() -> void:
 	var world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
 	if world_rig != null:
 		world_rig.bind_input(input_controller)
+	var follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
+	if follow != null:
+		follow.bind_input(input_controller)
 	var dialogue_box := get_node_or_null(^"UI/DialogueBox") as DialogueBox
 	if dialogue_box != null:
 		dialogue_box.runner = dialogue_runner
