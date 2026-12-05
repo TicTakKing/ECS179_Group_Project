@@ -1,7 +1,7 @@
 [gd_resource type="Theme" load_steps=13 format=3 uid="uid://cbu8n2qk0vt1y"]
 
-[ext_resource type="Texture2D" path="res://common/assets/ui/combat_ui.png" id="1_ui"]
-[ext_resource type="FontFile" path="res://common/assets/fonts/simplified_gothic.otf" id="2_font"]
+[ext_resource type="Texture2D" uid="uid://ddcmyygamq7ig" path="res://ui/assets/combat_sheet.png" id="1_ui"]
+[ext_resource type="FontFile" uid="uid://cbn3coawwaotk" path="res://ui/assets/fonts/simplified_gothic.otf" id="2_font"]
 
 [sub_resource type="StyleBoxTexture" id="panel_frame"]
 content_margin_left = 8.0

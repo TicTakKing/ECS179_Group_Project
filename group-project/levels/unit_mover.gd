@@ -3,8 +3,10 @@
 ## Only in the contexts where that gesture means something. Exploration is this node's:
 ## it owns the selection and issues the walk itself, with no turn economy. In combat the
 ## same two clicks belong to `CombatHud`, which spends them through `CombatManager`, so
-## this stands down to showing the marker on whoever is acting -- two owners of one
-## gesture is how a unit gets moved twice.
+## this stands down entirely -- two owners of one gesture is how a unit gets moved twice.
+## The mark on whoever is acting in a fight is `CombatView`'s, drawn on the battlefield
+## overlay: this node and its marker live under `World`, which `Main` hides for the length
+## of a fight, so a mark put here was a mark nobody saw (#68).
 ##
 ## Cells are authoritative and transforms are presentation. A unit's `cell` is set for
 ## every step as it is taken, which keeps `GridModel`'s occupancy registry honest at all
@@ -26,9 +28,9 @@ signal move_finished(unit: Node, cell: Vector2i)
 const MARKER_SHADER := preload("res://common/shaders/selection_marker.gdshader")
 const LOCK_REASON := &"unit_mover"
 
-## Seconds a unit takes to cross one cell. Four cells a second reads as walking at this
-## zoom; much faster and a route stops being legible as a route.
-@export var seconds_per_step: float = 0.25
+## Seconds a unit takes to cross one cell, defaulted to the figure `Character` steps a
+## combat move with, so one speed is agreed in one place (`CellStep.SECONDS_PER_STEP`).
+@export var seconds_per_step: float = CellStep.SECONDS_PER_STEP
 
 ## Hovering the marker a hair off the floor. The grid's top face is at y=0 and so is the
 ## marker, so without this the two z-fight.
@@ -67,7 +69,6 @@ func _ready() -> void:
 	add_child(_marker)
 	EventBus.cell_clicked.connect(_on_cell_clicked)
 	EventBus.state_changed.connect(_on_state_changed)
-	EventBus.turn_started.connect(_on_turn_started)
 	EventBus.grid_ready.connect(_on_grid_ready)
 
 
@@ -100,7 +101,11 @@ func _update_marker() -> void:
 	var show := _selected != null and is_instance_valid(_selected)
 	_marker.visible = show
 	if show:
-		_marker.position = IsoMetrics.cell_to_world(_selected.cell) + Vector3(0.0, marker_lift, 0.0)
+		_marker.position = _marker_position(_selected.cell)
+
+
+func _marker_position(cell: Vector2i) -> Vector3:
+	return IsoMetrics.cell_to_world(cell) + Vector3(0.0, marker_lift, 0.0)
 
 
 func _build_marker() -> MeshInstance3D:
@@ -188,25 +193,23 @@ func _walk(unit: Node, path: Array[Vector2i]) -> void:
 		move_finished.emit(unit, unit.cell)
 
 
-## One cell. The cell is set first -- that is the move, and the grid knows about it
-## immediately -- and then the artwork is put back where it was and tweened across to
-## catch up. Setting `cell` snaps the node onto its new cell, which is exactly right for
-## everything except the one frame an animation wants.
+## One cell, taken through `CellStep`: the cell is set first -- that is the move, and the
+## grid knows about it immediately -- and the artwork is then rewound and tweened across to
+## catch up. `Character.step_to` walks a combat move through the same helper, so the
+## ordering is written down once.
 func _step(unit: Node, to: Vector2i) -> void:
-	var direction: Vector2i = to - unit.cell
-	_face(unit, &"walk", direction)
-	var from_position: Vector3 = unit.position
-	unit.cell = to
-	var to_position: Vector3 = unit.position
-	unit.position = from_position
-	var tween := create_tween()
-	tween.tween_property(unit, ^"position", to_position, seconds_per_step)
+	_face(unit, &"walk", to - unit.cell)
+	var tween := CellStep.start(unit as Node3D, to, seconds_per_step)
+	if tween == null:
+		# Nothing to catch up, so the step is already finished. A `Pathfinder` route never
+		# repeats a cell, so this is a unit that has left the tree mid-walk.
+		_update_marker()
+		return
 	# The marker rides along rather than snapping a cell at a time, so the mark and the
 	# unit it marks are never a cell apart mid-stride.
 	if unit == _selected:
 		tween.parallel().tween_property(
-			_marker, ^"position", to_position + Vector3(0.0, marker_lift, 0.0),
-			seconds_per_step
+			_marker, ^"position", _marker_position(to), seconds_per_step
 		)
 	await tween.finished
 	if is_instance_valid(unit):
@@ -257,18 +260,9 @@ func _on_state_changed(new_state: int) -> void:
 		return
 	_context_state = new_state
 	_abandon_walk()
-	# Cleared on every change, not only on leaving exploration. Combat marks the actor
-	# through `turn_started`, and that mark used to ride back out into the world on the
-	# cell the fight left it on -- a unit nobody had picked, marked on the hub.
+	# Cleared on every change, not only on leaving exploration: a unit still marked on
+	# return from a fight or a menu is one the player did not choose.
 	select(null)
-
-
-## In combat the marker follows whoever is acting, because combat decides that and this
-## node does not. The exploration gesture is already off: `_on_cell_clicked` leaves
-## non-exploration clicks to `CombatHud`.
-func _on_turn_started(actor: Node) -> void:
-	if GameManager.is_state(GameManager.State.COMBAT):
-		select(actor)
 
 
 ## A new grid is a new map: nothing on the old one is still standing where it was.

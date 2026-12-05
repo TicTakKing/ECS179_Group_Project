@@ -1,0 +1,9 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://common/shaders/iso_mesh.gdshader" id="1_iso_mesh"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_iso_mesh")
+shader_parameter/albedo_color = Color(1, 1, 1, 1)
+shader_parameter/alpha_scissor = 0.0
