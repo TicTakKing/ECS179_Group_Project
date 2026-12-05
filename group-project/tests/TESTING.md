@@ -87,6 +87,12 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   automatically by `common/tests/hit_feedback_contract.tscn` — run
   `godot --headless --path . common/tests/hit_feedback_contract.tscn`, which exits non-zero
   on failure.
+- [x] Performance budget and Web export filter (`export_presets.cfg`, `GridRenderer`,
+  `GridOverlay`, runtime `_process` hot paths, and `EXPLORATION` / `COMBAT` CPU frame
+  step budgets <= 16.67 ms at 60 FPS) are covered automatically by
+  `common/tests/perf_budget_contract.tscn` — run
+  `godot --headless --path . common/tests/perf_budget_contract.tscn`, which exits non-zero
+  on failure.
 
 ## GameManager transitions
 

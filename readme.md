@@ -221,6 +221,9 @@ Input handling, camera setup, character movement, graphics, and performance. See
   -- hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
 - [`group-project/entities/character.gd`](group-project/entities/character.gd) -- `IsoMetrics`
   cell placement and `step_to()` / `walk_path()`
+- [`group-project/export_presets.cfg`](group-project/export_presets.cfg) and
+  [`group-project/common/tests/perf_budget_contract.gd`](group-project/common/tests/perf_budget_contract.gd)
+  -- Web export test/doc exclusion filter, single-mesh draw checks, and 60 FPS budget contract
 
 ### Contributions outside of roles.
 

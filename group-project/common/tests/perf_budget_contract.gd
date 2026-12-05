@@ -1,0 +1,551 @@
+## Checks the performance budget and Web export filter contract (board item #27):
+## 1) `export_presets.cfg` excludes test suites (`tests/*`, `*/tests/*`) and markdown docs
+##    (`*.md`), and none of those excluded files are runtime dependencies of `main.tscn`,
+##    `world.tscn`, or `combat.tscn`.
+## 2) `GridRenderer` and `GridOverlay` stay single-mesh (`MeshInstance3D` with 0 children and
+##    <= 1 surface) rather than spawning per-cell nodes, and scene node counts stay within
+##    budget.
+## 3) Logan's runtime view/movement scripts do not call `load()`, `ResourceLoader.load()`,
+##    `ShaderMaterial.new()`, `QuadMesh.new()`, or `ArrayMesh.new()` inside `_process()`.
+## 4) Measured idle frame-step timings and live node counts in `EXPLORATION` and `COMBAT`
+##    stay within the headless budget.
+##
+## Run from the project root:
+##     godot --headless --path . common/tests/perf_budget_contract.tscn
+extends Node
+
+const TARGET_FPS: int = 60
+const FRAME_BUDGET_MS: float = 16.67
+const HEADLESS_AVG_FRAME_BUDGET_MS: float = FRAME_BUDGET_MS
+const MAX_GRID_RENDERER_SURFACES: int = 1
+const MAX_GRID_OVERLAY_SURFACES: int = 1
+const MAX_WORLD_SCENE_NODES: int = 32
+const MAX_COMBAT_SCENE_NODES: int = 32
+const MAX_LIVE_NODE_COUNT: int = 250
+
+const WARMUP_FRAMES: int = 5
+const SAMPLE_FRAMES: int = 30
+## Performance.TIME_PROCESS only updates once per 1.0 s in Godot's main loop, reporting the
+## preceding 1-second window. Waiting > 1.0 s for warmup flushes any scene-load spike, and
+## waiting > 1.0 s during sampling guarantees a fresh steady-state rollover.
+const MONITOR_WINDOW_SEC: float = 1.1
+const FIGHT_WAIT_TIMEOUT_SEC: float = 10.0
+
+const MAIN_SCENE_PATH := "res://common/scenes/main.tscn"
+const WORLD_SCENE_PATH := "res://levels/world.tscn"
+const COMBAT_SCENE_PATH := "res://combat/combat.tscn"
+const THEME_PATH := "res://ui/theme/game_theme.tres"
+const PROJECT_GODOT_PATH := "res://project.godot"
+const EXPORT_PRESETS_PATH := "res://export_presets.cfg"
+
+const REQUIRED_EXCLUDES: Array[String] = ["tests/*", "*/tests/*", "*.md"]
+const SCAN_SKIPS: Array[String] = [".godot", "addons"]
+
+const PROCESS_AUDIT_SCRIPTS: Array[String] = [
+	"res://levels/camera_rig.gd",
+	"res://combat/combat_view.gd",
+	"res://entities/billboard.gd",
+	"res://levels/grid/grid_renderer.gd",
+	"res://levels/grid/grid_overlay.gd",
+	"res://levels/grid/cell_cursor.gd",
+	"res://levels/unit_mover.gd",
+	"res://combat/hit_feedback.gd",
+	"res://common/scripts/input_controller.gd",
+]
+
+const FORBIDDEN_PROCESS_PATTERNS: Dictionary[String, String] = {
+	"load()": "\\bload\\s*\\(",
+	"ResourceLoader.load()": "\\bResourceLoader\\.load\\s*\\(",
+	"ShaderMaterial.new()": "\\bShaderMaterial\\.new\\s*\\(",
+	"QuadMesh.new()": "\\bQuadMesh\\.new\\s*\\(",
+	"ArrayMesh.new()": "\\bArrayMesh\\.new\\s*\\(",
+}
+
+var _failures: int = 0
+
+
+func _ready() -> void:
+	await get_tree().process_frame
+	_check_export_filter_audit()
+	await _check_single_mesh_and_scene_budgets()
+	_check_process_hot_path_audit()
+	await _check_measured_frame_step_baseline()
+	if _failures == 0:
+		print("perf budget contract: all checks passed")
+	else:
+		printerr("perf budget contract: %d check(s) FAILED" % _failures)
+	get_tree().quit(1 if _failures > 0 else 0)
+
+
+func _fail(message: String) -> void:
+	_failures += 1
+	printerr("  FAIL: %s" % message)
+
+
+func _expect(condition: bool, message: String) -> void:
+	if condition:
+		print("  ok: %s" % message)
+	else:
+		_fail(message)
+
+
+# -- (a) Export filter config & runtime dependency audit -----------------------------------
+
+func _check_export_filter_audit() -> void:
+	print("-- export filter config audit")
+	var cfg := ConfigFile.new()
+	var err := cfg.load(EXPORT_PRESETS_PATH)
+	_expect(err == OK, "loaded %s" % EXPORT_PRESETS_PATH)
+	if err != OK:
+		return
+
+	var export_filter := String(cfg.get_value("preset.0", "export_filter", ""))
+	_expect(
+		export_filter == "exclude",
+		"preset.0 export_filter is 'exclude' (got '%s')" % export_filter
+	)
+
+	var thread_support := bool(cfg.get_value("preset.0.options", "variant/thread_support", false))
+	_expect(thread_support, "preset.0.options variant/thread_support remains true")
+
+	var raw_excludes := String(cfg.get_value("preset.0", "exclude_filter", ""))
+	var patterns: Array[String] = []
+	for token: String in raw_excludes.split(",", false):
+		var trimmed := token.strip_edges()
+		if trimmed != "":
+			patterns.append(trimmed)
+
+	for required: String in REQUIRED_EXCLUDES:
+		_expect(
+			patterns.has(required),
+			"exclude_filter includes '%s'" % required
+		)
+
+	var all_files: Array[String] = []
+	_collect_all_files("res://", all_files)
+	var excluded_files: Dictionary[String, bool] = {}
+	for path: String in all_files:
+		var rel := path.trim_prefix("res://")
+		if _matches_any_pattern(rel, patterns):
+			excluded_files[path] = true
+
+	_expect(
+		not excluded_files.is_empty(),
+		"matched %d excluded test/doc file(s) under res://" % excluded_files.size()
+	)
+
+	var runtime_entries: Array[String] = [
+		MAIN_SCENE_PATH,
+		WORLD_SCENE_PATH,
+		COMBAT_SCENE_PATH,
+		THEME_PATH,
+	]
+	var project_cfg := ConfigFile.new()
+	var project_err := project_cfg.load(PROJECT_GODOT_PATH)
+	_expect(project_err == OK, "loaded %s for [autoload] entries" % PROJECT_GODOT_PATH)
+	if project_err == OK and project_cfg.has_section("autoload"):
+		for autoload_name: String in project_cfg.get_section_keys("autoload"):
+			var raw_path := String(project_cfg.get_value("autoload", autoload_name, ""))
+			var script_path := raw_path.trim_prefix("*")
+			if script_path.begins_with("res://"):
+				runtime_entries.append(script_path)
+
+	var runtime_deps: Dictionary[String, bool] = {}
+	for entry: String in runtime_entries:
+		_collect_runtime_dependencies(entry, runtime_deps)
+
+	_expect(
+		not runtime_deps.is_empty(),
+		"collected %d transitive runtime dependency resource(s)" % runtime_deps.size()
+	)
+
+	var leaks: Array[String] = []
+	for dep_path: String in runtime_deps.keys():
+		if excluded_files.has(dep_path):
+			leaks.append(dep_path)
+	leaks.sort()
+	for leak: String in leaks:
+		_fail("runtime scene dependency points to excluded resource: %s" % leak)
+	if leaks.is_empty():
+		print("  ok: zero excluded test/doc resources in runtime dependency graph")
+
+
+func _collect_all_files(dir_path: String, into: Array[String]) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	for name: String in dir.get_files():
+		into.append(dir_path.path_join(name))
+	for name: String in dir.get_directories():
+		var child := dir_path.path_join(name)
+		if SCAN_SKIPS.any(func(skip: String) -> bool: return child == "res://".path_join(skip)):
+			continue
+		_collect_all_files(child, into)
+
+
+func _matches_any_pattern(rel_path: String, patterns: Array[String]) -> bool:
+	for pattern: String in patterns:
+		if rel_path.match(pattern):
+			return true
+	return false
+
+
+func _collect_runtime_dependencies(res_path: String, visited: Dictionary[String, bool]) -> void:
+	if visited.has(res_path):
+		return
+	visited[res_path] = true
+	for raw_dep: String in ResourceLoader.get_dependencies(res_path):
+		var parts := raw_dep.split("::")
+		var dep_path: String = parts[parts.size() - 1]
+		if dep_path.begins_with("res://"):
+			_collect_runtime_dependencies(dep_path, visited)
+	if res_path.ends_with(".gd"):
+		for literal_path: String in _extract_gd_res_loads(res_path):
+			_collect_runtime_dependencies(literal_path, visited)
+
+
+## Finds `load("res://...")` / `preload("res://...")` references outside `#` comments in `.gd`
+## files so dynamic loads are included in the export dependency audit.
+func _extract_gd_res_loads(script_path: String) -> Array[String]:
+	var found: Array[String] = []
+	var text := FileAccess.get_file_as_string(script_path)
+	if text == "":
+		return found
+	var regex := RegEx.new()
+	regex.compile("\\b(?:pre)?load\\s*\\(\\s*\"(res://[^\"]+)\"")
+	for line: String in text.split("\n"):
+		var code := _strip_gd_comment(line)
+		for m: RegExMatch in regex.search_all(code):
+			found.append(m.get_string(1))
+	return found
+
+
+# -- (b) Single-mesh / draw-budget checks --------------------------------------------------
+
+func _check_single_mesh_and_scene_budgets() -> void:
+	print("-- single-mesh and scene node budgets")
+	var saved_grid: GridModel = Pathfinder.get_grid()
+
+	var world_packed := ResourceLoader.load(WORLD_SCENE_PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	_expect(world_packed != null, "loaded %s" % WORLD_SCENE_PATH)
+	if world_packed != null:
+		var world := world_packed.instantiate()
+		add_child(world)
+		var world_nodes := _count_subtree_nodes(world)
+		_expect(
+			world_nodes <= MAX_WORLD_SCENE_NODES,
+			"world.tscn node count %d <= %d" % [world_nodes, MAX_WORLD_SCENE_NODES]
+		)
+		var renderer := world.get_node_or_null(^"GridRenderer") as GridRenderer
+		_expect(renderer != null, "world.tscn has GridRenderer (MeshInstance3D)")
+		if renderer != null:
+			_expect(
+				renderer.get_child_count() == 0,
+				"world GridRenderer has 0 child nodes (single mesh, not per-cell)"
+			)
+			_expect(renderer.mesh != null, "world GridRenderer built a mesh")
+			if renderer.mesh != null:
+				var surfaces := renderer.mesh.get_surface_count()
+				_expect(
+					surfaces >= 1 and surfaces <= MAX_GRID_RENDERER_SURFACES,
+					"world GridRenderer surface count %d <= %d" % [surfaces, MAX_GRID_RENDERER_SURFACES]
+				)
+		remove_child(world)
+		world.queue_free()
+		await get_tree().process_frame
+
+	var combat_packed := ResourceLoader.load(COMBAT_SCENE_PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	_expect(combat_packed != null, "loaded %s" % COMBAT_SCENE_PATH)
+	if combat_packed != null:
+		var host := Node.new()
+		var dummy_input := InputController.new()
+		dummy_input.name = &"InputController"
+		host.add_child(dummy_input)
+		var combat := combat_packed.instantiate()
+		host.add_child(combat)
+		add_child(host)
+		var combat_nodes := _count_subtree_nodes(combat)
+		_expect(
+			combat_nodes <= MAX_COMBAT_SCENE_NODES,
+			"combat.tscn node count %d <= %d" % [combat_nodes, MAX_COMBAT_SCENE_NODES]
+		)
+		var battlefield := combat.get_node_or_null(^"Battlefield") as Battlefield
+		var renderer := combat.get_node_or_null(^"GridRenderer") as GridRenderer
+		var overlay := combat.get_node_or_null(^"GridOverlay") as GridOverlay
+		_expect(battlefield != null, "combat.tscn has Battlefield")
+		_expect(renderer != null, "combat.tscn has GridRenderer (MeshInstance3D)")
+		_expect(overlay != null, "combat.tscn has GridOverlay (MeshInstance3D)")
+		if battlefield != null and renderer != null and overlay != null:
+			battlefield.take_board([Vector2i(0, 0), Vector2i(3, 3)] as Array[Vector2i])
+			overlay.model = battlefield.model
+			overlay.show_cells(
+				CombatView.LAYER_REACH,
+				[Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)] as Array[Vector2i],
+				CombatView.COLOR_REACH,
+				CombatView.PRIORITY_REACH
+			)
+			overlay.show_cells(
+				CombatView.LAYER_PATH,
+				[Vector2i(1, 0), Vector2i(1, 1)] as Array[Vector2i],
+				CombatView.COLOR_PATH,
+				CombatView.PRIORITY_PATH
+			)
+			overlay.show_cells(
+				CombatView.LAYER_HOVER,
+				[Vector2i(1, 1)] as Array[Vector2i],
+				CombatView.COLOR_HOVER_REACHABLE,
+				CombatView.PRIORITY_HOVER
+			)
+			overlay.show_cells(
+				CombatView.LAYER_ACTOR,
+				[Vector2i(0, 0)] as Array[Vector2i],
+				CombatView.COLOR_ACTOR,
+				CombatView.PRIORITY_ACTOR
+			)
+			overlay.rebuild()
+
+			_expect(
+				renderer.get_child_count() == 0,
+				"combat GridRenderer has 0 child nodes"
+			)
+			_expect(renderer.mesh != null, "combat GridRenderer built a mesh")
+			if renderer.mesh != null:
+				var r_surfaces := renderer.mesh.get_surface_count()
+				_expect(
+					r_surfaces >= 1 and r_surfaces <= MAX_GRID_RENDERER_SURFACES,
+					"combat GridRenderer surface count %d <= %d" % [r_surfaces, MAX_GRID_RENDERER_SURFACES]
+				)
+
+			_expect(
+				overlay.get_child_count() == 0,
+				"combat GridOverlay has 0 child nodes even with 4 active layers"
+			)
+			_expect(overlay.mesh != null, "combat GridOverlay built a mesh")
+			if overlay.mesh != null:
+				var o_surfaces := overlay.mesh.get_surface_count()
+				_expect(
+					o_surfaces >= 1 and o_surfaces <= MAX_GRID_OVERLAY_SURFACES,
+					"combat GridOverlay surface count %d <= %d (4 layers merged)" % [o_surfaces, MAX_GRID_OVERLAY_SURFACES]
+				)
+		remove_child(host)
+		host.queue_free()
+		await get_tree().process_frame
+
+	if Pathfinder.get_grid() != saved_grid:
+		EventBus.grid_ready.emit(saved_grid)
+
+
+func _count_subtree_nodes(root: Node) -> int:
+	var count := 1
+	for child: Node in root.get_children():
+		count += _count_subtree_nodes(child)
+	return count
+
+
+# -- (c) Hot-path `_process` static audit --------------------------------------------------
+
+func _check_process_hot_path_audit() -> void:
+	print("-- hot-path _process static audit")
+	var compiled: Dictionary[String, RegEx] = {}
+	for label: String in FORBIDDEN_PROCESS_PATTERNS:
+		var rx := RegEx.new()
+		rx.compile(FORBIDDEN_PROCESS_PATTERNS[label])
+		compiled[label] = rx
+
+	for script_path: String in PROCESS_AUDIT_SCRIPTS:
+		var text := FileAccess.get_file_as_string(script_path)
+		if text == "":
+			_fail("cannot read %s" % script_path)
+			continue
+		var body := _extract_process_body(text)
+		if body == "":
+			print("  ok: %s defines no _process() (event-driven)" % script_path)
+			continue
+		var hits: Array[String] = []
+		for label: String in compiled:
+			var rx := compiled[label]
+			if rx.search(body) != null:
+				hits.append(label)
+		_expect(
+			hits.is_empty(),
+			"%s _process() has zero allocations/loads (%s)" % [
+				script_path,
+				"clean" if hits.is_empty() else ", ".join(hits),
+			]
+		)
+
+
+static func _extract_process_body(source: String) -> String:
+	var lines := source.split("\n")
+	var in_process := false
+	var body_lines: Array[String] = []
+	for line: String in lines:
+		var stripped := line.strip_edges()
+		if not in_process:
+			if line.begins_with("func _process("):
+				in_process = true
+			continue
+		if stripped == "" or stripped.begins_with("#"):
+			continue
+		var first_char := line[0]
+		if first_char != " " and first_char != "\t":
+			break
+		var code := _strip_gd_comment(line)
+		if code.strip_edges() != "":
+			body_lines.append(code)
+	return "\n".join(body_lines)
+
+
+static func _strip_gd_comment(line: String) -> String:
+	var in_single := false
+	var in_double := false
+	var escaped := false
+	for i: int in line.length():
+		var ch := line[i]
+		if escaped:
+			escaped = false
+			continue
+		if in_single:
+			if ch == "\\":
+				escaped = true
+			elif ch == "'":
+				in_single = false
+			continue
+		if in_double:
+			if ch == "\\":
+				escaped = true
+			elif ch == "\"":
+				in_double = false
+			continue
+		if ch == "'":
+			in_single = true
+		elif ch == "\"":
+			in_double = true
+		elif ch == "#":
+			return line.substr(0, i)
+	return line
+
+
+# -- (d) Measured frame-step baseline ------------------------------------------------------
+
+func _check_measured_frame_step_baseline() -> void:
+	print("-- measured frame-step baseline (target %d FPS / %.2f ms budget)" % [TARGET_FPS, FRAME_BUDGET_MS])
+	var main_packed := ResourceLoader.load(MAIN_SCENE_PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	_expect(main_packed != null, "loaded %s" % MAIN_SCENE_PATH)
+	if main_packed == null:
+		return
+
+	var main := main_packed.instantiate()
+	add_child(main)
+	await get_tree().process_frame
+
+	_expect(
+		GameManager.is_state(GameManager.State.EXPLORATION),
+		"main.tscn boots into EXPLORATION"
+	)
+
+	var is_headless := DisplayServer.get_name() == "headless"
+	var exp_stats := await _measure_frames(WARMUP_FRAMES, SAMPLE_FRAMES)
+	var exp_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	_report_baseline("EXPLORATION", exp_stats, exp_nodes, is_headless)
+
+	EventBus.encounter_started.emit({})
+	var entered_combat := await _wait_for_player_turn(main)
+	_expect(entered_combat, "encounter_started reaches COMBAT and holds on a player turn")
+
+	if entered_combat:
+		var combat := main.get_node_or_null(^"Combat")
+		var c_renderer := combat.get_node_or_null(^"GridRenderer") as GridRenderer if combat != null else null
+		var c_overlay := combat.get_node_or_null(^"GridOverlay") as GridOverlay if combat != null else null
+		if c_renderer != null and c_renderer.mesh != null:
+			_expect(
+				c_renderer.mesh.get_surface_count() <= MAX_GRID_RENDERER_SURFACES,
+				"live COMBAT GridRenderer surfaces %d <= %d" % [c_renderer.mesh.get_surface_count(), MAX_GRID_RENDERER_SURFACES]
+			)
+		if c_overlay != null and c_overlay.mesh != null:
+			_expect(
+				c_overlay.mesh.get_surface_count() <= MAX_GRID_OVERLAY_SURFACES,
+				"live COMBAT GridOverlay surfaces %d <= %d" % [c_overlay.mesh.get_surface_count(), MAX_GRID_OVERLAY_SURFACES]
+			)
+
+		var com_stats := await _measure_frames(WARMUP_FRAMES, SAMPLE_FRAMES)
+		var com_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+		_report_baseline("COMBAT", com_stats, com_nodes, is_headless)
+
+	if GameManager.can_change_to(GameManager.State.EXPLORATION):
+		GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	remove_child(main)
+	main.queue_free()
+	await get_tree().process_frame
+
+
+func _report_baseline(phase: String, stats: Dictionary, nodes: int, is_headless: bool) -> void:
+	print(
+		"  [Baseline] %-11s | cpu_ms=%.3f | wall_avg_ms=%.3f | wall_max_ms=%.3f | nodes=%d | frames=%d"
+		% [
+			phase,
+			stats["cpu_ms"],
+			stats["wall_avg_ms"],
+			stats["wall_max_ms"],
+			nodes,
+			stats["frames"],
+		]
+	)
+	_expect(
+		stats["cpu_ms"] <= FRAME_BUDGET_MS,
+		"%s cpu_ms %.3f ms <= %.2f ms" % [phase, stats["cpu_ms"], FRAME_BUDGET_MS]
+	)
+	if is_headless:
+		_expect(
+			stats["wall_avg_ms"] <= HEADLESS_AVG_FRAME_BUDGET_MS,
+			"%s wall_avg_ms %.3f ms <= %.2f ms (headless)" % [phase, stats["wall_avg_ms"], HEADLESS_AVG_FRAME_BUDGET_MS]
+		)
+	_expect(
+		nodes <= MAX_LIVE_NODE_COUNT,
+		"%s live node count %d <= %d" % [phase, nodes, MAX_LIVE_NODE_COUNT]
+	)
+
+
+func _measure_frames(min_warmup: int, min_samples: int) -> Dictionary:
+	var window_us: int = int(MONITOR_WINDOW_SEC * 1_000_000.0)
+	var warmup_start_us: int = Time.get_ticks_usec()
+	var warmup_count: int = 0
+	while warmup_count < min_warmup or (Time.get_ticks_usec() - warmup_start_us) < window_us:
+		await get_tree().process_frame
+		warmup_count += 1
+
+	var total_us: int = 0
+	var max_us: int = 0
+	var sample_count: int = 0
+	var sample_start_us: int = Time.get_ticks_usec()
+	var prev_us: int = sample_start_us
+	while sample_count < min_samples or (prev_us - sample_start_us) < window_us:
+		await get_tree().process_frame
+		var now_us: int = Time.get_ticks_usec()
+		var step_us: int = now_us - prev_us
+		prev_us = now_us
+		total_us += step_us
+		sample_count += 1
+		if step_us > max_us:
+			max_us = step_us
+	return {
+		"wall_avg_ms": float(total_us) / (float(sample_count) * 1000.0),
+		"wall_max_ms": float(max_us) / 1000.0,
+		"cpu_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		"frames": sample_count,
+	}
+
+
+func _wait_for_player_turn(main: Node) -> bool:
+	var combat := main.get_node_or_null(^"Combat")
+	var deadline := Time.get_ticks_msec() + int(FIGHT_WAIT_TIMEOUT_SEC * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if not GameManager.is_state(GameManager.State.COMBAT):
+			return false
+		if combat != null and "current_actor" in combat:
+			var actor := combat.current_actor as Character
+			if actor != null and actor.is_player_side:
+				return true
+	return false
