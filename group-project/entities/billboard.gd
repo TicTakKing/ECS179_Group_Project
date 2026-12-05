@@ -138,7 +138,7 @@ func set_texture(texture: Texture2D) -> void:
 ## Drops back to `FakeArt`'s generated character, one cell square with the magenta corner
 ## marks `common/tests/camera_contract.gd` measures a sprite's on-screen size from. The
 ## real art carries no such marks and sits inside a padded 64px frame, so the contract
-## test calls this on every billboard it finds, the way it sets `GridRenderer.measurable_art`.
+## test calls this on every billboard it finds.
 func use_measurable_art() -> void:
 	frames = null
 	_texture = null
