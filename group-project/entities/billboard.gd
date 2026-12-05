@@ -10,6 +10,23 @@
 class_name Billboard
 extends MeshInstance3D
 
+## A one-shot has played out its last frame. `anim` names the animation that finished, so a
+## listener waiting on an attack is not woken by a death (#75).
+##
+## A loop never emits this: it has no end. A finished one-shot stays finished until
+## `animation` or `frames` is set again, so the signal fires once per play rather than once
+## a frame. `CharacterVisuals` carries the same signal with the same shape, so combat can
+## await either visual without knowing which one it has.
+signal animation_finished(anim: StringName)
+
+## Odd multipliers for the cell hash behind `phase_from_cell`, one per axis, so that two
+## neighbouring cells land far apart in the cycle rather than a frame apart.
+const PHASE_MIX_X: int = 73856093
+const PHASE_MIX_Y: int = 19349663
+## How finely the cycle is divided: a phase is one of this many positions in it, which is
+## finer than a frame of any sheet in the packs.
+const PHASE_STEPS: int = 64
+
 ## Artwork size of one frame, which is the texture region and not the size of the
 ## character in it. Sheets pad a character out to a square frame so the widest pose fits,
 ## so this is 64x64 for the archer even though he is a 32x32 character. The quad has to be
@@ -45,8 +62,7 @@ extends MeshInstance3D
 @export var frames: SpriteFrames:
 	set(value):
 		frames = value
-		_frame = 0
-		_frame_clock = 0.0
+		_restart()
 		if is_inside_tree():
 			_apply_frame()
 
@@ -54,10 +70,23 @@ extends MeshInstance3D
 @export var animation: StringName = &"idle_down":
 	set(value):
 		animation = value
-		_frame = 0
-		_frame_clock = 0.0
+		_restart()
 		if is_inside_tree():
 			_apply_frame()
+
+## Whether a loop starts partway through, at a point taken from the cell the sprite stands
+## on. Billboards sharing one `SpriteFrames` otherwise all start on frame 0, so the three
+## archers in `world.tscn` idle in lockstep and read as one animation played three times
+## rather than as three characters breathing (#75).
+##
+## The cell and not `randf()`: the same cell gives the same frame on every run, so a
+## screenshot taken twice is the same screenshot. The cell is read when the animation
+## starts, which for a sprite placed in a scene file is `_ready()` -- the first moment its
+## `cell` is the one the scene gave it rather than the default. A later move does not
+## re-deal the phase, so a walk cycle is not re-cut every step.
+##
+## One-shots ignore it: an attack that began halfway through would miss its own wind-up.
+@export var phase_from_cell: bool = true
 
 ## Cell the sprite stands on, in the parent's coordinate space. Its feet sit at the
 ## center of that cell, so a billboard's parent has to share the grid's origin.
@@ -80,11 +109,17 @@ var _frame: int = 0
 ## Fractional frames owed to `animation` since the last step, so a sprite whose animation
 ## is slower than the display's refresh keeps its timing instead of advancing every frame.
 var _frame_clock: float = 0.0
+## Whether the one-shot in `animation` has played out. Latched, so the sprite rests on its
+## last frame and `animation_finished` is emitted once rather than every frame after.
+var _finished: bool = false
 
 
 func _ready() -> void:
 	_build()
 	_apply_cell()
+	# After `_apply_cell()`, because the phase comes off the cell and this is the first
+	# point at which a scene's own cell has been deserialized.
+	_restart()
 
 
 func _process(delta: float) -> void:
@@ -165,22 +200,32 @@ func _body_padding() -> Vector2:
 
 ## Steps `animation` along by `delta`, at the speed the `SpriteFrames` resource itself
 ## declares. A no-op for a still sprite, and for a finished one-shot.
-##
-## Frames are spent one at a time rather than by dividing the clock, because a
-## `SpriteFrames` gives each frame its own relative duration and a sheet with a long hold
-## on one pose would play evenly otherwise. The loop is capped at a full cycle, so a
-## dropped frame or a debugger pause costs at most one cycle instead of spinning.
 func _advance(delta: float) -> void:
-	if frames == null or not frames.has_animation(animation):
+	if _finished or frames == null or not frames.has_animation(animation):
 		return
 	var count: int = frames.get_frame_count(animation)
 	var speed: float = frames.get_animation_speed(animation)
-	if count <= 1 or speed <= 0.0:
+	if count < 1 or speed <= 0.0:
 		return
-
 	var looping: bool = frames.get_animation_loop(animation)
+	# A loop of one frame has nowhere to go. A one-shot of one frame does have somewhere to
+	# go: it still owes an `animation_finished`, or whatever is awaiting it waits for ever.
+	if looping and count == 1:
+		return
 	_frame_clock += delta * speed
+	_spend_clock(count, looping)
+
+
+## Pays `_frame_clock` out in frames of `animation` and reports a one-shot that has run
+## out of them.
+##
+## Frames are spent one at a time rather than by dividing the clock, because a
+## `SpriteFrames` gives each frame its own relative duration and a sheet with a long hold
+## on one pose would play evenly otherwise. The walk is capped at a full cycle, so a
+## dropped frame or a debugger pause costs at most one cycle instead of spinning.
+func _spend_clock(count: int, looping: bool) -> void:
 	var next: int = _frame
+	var ended: bool = false
 	for _step: int in count:
 		var owed: float = frames.get_frame_duration(animation, next)
 		if owed <= 0.0 or _frame_clock < owed:
@@ -189,14 +234,56 @@ func _advance(delta: float) -> void:
 			# Nothing left to spend the clock on; parking it keeps a long-finished
 			# one-shot from jumping a frame the moment it is set looping again.
 			_frame_clock = 0.0
+			ended = true
 			break
 		_frame_clock -= owed
 		next = (next + 1) % count
 
-	if next == _frame:
+	if next != _frame:
+		_frame = next
+		_apply_frame()
+	if ended and not _finished:
+		_finished = true
+		animation_finished.emit(animation)
+
+
+## Puts `animation` back to the frame a fresh play of it starts on: the first frame for a
+## one-shot, and `phase_from_cell`'s way into the cycle for a loop.
+func _restart() -> void:
+	_frame = 0
+	_frame_clock = 0.0
+	_finished = false
+	if not phase_from_cell or frames == null or not frames.has_animation(animation):
 		return
-	_frame = next
-	_apply_frame()
+	var count: int = frames.get_frame_count(animation)
+	if count <= 1 or not frames.get_animation_loop(animation):
+		return
+	var phase: float = _cell_phase(cell)
+	if phase <= 0.0:
+		return
+	# Walked rather than divided, for the same reason `_spend_clock` walks: the phase is a
+	# fraction of the cycle's weight, and the frames that weight is spread over are uneven.
+	_frame_clock = phase * _cycle_weight(count)
+	_spend_clock(count, true)
+
+
+## What one cycle of `animation` costs in the units `_frame_clock` counts. Those are frame
+## weights and not seconds: a frame's duration in a `SpriteFrames` is relative to the
+## animation's own speed.
+func _cycle_weight(count: int) -> float:
+	var total: float = 0.0
+	for index: int in count:
+		total += frames.get_frame_duration(animation, index)
+	return total
+
+
+## Where in its cycle a sprite standing on `at` starts, as a fraction of one cycle. A hash
+## of the cell rather than a random draw, so two neighbours idle out of step while the same
+## cell answers the same on every run, which is what keeps a screenshot reproducible and
+## lets `billboard_contract` assert exact frame numbers.
+static func _cell_phase(at: Vector2i) -> float:
+	var mixed: int = absi((at.x * PHASE_MIX_X) ^ (at.y * PHASE_MIX_Y))
+	return float(mixed % PHASE_STEPS) / float(PHASE_STEPS)
 
 
 ## Pushes the current frame into the material, without rebuilding the quad around it:
