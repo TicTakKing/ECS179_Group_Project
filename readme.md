@@ -274,7 +274,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `4c103d3` on 2026-12-05.
+> commit/date below in the same commit. Last checked against `4ece7c8` on 2026-12-05.
 
 # External Code, Ideas, and Structure #
 
@@ -387,8 +387,42 @@ Input handling, camera setup, character movement, graphics, and performance. See
 
 ### Joint contributions.
 
-<!-- TODO: the dev merge with vijit's #33 -- see PR #34 -- and the shared interfaces
-     agreed in common/scripts/SHARED_INTERFACES.md. Write up which parts were whose. -->
+- [PR #34](https://github.com/TicTakKing/ECS179_Group_Project/pull/34) merged Logan's
+  `#25`, `#35`, `#36`, and `#38` branches into `dev` after Vijit's
+  [PR #33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33) (`Add UI elements`).
+  Four conflicts in
+  [`group-project/common/scenes/main.tscn`](group-project/common/scenes/main.tscn)
+  (`DialogueBox` and `CombatHud`) and `Main._ready()` in
+  [`group-project/common/scripts/main.gd`](group-project/common/scripts/main.gd)
+  (dialogue-box wiring, `UnitMover` binding, and the `F1-F4` debug hook) were resolved
+  additively with nothing of Vijit's changed, placing both `DialogueBox` and `CombatHud`
+  between `UI` and `Menus` so menus draw on top.
+- Ahead of that merge (`1ba0a97`), Logan stood down on `ui/menus.gd`, `ui/menus.tscn`, and
+  `ui/dialogue/` so Vijit's `#33` versions stayed authoritative, keeping `CombatHud`,
+  `TurnOrderBar`, `TooltipText`, the project `Theme`, `InputController`, `UnitMover`,
+  `state_rig.tscn`, and the contract tests. Moving `CombatHud`, `TurnOrderBar`, and
+  `TooltipText` onto Vijit's `CombatManager` APIs (`turn_order()`, `turn_status()`,
+  `targets_for()`, `why_not()`) and deduplicating the UI sheets and font into
+  `group-project/ui/assets/` followed after PR #34 in `#78` (`92fd83b`, `6a7200f`).
+- Two merge defects git did not flag as conflicts were caught and fixed on the merge
+  (`9fce88a`): `main.tscn`'s `load_steps` stayed at `9` when both sides raised `8` to
+  `9` for ten total resources (which silently drops a resource at load, fixed to `10`),
+  and Vijit's three new sheets under `group-project/ui/assets/` (`combat_sheet.png`,
+  `dialogue_sheet.png`, `pause_sheet.png`) arrived with `detect_3d/compress_to=1` because
+  they predated `importer_defaults` in
+  [`group-project/project.godot`](group-project/project.godot) (caught by
+  [`group-project/ui/tests/theme_contract.tscn`](group-project/ui/tests/theme_contract.tscn)
+  and patched to `0`).
+- [`group-project/common/scripts/SHARED_INTERFACES.md`](group-project/common/scripts/SHARED_INTERFACES.md)
+  documents the cross-track contracts: the `GameManager` state machine (`state_changed`,
+  `TRANSITIONS`), `EventBus` signals, `InputController` as the single raw-input owner
+  with named `lock(reason)` / `release(reason)` gates, `GridModel`, `Pathfinder`
+  (`PathGrid`), `Billboard` (`size_px`, `body_px`, `footprint_px()`), and camera
+  contracts, `detect_3d/compress_to=0` on textures used in 3D, no `#` comments in
+  `.tscn`/`.tres` files (checked by
+  [`group-project/common/tests/scene_contract.tscn`](group-project/common/tests/scene_contract.tscn)),
+  and the split between combat view/HUD (`current_actor`, `move_current`, `use_ability`,
+  `end_turn`, `auto_play_party = false`) and `CombatManager` rules.
 
 <!-- TODO: competency claims. Use the syllabus competency names and levels, not the area
      names above. Candidate evidence, to be sorted into claims rather than listed:
