@@ -9,6 +9,8 @@
 ##    `ShaderMaterial.new()`, `QuadMesh.new()`, or `ArrayMesh.new()` inside `_process()`.
 ## 4) Measured idle frame-step timings and live node counts in `EXPLORATION` and `COMBAT`
 ##    stay within the headless budget.
+## 5) Larger-grid (40x40) `PathGrid.reachable()` multi-unit turn burst and `GridOverlay`
+##    single-mesh rebuilds stay well within the 16.67 ms frame budget.
 ##
 ## Run from the project root:
 ##     godot --headless --path . common/tests/perf_budget_contract.tscn
@@ -30,6 +32,16 @@ const SAMPLE_FRAMES: int = 30
 ## waiting > 1.0 s during sampling guarantees a fresh steady-state rollover.
 const MONITOR_WINDOW_SEC: float = 1.1
 const FIGHT_WAIT_TIMEOUT_SEC: float = 10.0
+
+const BENCH_GRID_SIZE: int = 40
+const BENCH_MOVE_RANGE: int = 6
+const BENCH_OVERLAY_RANGE: int = 12
+const BENCH_BURST_ROUNDS: int = 10
+const BENCH_OVERLAY_ROUNDS: int = 5
+## Tight sub-frame budgets for the 40x40 microbenchmarks (half of the 16.67 ms frame budget).
+const BENCH_BURST_BUDGET_MS: float = FRAME_BUDGET_MS * 0.5
+const BENCH_FLOOD_BUDGET_MS: float = FRAME_BUDGET_MS * 0.25
+const BENCH_OVERLAY_BUDGET_MS: float = FRAME_BUDGET_MS * 0.5
 
 const MAIN_SCENE_PATH := "res://common/scenes/main.tscn"
 const WORLD_SCENE_PATH := "res://levels/world.tscn"
@@ -70,6 +82,7 @@ func _ready() -> void:
 	await _check_single_mesh_and_scene_budgets()
 	_check_process_hot_path_audit()
 	await _check_measured_frame_step_baseline()
+	await _check_large_grid_and_overlay_benchmarks()
 	if _failures == 0:
 		print("perf budget contract: all checks passed")
 	else:
@@ -549,3 +562,143 @@ func _wait_for_player_turn(main: Node) -> bool:
 			if actor != null and actor.is_player_side:
 				return true
 	return false
+
+
+# -- (e) 40x40 PathGrid BFS flood & GridOverlay rebuild benchmarks -------------------------
+
+func _check_large_grid_and_overlay_benchmarks() -> void:
+	print("-- 40x40 PathGrid BFS flood and GridOverlay rebuild benchmarks")
+	var grid := GridModel.new(Rect2i(0, 0, BENCH_GRID_SIZE, BENCH_GRID_SIZE), TileType.Id.FLOOR)
+	for wall_x: int in [8, 19, 30]:
+		grid.fill_rect(Rect2i(wall_x, 4, 2, 28), TileType.Id.WALL)
+		for door_y: int in [12, 13, 24, 25]:
+			grid.set_terrain(Vector2i(wall_x, door_y), TileType.Id.FLOOR)
+			grid.set_terrain(Vector2i(wall_x + 1, door_y), TileType.Id.FLOOR)
+
+	var unit_cells: Array[Vector2i] = [
+		Vector2i(4, 12),
+		Vector2i(13, 18),
+		Vector2i(16, 12),
+		Vector2i(24, 22),
+		Vector2i(27, 14),
+		Vector2i(35, 20),
+	]
+	var occupants: Array[Node] = []
+	for i: int in unit_cells.size():
+		var unit := Node.new()
+		unit.name = &"BenchUnit%d" % i
+		grid.move_occupant(unit, unit_cells[i])
+		occupants.append(unit)
+
+	var walkable_cells: Array[Vector2i] = []
+	for y: int in range(grid.rect.position.y, grid.rect.end.y):
+		for x: int in range(grid.rect.position.x, grid.rect.end.x):
+			var cell := Vector2i(x, y)
+			if grid.is_walkable(cell):
+				walkable_cells.append(cell)
+	var path_grid := PathGrid.new(walkable_cells)
+
+	var blocked: Dictionary[Vector2i, bool] = {}
+	for cell: Vector2i in grid.occupied_cells():
+		blocked[cell] = true
+
+	# Warmup pass so method caches are populated before timing.
+	var warmup_stops: Dictionary[Vector2i, bool] = blocked.duplicate()
+	warmup_stops.erase(unit_cells[0])
+	var _warmup_reach := path_grid.reachable(unit_cells[0], BENCH_MOVE_RANGE, warmup_stops)
+
+	var total_flood_us: int = 0
+	var max_burst_us: int = 0
+	var last_reach_count: int = 0
+	for _round: int in BENCH_BURST_ROUNDS:
+		var burst_start_us: int = Time.get_ticks_usec()
+		for origin: Vector2i in unit_cells:
+			var stops: Dictionary[Vector2i, bool] = blocked.duplicate()
+			stops.erase(origin)
+			var reach := path_grid.reachable(origin, BENCH_MOVE_RANGE, stops)
+			last_reach_count = reach.size()
+		var burst_us: int = Time.get_ticks_usec() - burst_start_us
+		total_flood_us += burst_us
+		if burst_us > max_burst_us:
+			max_burst_us = burst_us
+
+	var avg_burst_ms: float = float(total_flood_us) / (float(BENCH_BURST_ROUNDS) * 1000.0)
+	var avg_flood_ms: float = avg_burst_ms / float(unit_cells.size())
+	var max_burst_ms: float = float(max_burst_us) / 1000.0
+	_expect(last_reach_count > 0, "40x40 PathGrid.reachable() returned %d cells for range %d" % [last_reach_count, BENCH_MOVE_RANGE])
+	print(
+		"  [Benchmark] PathGrid.reachable() (40x40, %d units x range %d, %d rounds) | per_flood_avg_ms=%.3f | burst_avg_ms=%.3f | burst_max_ms=%.3f"
+		% [unit_cells.size(), BENCH_MOVE_RANGE, BENCH_BURST_ROUNDS, avg_flood_ms, avg_burst_ms, max_burst_ms]
+	)
+	_expect(
+		avg_flood_ms <= BENCH_FLOOD_BUDGET_MS and avg_flood_ms < FRAME_BUDGET_MS,
+		"PathGrid.reachable() per-flood avg %.3f ms <= %.2f ms (frame budget %.2f ms)" % [avg_flood_ms, BENCH_FLOOD_BUDGET_MS, FRAME_BUDGET_MS]
+	)
+	_expect(
+		avg_burst_ms <= BENCH_BURST_BUDGET_MS and avg_burst_ms < FRAME_BUDGET_MS,
+		"PathGrid.reachable() %d-unit burst avg %.3f ms <= %.2f ms (frame budget %.2f ms)" % [unit_cells.size(), avg_burst_ms, BENCH_BURST_BUDGET_MS, FRAME_BUDGET_MS]
+	)
+
+	# GridOverlay large-set rebuild benchmark on the same 40x40 grid.
+	var actor_cell := unit_cells[1]
+	var hover_cell := Vector2i(23, 21)
+	var overlay_stops: Dictionary[Vector2i, bool] = blocked.duplicate()
+	overlay_stops.erase(actor_cell)
+	var large_reach_dict := path_grid.reachable(actor_cell, BENCH_OVERLAY_RANGE, overlay_stops)
+	var reach_cells: Array[Vector2i] = []
+	for cell: Vector2i in large_reach_dict.keys():
+		reach_cells.append(cell)
+	var path_cells := path_grid.path(actor_cell, hover_cell, overlay_stops)
+
+	var overlay := GridOverlay.new()
+	add_child(overlay)
+	overlay.model = grid
+	overlay.show_cells(CombatView.LAYER_REACH, reach_cells, CombatView.COLOR_REACH, CombatView.PRIORITY_REACH)
+	overlay.show_cells(CombatView.LAYER_PATH, path_cells, CombatView.COLOR_PATH, CombatView.PRIORITY_PATH)
+	overlay.show_cells(CombatView.LAYER_HOVER, [hover_cell] as Array[Vector2i], CombatView.COLOR_HOVER_REACHABLE, CombatView.PRIORITY_HOVER)
+	overlay.show_cells(CombatView.LAYER_ACTOR, [actor_cell] as Array[Vector2i], CombatView.COLOR_ACTOR, CombatView.PRIORITY_ACTOR)
+	overlay.rebuild()
+
+	var total_rebuild_us: int = 0
+	var max_rebuild_us: int = 0
+	for _round: int in BENCH_OVERLAY_ROUNDS:
+		var rebuild_start_us: int = Time.get_ticks_usec()
+		overlay.rebuild()
+		var rebuild_us: int = Time.get_ticks_usec() - rebuild_start_us
+		total_rebuild_us += rebuild_us
+		if rebuild_us > max_rebuild_us:
+			max_rebuild_us = rebuild_us
+
+	var avg_rebuild_ms: float = float(total_rebuild_us) / (float(BENCH_OVERLAY_ROUNDS) * 1000.0)
+	var max_rebuild_ms: float = float(max_rebuild_us) / 1000.0
+	var total_quads: int = reach_cells.size() + path_cells.size() + 2
+	print(
+		"  [Benchmark] GridOverlay.rebuild() (40x40, reach=%d + path=%d + hover/actor=2, quads=%d, %d rounds) | avg_ms=%.3f | max_ms=%.3f"
+		% [reach_cells.size(), path_cells.size(), total_quads, BENCH_OVERLAY_ROUNDS, avg_rebuild_ms, max_rebuild_ms]
+	)
+	_expect(
+		path_cells.size() > 1,
+		"40x40 GridOverlay benchmark path has %d cells across wall gap" % path_cells.size()
+	)
+	_expect(
+		overlay.get_child_count() == 0,
+		"40x40 GridOverlay has 0 child nodes"
+	)
+	_expect(overlay.mesh != null, "40x40 GridOverlay built a mesh")
+	if overlay.mesh != null:
+		var surfaces := overlay.mesh.get_surface_count()
+		_expect(
+			surfaces >= 1 and surfaces <= MAX_GRID_OVERLAY_SURFACES,
+			"40x40 GridOverlay surface count %d <= %d" % [surfaces, MAX_GRID_OVERLAY_SURFACES]
+		)
+	_expect(
+		avg_rebuild_ms <= BENCH_OVERLAY_BUDGET_MS and avg_rebuild_ms < FRAME_BUDGET_MS,
+		"40x40 GridOverlay.rebuild() avg %.3f ms <= %.2f ms (frame budget %.2f ms)" % [avg_rebuild_ms, BENCH_OVERLAY_BUDGET_MS, FRAME_BUDGET_MS]
+	)
+
+	grid.clear_occupants()
+	for unit: Node in occupants:
+		unit.free()
+	remove_child(overlay)
+	overlay.queue_free()
+	await get_tree().process_frame
