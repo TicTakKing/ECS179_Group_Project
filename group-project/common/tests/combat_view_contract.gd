@@ -654,6 +654,69 @@ func _check_teleport_snaps_instantly() -> void:
 	_expect(_on_screen(teleport_cell), "teleported fighter is immediately on screen")
 	_expect(_battlefield.model.is_walkable(teleport_cell), "with floor under it")
 
+	# Non-move combat_state_changed followed by a zero-jump frame must not suppress a
+	# subsequent external teleport snap.
+	EventBus.combat_state_changed.emit()
+	await get_tree().process_frame
+	var second_teleport := Vector2i(60, 60)
+	enemy.cell = second_teleport
+	await get_tree().process_frame
+	_expect(
+		rig.focus.is_equal_approx(IsoMetrics.cell_to_world(second_teleport)),
+		"non-move combat_state_changed does not suppress external teleport snap to %s" % second_teleport
+	)
+
+	# Conversely, a state-driven move exceeding teleport_distance that arrives after a
+	# zero-jump frame must still damp instead of falsely snapping.
+	actor.cell = Vector2i(0, 1)
+	enemy.cell = Vector2i(0, 3)
+	_view.frame_cells(_view.fighter_cells())
+	EventBus.turn_started.emit(actor)
+	await get_tree().process_frame
+	var far_step := Vector2i(14, 1)
+	_battlefield.ensure_covers(IsoMetrics.cell_to_world(far_step), rig.visible_tiles())
+	var focus_before_delayed := rig.focus
+	var saved_pos := actor.position
+	actor.cell = far_step
+	actor.position = saved_pos
+	EventBus.combat_state_changed.emit()
+	await get_tree().process_frame
+	_expect(
+		rig.focus.is_equal_approx(focus_before_delayed),
+		"zero-jump frame before a state-driven step leaves camera focus steady"
+	)
+	actor.position = IsoMetrics.cell_to_world(far_step)
+	await get_tree().process_frame
+	_expect(
+		rig.is_panning()
+		and rig.focus.x > focus_before_delayed.x + 0.01
+		and rig.focus.x < IsoMetrics.cell_to_world(far_step).x - 0.5,
+		"state-driven move > teleport_distance across a zero-jump frame damps instead of snapping (%.2f)"
+		% rig.focus.x
+	)
+
+	# A cancelled state-driven move (cell reverted before moving) must clear
+	# _state_driven_move on the zero-jump frame so a subsequent external teleport still snaps.
+	actor.cell = Vector2i(0, 1)
+	_view.frame_cells(_view.fighter_cells())
+	EventBus.turn_started.emit(actor)
+	await get_tree().process_frame
+	var cancel_start_cell := actor.cell
+	var cancel_saved_pos := actor.position
+	actor.cell = Vector2i(14, 1)
+	actor.position = cancel_saved_pos
+	EventBus.combat_state_changed.emit()
+	actor.cell = cancel_start_cell
+	await get_tree().process_frame
+	var post_cancel_teleport := Vector2i(35, 35)
+	actor.cell = post_cancel_teleport
+	await get_tree().process_frame
+	_expect(
+		rig.focus.is_equal_approx(IsoMetrics.cell_to_world(post_cancel_teleport)),
+		"cancelled state-driven move resets latch so subsequent external teleport snaps to %s"
+		% post_cancel_teleport
+	)
+
 	# Direct CameraRig.follow(): smooth motion damps, sudden cell jump snaps.
 	var probe_rig := CameraRig.new()
 	var probe_cam := Camera3D.new()
@@ -723,10 +786,29 @@ func _check_pause_and_terrain_preservation() -> void:
 	await get_tree().process_frame
 	rig.zoom = 1.25
 	var focus_before_pause := rig.focus
-	GameManager.request_pause()
+	var hover_target: Vector2i = _combat.reachable_cells().keys()[0]
+	_input.cell_hovered.emit(hover_target)
 	await get_tree().process_frame
+	_expect(
+		_view.overlay.has_layer(CombatView.LAYER_HOVER)
+		and _view.overlay.has_layer(CombatView.LAYER_PATH),
+		"hover and path highlights are lit before pausing"
+	)
+	GameManager.request_pause()
+	_input.hover_cleared.emit()
+	await get_tree().process_frame
+	_expect(
+		not _view.overlay.has_layer(CombatView.LAYER_HOVER)
+		and not _view.overlay.has_layer(CombatView.LAYER_PATH),
+		"hover and path highlights clear when hover_cleared fires during PAUSE"
+	)
 	GameManager.resume_from_pause()
 	await get_tree().process_frame
+	_expect(
+		not _view.overlay.has_layer(CombatView.LAYER_HOVER)
+		and not _view.overlay.has_layer(CombatView.LAYER_PATH),
+		"and stay cleared after PAUSE -> COMBAT resume"
+	)
 	_expect(
 		is_equal_approx(rig.zoom, 1.25) and rig.focus.is_equal_approx(focus_before_pause),
 		"PAUSE -> COMBAT keeps custom zoom and focus intact"
@@ -899,6 +981,23 @@ func _check_the_world_gets_its_grid_back() -> void:
 		and _view.overlay.mesh == null
 		and _view.overlay.model == null,
 		"and the overlay -- reach, turn mark and all -- is cleared on leaving combat"
+	)
+	_view._hovered_cell = Vector2i(1, 1)
+	_view.overlay.show_cells(&"_hover_probe", [Vector2i(0, 0)] as Array[Vector2i], Color.WHITE)
+	EventBus.cell_hover_cleared.emit()
+	_expect(
+		_view._hovered_cell == null and _view.overlay.mesh == null and _view.overlay._rebuild_queued,
+		"cell_hover_cleared in EXPLORATION clears _hovered_cell without calling overlay.rebuild()"
+	)
+	_view._refresh_hover_layers()
+	_expect(
+		_view.overlay.mesh == null and _view.overlay._rebuild_queued,
+		"_refresh_hover_layers() does no rebuild work outside combat"
+	)
+	_view.overlay.clear_all()
+	_expect(
+		not _view.overlay.has_layer(&"_hover_probe") and _view.overlay.mesh == null,
+		"probe cleared cleanly after exploration hover check"
 	)
 	var cell := Vector2i(5, 5)
 	_expect(_clicks_on(cell) == 1, "so an exploration click is resolved once, not twice")

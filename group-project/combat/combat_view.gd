@@ -73,6 +73,8 @@ var _hovered_cell: Variant = null
 var _active_actor: Node3D = null
 var _last_actor_pos: Vector3 = Vector3.ZERO
 var _has_actor_pos: bool = false
+var _last_actor_cell: Vector2i = Vector2i.ZERO
+var _has_actor_cell: bool = false
 var _state_driven_move: bool = false
 var _panning_for_actor: bool = false
 var _context_state: int = GameManager.State.EXPLORATION
@@ -225,7 +227,7 @@ func _acting_fighter() -> Character:
 
 
 func _refresh_hover_layers() -> void:
-	if overlay == null:
+	if overlay == null or _context_state != GameManager.State.COMBAT:
 		return
 	if not _is_player_turn() or _hovered_cell == null:
 		overlay.clear(LAYER_PATH)
@@ -327,8 +329,36 @@ func _on_turn_started(actor: Node) -> void:
 
 func _on_combat_state_changed() -> void:
 	_frame_fight()
-	_state_driven_move = true
+	if _has_active_actor_moved():
+		_state_driven_move = true
 	refresh_highlights()
+
+
+func _has_active_actor_moved() -> bool:
+	if _active_actor == null or not is_instance_valid(_active_actor) or rig == null:
+		return false
+	if _has_actor_pos and not rig.local_position_of(_active_actor).is_equal_approx(_last_actor_pos):
+		return true
+	if _active_actor is Character:
+		var actor := _active_actor as Character
+		if _has_actor_cell and actor.cell != _last_actor_cell:
+			return true
+		if _is_actor_tween_running(actor):
+			return true
+	return false
+
+
+static func _is_actor_tween_running(actor: Character) -> bool:
+	return actor._move_tween != null and actor._move_tween.is_valid() and actor._move_tween.is_running()
+
+
+func _has_pending_actor_move() -> bool:
+	if not (_active_actor is Character):
+		return false
+	var actor := _active_actor as Character
+	if not actor.position.is_equal_approx(IsoMetrics.cell_to_world(actor.cell)):
+		return true
+	return _is_actor_tween_running(actor)
 
 
 func _on_grid_ready(grid: GridModel) -> void:
@@ -365,6 +395,8 @@ func _on_cell_hovered(cell: Vector2i, _info: Dictionary) -> void:
 
 func _on_cell_hover_cleared() -> void:
 	_hovered_cell = null
+	if _context_state != GameManager.State.COMBAT:
+		return
 	_refresh_hover_layers()
 
 
@@ -385,6 +417,7 @@ func _process(_delta: float) -> void:
 	if _active_actor == null or not is_instance_valid(_active_actor):
 		_active_actor = null
 		_has_actor_pos = false
+		_has_actor_cell = false
 		_state_driven_move = false
 		_panning_for_actor = false
 		return
@@ -392,8 +425,16 @@ func _process(_delta: float) -> void:
 	var jump := pos.distance_to(_last_actor_pos) if _has_actor_pos else 0.0
 	_last_actor_pos = pos
 	_has_actor_pos = true
+	if _active_actor is Character:
+		_last_actor_cell = (_active_actor as Character).cell
+		_has_actor_cell = true
+	else:
+		_has_actor_cell = false
 	var external_teleport := (not _state_driven_move) and jump >= rig.teleport_distance
-	_state_driven_move = false
+	if jump > 0.0:
+		_state_driven_move = false
+	elif _state_driven_move and not _has_pending_actor_move():
+		_state_driven_move = false
 	if external_teleport:
 		if not _in_safe_view(pos) or _panning_for_actor or rig.is_panning():
 			if battlefield != null:
@@ -415,16 +456,21 @@ func _on_rig_zoom_changed(_new_zoom: float) -> void:
 
 
 func _track_turn_actor(actor: Node) -> void:
+	_state_driven_move = false
 	if not _framed or not GameManager.is_state(GameManager.State.COMBAT):
 		return
 	_active_actor = actor as Node3D
 	_panning_for_actor = false
 	_has_actor_pos = false
+	_has_actor_cell = false
 	if _active_actor == null or not is_instance_valid(_active_actor) or rig == null:
 		return
 	var pos := rig.local_position_of(_active_actor)
 	_last_actor_pos = pos
 	_has_actor_pos = true
+	if _active_actor is Character:
+		_last_actor_cell = (_active_actor as Character).cell
+		_has_actor_cell = true
 	if not _in_safe_view(pos):
 		_pan_camera_to(pos)
 
@@ -441,6 +487,7 @@ func _pan_camera_to(world_pos: Vector3) -> void:
 func _reset_camera_tracking() -> void:
 	_active_actor = null
 	_has_actor_pos = false
+	_has_actor_cell = false
 	_state_driven_move = false
 	_panning_for_actor = false
 	if rig != null:
