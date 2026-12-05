@@ -80,6 +80,7 @@ flowchart TB
 
     subgraph hudlayer["UI: CanvasLayer"]
       HUD["CombatHud<br/>turn order, unit, abilities, hover"]
+      PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu / pause / game over / victory"]
       DB["DialogueBox"]
     end
@@ -143,8 +144,9 @@ group-project/
   entities/characters/*.tres  hero, rook, mira, slime, boss
   entities/stats/*.tres       stat presets and their ability lists
   dialogue/*.json             conversation trees; rook and mira are recruitable
-  ui/                         theme/, hud/, menus, tooltip/, dice/, pause/
+  ui/                         theme/, hud/, party/, menus, tooltip/, dice/, pause/
   */tests/*_contract.gd       headless (and windowed) contract suites (see tests/TESTING.md)
+  ui/party/*_contract.gd      out-of-combat party HUD contract suite
 ```
 
 One `Character` scene handles every character by loading a `CharacterDefinition` and a
@@ -167,8 +169,7 @@ Known so far, to be completed and licensed properly:
 - CraftPix 32x32 four-direction character packs (purchased): the character art
 - Epic RPG World Old Prison tileset (purchased): environment art
 - Macie's UI sheets and the Simplified Gothic font, under
-  [`group-project/ui/assets/`](group-project/ui/assets/) and
-  [`group-project/common/assets/`](group-project/common/assets/); the font's licence is at
+  [`group-project/ui/assets/`](group-project/ui/assets/); the font's licence is at
   [`group-project/ui/assets/fonts/LICENSE.txt`](group-project/ui/assets/fonts/LICENSE.txt)
 - Generative AI: parts of this project were written with an AI coding assistant. The
   submission guide asks that this be distinguished from work written by hand, so each claim
@@ -195,6 +196,8 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
   bar with uses pips, hover step-cost/target readout, End turn
 - [`group-project/ui/tooltip/`](group-project/ui/tooltip/): tooltips composed from live
   data, re-composing while open
+- [`group-project/ui/party/`](group-project/ui/party/): out-of-combat party list driven by
+  `PartyManager` and `EventBus.party_changed`
 
 ### Sub-Role
 

@@ -12,7 +12,7 @@ extends HBoxContainer
 ## debuggable. `CombatManager` keeps its roster private, so the order is rebuilt from the
 ## combatants parented to it; a public `turn_order()` would be better and is in SPEC.
 
-const SHEET := preload("res://common/assets/ui/combat_ui.png")
+const SHEET := preload("res://ui/assets/combat_sheet.png")
 ## Macie's turn markers. The queue is a round robin, so position in it is also progress
 ## through the round: anyone before the current actor has been, anyone after has not.
 const DONE_REGION := Rect2(104, 7, 18, 18)
