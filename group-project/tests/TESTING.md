@@ -209,20 +209,50 @@ Godot --headless --path group-project --editor --quit
 It also imports the textures and fonts, which the project theme needs at load time. Then
 the commands below work.
 
-Automated (exits 1 on failure):
+### Batch verification (contract scenes + `test_flow.gd`)
+
+Run **both** every `*_contract.tscn` scene and `tests/test_flow.gd` together when verifying a change. Running only the `.tscn` contract scenes misses `SceneTree` game-flow regressions (ability commands, status expiry, AI pathing, pause/retry/restart, menus, dialogue):
 
 ```bash
-Godot --headless --path group-project --script res://tests/test_flow.gd
-Godot --headless --path group-project --script res://tests/test_rules.gd
-Godot --headless --path group-project --script res://tests/test_dice.gd
-Godot --headless --path group-project --script res://tests/test_ai.gd
-Godot --headless --path group-project ui/tests/theme_contract.tscn
-Godot --headless --path group-project ui/tests/tooltip_contract.tscn
+# From the repository root (substitute `/Applications/Godot.app/Contents/MacOS/Godot` on macOS if `Godot` is not on PATH):
+set -e
+Godot --headless --path group-project --script tests/test_flow.gd
+Godot --headless --path group-project --script tests/test_dice.gd
+Godot --headless --path group-project --script tests/test_ai.gd
+for scene in group-project/common/tests/*_contract.tscn group-project/ui/tests/*_contract.tscn; do
+  Godot --headless --path group-project "${scene#group-project/}"
+done
+```
+
+Individual automated targets (all exit non-zero on failure):
+
+```bash
+# SceneTree test scripts
+Godot --headless --path group-project --script tests/test_flow.gd
+Godot --headless --path group-project --script tests/test_dice.gd
+Godot --headless --path group-project --script tests/test_ai.gd
+Godot --headless --path group-project --script tests/test_rules.gd  # currently fails 4 combat-loop checks (needs auto_play_party / drive_player_turns)
+
+# Headless contract scenes
+Godot --headless --path group-project common/tests/billboard_contract.tscn
+Godot --headless --path group-project common/tests/camera_contract.tscn
+Godot --headless --path group-project common/tests/character_placement_contract.tscn
+Godot --headless --path group-project common/tests/combat_view_contract.tscn
+Godot --headless --path group-project common/tests/debug_hooks_contract.tscn
+Godot --headless --path group-project common/tests/grid_contract.tscn
+Godot --headless --path group-project common/tests/hit_feedback_contract.tscn
+Godot --headless --path group-project common/tests/input_contract.tscn
+Godot --headless --path group-project common/tests/iso_mesh_contract.tscn
+Godot --headless --path group-project common/tests/perf_budget_contract.tscn
+Godot --headless --path group-project common/tests/scene_contract.tscn
+Godot --headless --path group-project common/tests/transition_contract.tscn
+Godot --headless --path group-project common/tests/unit_mover_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
 Godot --headless --path group-project ui/tests/layout_contract.tscn
-Godot --headless --path group-project common/tests/scene_contract.tscn
-Godot --headless --path group-project common/tests/camera_contract.tscn
-Godot --headless --path group-project common/tests/combat_view_contract.tscn
+Godot --headless --path group-project ui/tests/main_menu_contract.tscn
+Godot --headless --path group-project ui/tests/state_rig_contract.tscn
+Godot --headless --path group-project ui/tests/theme_contract.tscn
+Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 ```
 
 Headless smoke (manual until CI):
