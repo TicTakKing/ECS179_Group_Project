@@ -851,7 +851,7 @@ animations = [{
 }],
 "loop": true,
 "name": &"idle_up",
-"speed": 8.0
+"speed": 2.6666667
 }, {
 "frames": [{
 "duration": 1.0,

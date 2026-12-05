@@ -46,6 +46,7 @@ func _ready() -> void:
 	for case: Dictionary in CASES:
 		_check(case)
 	_check_animation()
+	_check_idle_durations()
 	_check_cell_phase()
 	if _failures == 0:
 		print("billboard contract: all checks passed")
@@ -138,6 +139,37 @@ func _check_frame_durations() -> void:
 		_fail("at 3.5s the frame is %d, want 1" % billboard._frame)
 
 	billboard.queue_free()
+
+
+## Every idle facing should breathe at the same cadence: `idle_up` has four frames where
+## the other three have twelve, so its speed is a third of theirs for all four cycles to
+## take 1.5 seconds (#84).
+func _check_idle_durations() -> void:
+	print("archer idle cycles share one duration across all four facings")
+	var frames: SpriteFrames = load(ARCHER_FRAMES)
+	var expected: float = _cycle_duration(frames, &"idle_down")
+	if not is_equal_approx(expected, 1.5):
+		_fail("idle_down cycle takes %.6fs, want 1.5s" % expected)
+	for anim: StringName in [&"idle_down", &"idle_left", &"idle_right", &"idle_up"]:
+		var actual: float = _cycle_duration(frames, anim)
+		if not is_equal_approx(actual, expected):
+			_fail("%s cycle takes %.6fs, want %.6fs (matching idle_down)"
+					% [anim, actual, expected])
+
+
+## Cycle duration in seconds for `anim` in `frames`, dividing summed frame weights by speed.
+func _cycle_duration(frames: SpriteFrames, anim: StringName) -> float:
+	if frames == null or not frames.has_animation(anim):
+		_fail("missing animation %s in %s" % [anim, ARCHER_FRAMES])
+		return 0.0
+	var speed: float = frames.get_animation_speed(anim)
+	if speed <= 0.0:
+		_fail("%s has non-positive speed %.6f" % [anim, speed])
+		return 0.0
+	var total_weight: float = 0.0
+	for index: int in frames.get_frame_count(anim):
+		total_weight += frames.get_frame_duration(anim, index)
+	return total_weight / speed
 
 
 ## `world.tscn`'s three archers share one `SpriteFrames` and used to start on frame 0
