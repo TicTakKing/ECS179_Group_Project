@@ -1,20 +1,18 @@
-## Checks that every UI surface still fits the 640x480 design viewport (board item #25).
+## Checks that every UI surface still fits the 640x480 design viewport (board items #25, #86).
 ##
 ## Run it from the project root:
 ##     godot --headless --path . ui/tests/layout_contract.tscn
 ##
-## This is the test that catches a font change. The layout is fixed and the viewport does
-## not grow -- project stretch is `canvas_items` + `keep` + integer, so a wider window
-## pillarboxes rather than revealing more room -- which means raising the font size, or a
-## panel's margins, or adding a wordy label, pushes something off the screen with nothing
-## to stop it.
-##
-## It covers the combat HUD only. The dialogue box, the pause screen and the menus are
-## vijit's (PR #33) and draw themselves from Macie's sheet at fixed screen rects rather
-## than through this theme, so measuring them here would be measuring his numbers.
+## This is the test that catches a font change or anchor drift. The layout is fixed and the
+## viewport does not grow -- project stretch is `canvas_items` + `keep` + integer, so a
+## wider window pillarboxes rather than revealing more room -- which means raising the font
+## size, or a panel's margins, or adding a wordy label, pushes something off the screen
+## with nothing to stop it.
 extends Node
 
 const MAIN := preload("res://common/scenes/main.tscn")
+const ROOK_DEF := preload("res://entities/characters/rook.tres")
+const MIRA_DEF := preload("res://entities/characters/mira.tres")
 const PATIENCE_SEC := 10.0
 
 var _failures: int = 0
@@ -22,11 +20,22 @@ var _main: Node = null
 
 
 func _ready() -> void:
+	PartyManager.reset()
 	_main = MAIN.instantiate()
 	_main.get_node("UI/CombatHud").drive_player_turns = true
 	add_child(_main)
 	await get_tree().process_frame
+	await _check_main_menu()
+	await _check_exploration_party_hud()
+	await _check_pause_menu()
+	await _check_victory_menu()
 	await _check_combat_hud()
+	await _check_game_over_menu()
+	if GameManager.can_change_to(GameManager.State.MAIN_MENU):
+		GameManager.change_state(GameManager.State.MAIN_MENU)
+	if GameManager.can_change_to(GameManager.State.EXPLORATION):
+		GameManager.change_state(GameManager.State.EXPLORATION)
+	PartyManager.reset()
 	if _failures == 0:
 		print("layout contract: all checks passed")
 	else:
@@ -46,13 +55,15 @@ func _expect(condition: bool, message: String) -> void:
 		_fail(message)
 
 
-## Everything a player can see has to be inside the viewport. A control hanging off the
-## edge is not clipped into something tidy -- it is simply unreachable.
+## Everything a player can see has to be inside the viewport and non-empty. A control
+## hanging off the edge is not clipped into something tidy -- it is simply unreachable.
 func _fits(control: Control, what: String) -> void:
 	var rect := control.get_global_rect()
 	var view := Rect2(Vector2.ZERO, Vector2(UiDesign.DESIGN_SIZE))
+	var positive := rect.size.x > 0.0 and rect.size.y > 0.0
 	var inside := (
-		rect.position.x >= -0.5 and rect.position.y >= -0.5
+		positive
+		and rect.position.x >= -0.5 and rect.position.y >= -0.5
 		and rect.end.x <= view.size.x + 0.5 and rect.end.y <= view.size.y + 0.5
 	)
 	_expect(
@@ -64,6 +75,180 @@ func _fits(control: Control, what: String) -> void:
 	)
 
 
+func _fits_within(child: Control, container: Control, what: String) -> void:
+	var c := child.get_global_rect()
+	var p := container.get_global_rect()
+	var inside := (
+		c.size.x > 0.0 and c.size.y > 0.0
+		and c.position.x >= p.position.x - 0.5
+		and c.position.y >= p.position.y - 0.5
+		and c.end.x <= p.end.x + 0.5
+		and c.end.y <= p.end.y + 0.5
+	)
+	_expect(
+		inside,
+		"%s stays inside %s (%d,%d %dx%d in %d,%d %dx%d)" % [
+			what, container.name,
+			c.position.x, c.position.y, c.size.x, c.size.y,
+			p.position.x, p.position.y, p.size.x, p.size.y,
+		]
+	)
+
+
+func _no_overlap(a: Control, b: Control, label_a: String, label_b: String) -> void:
+	_expect(
+		not a.get_global_rect().intersects(b.get_global_rect()),
+		"%s and %s do not overlap" % [label_a, label_b]
+	)
+
+
+func _expect_menu_exclusive(visible_name: String) -> void:
+	var menus := _main.get_node("UI/Menus")
+	for menu_name: String in ["MainMenu", "PauseMenu", "GameOverMenu", "VictoryMenu"]:
+		var panel := menus.get_node(menu_name) as Control
+		var wanted: bool = menu_name == visible_name
+		_expect(
+			panel.visible == wanted,
+			"Menus/%s is %s" % [menu_name, "visible" if wanted else "hidden"]
+		)
+
+
+func _check_main_menu() -> void:
+	print("-- main menu")
+	_expect(
+		GameManager.change_state(GameManager.State.MAIN_MENU),
+		"transitions to MAIN_MENU"
+	)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.MAIN_MENU), "state is MAIN_MENU")
+	_expect_menu_exclusive("MainMenu")
+	_expect(not (_main.get_node("UI/PartyHud") as Control).visible, "PartyHud hidden in MAIN_MENU")
+	_expect(not (_main.get_node("UI/CombatHud") as Control).visible, "CombatHud hidden in MAIN_MENU")
+	var box := _main.get_node("UI/Menus/MainMenu/Box") as Control
+	var title := _main.get_node("UI/Menus/MainMenu/Box/VBox/Title") as Control
+	var start := _main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Control
+	_fits(box, "MainMenu/Box")
+	_fits(start, "MainMenu Start button")
+	_fits_within(start, box, "MainMenu Start button")
+	_no_overlap(title, start, "MainMenu title", "MainMenu Start button")
+
+
+func _check_exploration_party_hud() -> void:
+	print("-- exploration party HUD")
+	_expect(
+		GameManager.change_state(GameManager.State.EXPLORATION),
+		"transitions to EXPLORATION"
+	)
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "state is EXPLORATION")
+	_expect_menu_exclusive("")
+	var party_hud := _main.get_node("UI/PartyHud") as PartyHud
+	var combat_hud := _main.get_node("UI/CombatHud") as CombatHud
+	_expect(party_hud.visible, "PartyHud visible in EXPLORATION")
+	_expect(not combat_hud.visible, "CombatHud hidden in EXPLORATION")
+
+	_check_party_hud_rows(party_hud, 1, "1 member (Hero)")
+
+	PartyManager.add_member(ROOK_DEF.create_member())
+	PartyManager.add_member(MIRA_DEF.create_member())
+	await get_tree().process_frame
+	_check_party_hud_rows(party_hud, 3, "3 members (Hero, Rook, Mira)")
+
+	PartyManager.members.clear()
+	EventBus.party_changed.emit()
+	await get_tree().process_frame
+	_fits(party_hud, "PartyHud with 0 members")
+	var empty_rows := party_hud.get_node("Rows/Members").get_children()
+	_expect(
+		empty_rows.size() == 1 and empty_rows[0] is Label and (empty_rows[0] as Label).text == "No party",
+		"PartyHud shows 'No party' with 0 members"
+	)
+	if empty_rows.size() == 1 and empty_rows[0] is Control:
+		_fits_within(empty_rows[0] as Control, party_hud, "PartyHud 'No party' label")
+
+	PartyManager.reset()
+	await get_tree().process_frame
+	_check_party_hud_rows(party_hud, 1, "1 member (restored)")
+
+
+func _check_party_hud_rows(party_hud: PartyHud, expected_count: int, label: String) -> void:
+	_fits(party_hud, "PartyHud with %s" % label)
+	var rows := party_hud.get_node("Rows/Members").get_children()
+	_expect(
+		rows.size() == expected_count,
+		"PartyHud row count is %d (%s)" % [expected_count, label]
+	)
+	var prev_row: Control = party_hud.get_node("Rows/Header") as Control
+	_fits_within(prev_row, party_hud, "PartyHud Header (%s)" % label)
+	for i in rows.size():
+		var row := rows[i] as Control
+		if row == null:
+			_fail("PartyHud row %d is not a Control (%s)" % [i, label])
+			continue
+		_fits_within(row, party_hud, "PartyHud row %d (%s)" % [i, label])
+		_no_overlap(prev_row, row, "PartyHud row %d predecessor" % i, "PartyHud row %d" % i)
+		var name_lbl := row.get_node_or_null("Name") as Control
+		var hp_lbl := row.get_node_or_null("Hp") as Control
+		if name_lbl != null and hp_lbl != null:
+			_fits_within(name_lbl, row, "PartyHud row %d Name (%s)" % [i, label])
+			_fits_within(hp_lbl, row, "PartyHud row %d Hp (%s)" % [i, label])
+			_no_overlap(name_lbl, hp_lbl, "PartyHud row %d Name" % i, "PartyHud row %d Hp" % i)
+		prev_row = row
+
+
+func _check_pause_menu() -> void:
+	print("-- pause menu")
+	_expect(GameManager.request_pause(), "transitions to PAUSE")
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.PAUSE), "state is PAUSE")
+	_expect_menu_exclusive("PauseMenu")
+	_expect(not (_main.get_node("UI/PartyHud") as Control).visible, "PartyHud hidden in PAUSE")
+	_expect(not (_main.get_node("UI/CombatHud") as Control).visible, "CombatHud hidden in PAUSE")
+
+	var buttons := _main.get_node("UI/Menus/PauseMenu/Buttons") as Control
+	var resume := _main.get_node("UI/Menus/PauseMenu/Buttons/Resume") as Control
+	var restart := _main.get_node("UI/Menus/PauseMenu/Buttons/Restart") as Control
+	var title := _main.get_node("UI/Menus/PauseMenu/Title") as Control
+	var party_panel := _main.get_node("UI/Menus/PauseMenu/PartyPanel") as Control
+	_fits(buttons, "PauseMenu/Buttons")
+	_fits(resume, "PauseMenu Resume button")
+	_fits(restart, "PauseMenu Restart button")
+	_fits(title, "PauseMenu Title")
+	_no_overlap(resume, restart, "PauseMenu Resume", "PauseMenu Restart")
+	_no_overlap(buttons, title, "PauseMenu/Buttons", "PauseMenu/Title")
+	for child in party_panel.get_children():
+		var ctrl := child as Control
+		if ctrl == null or not ctrl.visible:
+			continue
+		_fits(ctrl, "PauseMenu/PartyPanel child (%s)" % ctrl.name)
+		_no_overlap(buttons, ctrl, "PauseMenu/Buttons", "PartyPanel/%s" % ctrl.name)
+		_no_overlap(title, ctrl, "PauseMenu/Title", "PartyPanel/%s" % ctrl.name)
+
+	_expect(GameManager.resume_from_pause(), "resumes from PAUSE to EXPLORATION")
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "back in EXPLORATION after resume")
+
+
+func _check_victory_menu() -> void:
+	print("-- victory menu")
+	_expect(GameManager.declare_victory(), "transitions to VICTORY")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.VICTORY), "state is VICTORY")
+	_expect_menu_exclusive("VictoryMenu")
+	_expect(not (_main.get_node("UI/PartyHud") as Control).visible, "PartyHud hidden in VICTORY")
+	_expect(not (_main.get_node("UI/CombatHud") as Control).visible, "CombatHud hidden in VICTORY")
+	var panel := _main.get_node("UI/Menus/VictoryMenu") as Control
+	var title := _main.get_node("UI/Menus/VictoryMenu/VBox/Title") as Control
+	var play_again := _main.get_node("UI/Menus/VictoryMenu/VBox/PlayAgain") as Control
+	_fits(panel, "VictoryMenu")
+	_fits(play_again, "VictoryMenu PlayAgain button")
+	_fits_within(play_again, panel, "VictoryMenu PlayAgain button")
+	_no_overlap(title, play_again, "VictoryMenu title", "VictoryMenu PlayAgain button")
+	_expect(GameManager.change_state(GameManager.State.MAIN_MENU), "VICTORY -> MAIN_MENU")
+	_expect(GameManager.change_state(GameManager.State.EXPLORATION), "MAIN_MENU -> EXPLORATION")
+	await get_tree().process_frame
 
 
 func _check_combat_hud() -> void:
@@ -84,6 +269,8 @@ func _check_combat_hud() -> void:
 		GameManager.is_state(GameManager.State.COMBAT) and hud.visible,
 		"the fight is on and the HUD is up, so the panels below are really laid out"
 	)
+	_expect(not (_main.get_node("UI/PartyHud") as Control).visible, "PartyHud hidden in COMBAT")
+	_expect_menu_exclusive("")
 	_fits(hud.get_node("TurnOrder") as Control, "the turn order bar")
 	_fits(hud.get_node("UnitInfo") as Control, "the unit info panel")
 	_fits(hud.get_node("Actions") as Control, "the ability bar")
@@ -110,3 +297,25 @@ func _check_combat_hud() -> void:
 			and not hover_rect.intersects(actions),
 			"the hover readout does not overlap the turn order, unit info, or ability bar"
 		)
+
+
+func _check_game_over_menu() -> void:
+	print("-- game over menu")
+	_expect(GameManager.declare_game_over(), "transitions to GAME_OVER")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "state is GAME_OVER")
+	_expect_menu_exclusive("GameOverMenu")
+	_expect(not (_main.get_node("UI/PartyHud") as Control).visible, "PartyHud hidden in GAME_OVER")
+	_expect(not (_main.get_node("UI/CombatHud") as Control).visible, "CombatHud hidden in GAME_OVER")
+	var panel := _main.get_node("UI/Menus/GameOverMenu") as Control
+	var title := _main.get_node("UI/Menus/GameOverMenu/VBox/Title") as Control
+	var retry := _main.get_node("UI/Menus/GameOverMenu/VBox/Retry") as Control
+	var restart := _main.get_node("UI/Menus/GameOverMenu/VBox/Restart") as Control
+	_fits(panel, "GameOverMenu")
+	_fits(retry, "GameOverMenu Retry button")
+	_fits(restart, "GameOverMenu Restart button")
+	_fits_within(retry, panel, "GameOverMenu Retry button")
+	_fits_within(restart, panel, "GameOverMenu Restart button")
+	_no_overlap(title, retry, "GameOverMenu title", "GameOverMenu Retry button")
+	_no_overlap(retry, restart, "GameOverMenu Retry button", "GameOverMenu Restart button")
