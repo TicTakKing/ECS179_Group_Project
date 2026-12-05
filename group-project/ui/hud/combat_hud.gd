@@ -60,8 +60,12 @@ func _ready() -> void:
 	_combat = get_node_or_null(combat_path)
 	if _combat == null:
 		push_warning("CombatHud: no CombatManager at '%s'" % combat_path)
-	elif drive_player_turns:
-		_claim_player_turns()
+	else:
+		if drive_player_turns:
+			_claim_player_turns()
+		if _combat.has_method(&"turn_status"):
+			_turn_order.status_query = Callable(_combat, &"turn_status")
+		_ability_bar.set_combat(_combat)
 	_input = get_node_or_null(input_path) as InputController
 	if _input != null:
 		_input.cell_selected.connect(_on_cell_selected)
@@ -89,11 +93,22 @@ func hover_text() -> String:
 	return _hover_label.text
 
 
+func _live_combat() -> Node:
+	var raw: Variant = _combat
+	return raw as Node if is_instance_valid(raw) else null
+
+
+func _live_actor() -> Character:
+	var raw: Variant = _actor
+	return raw as Character if is_instance_valid(raw) else null
+
+
 ## Takes the party's turns off the AI. Re-asserted on entering combat as well as at
 ## `_ready`, so it does not matter whether a battle started before this node existed.
 func _claim_player_turns() -> void:
-	if _combat != null and drive_player_turns:
-		_combat.auto_play_party = false
+	var combat := _live_combat()
+	if combat != null and drive_player_turns:
+		combat.auto_play_party = false
 
 
 func _on_state_changed(new_state: int) -> void:
@@ -126,8 +141,8 @@ func _clear() -> void:
 	_refresh_hover()
 
 
-func _on_turn_started(actor: Node) -> void:
-	_actor = actor as Character
+func _on_turn_started(actor: Variant) -> void:
+	_actor = actor as Character if is_instance_valid(actor) else null
 	# Not only from `state_changed`: if a turn begins before this node has handled the
 	# change into COMBAT, the panels would fill up behind a hidden HUD and the first turn
 	# could not be played.
@@ -135,35 +150,43 @@ func _on_turn_started(actor: Node) -> void:
 		visible = true
 	# Initiative is rolled once per battle, so the queue is built the first time a turn
 	# begins and only re-marked after that.
+	var combat := _live_combat()
 	if _turn_order.is_empty():
-		_turn_order.set_combatants(combatants())
-	_turn_order.mark_current(_actor)
-	_unit_info.show_actor(_actor)
+		var order: Array[Character] = []
+		if combat != null:
+			order = combat.turn_order()
+		_turn_order.set_combatants(order)
+	var live_actor := _live_actor()
+	_turn_order.mark_current(live_actor)
+	_unit_info.show_actor(live_actor)
 	# The bar belongs to whoever is acting, and it is only usable when that is the player.
 	var mine := _is_player_turn()
-	_bar_actor = _actor if mine else null
+	_bar_actor = live_actor if mine else null
 	# The frame comes down with its contents, rather than sitting empty between turns, and
 	# goes up *before* the bar is filled: the bar grabs the keyboard as it fills, and a
 	# control cannot take focus while an ancestor is still hidden.
 	($Actions as Control).visible = mine
 	_ability_bar.show_actor(_bar_actor)
 	_hand_keyboard_to_bar()
-	($UnitInfo as Control).visible = _actor != null and is_instance_valid(_actor)
+	($UnitInfo as Control).visible = live_actor != null
 	_refresh_hover()
 
 
 func _on_combat_state_changed() -> void:
-	if not GameManager.is_state(GameManager.State.COMBAT) or _combat == null:
+	var combat := _live_combat()
+	if not GameManager.is_state(GameManager.State.COMBAT) or combat == null:
 		return
-	var next_actor := _combat.current_actor as Character
-	if next_actor != _actor:
+	var raw_actor: Variant = combat.current_actor
+	var next_actor: Character = raw_actor as Character if is_instance_valid(raw_actor) else null
+	var had_invalid_actor := _actor != null and not is_instance_valid(_actor)
+	if had_invalid_actor or next_actor != _actor:
 		_actor = next_actor
 		_unit_info.show_actor(_actor)
-		($UnitInfo as Control).visible = _actor != null and is_instance_valid(_actor)
+		($UnitInfo as Control).visible = _actor != null
 	var mine := _is_player_turn()
 	var wanted_bar := _actor if mine else null
 	($Actions as Control).visible = mine
-	if wanted_bar != _bar_actor:
+	if (_bar_actor != null and not is_instance_valid(_bar_actor)) or wanted_bar != _bar_actor:
 		_bar_actor = wanted_bar
 		_ability_bar.show_actor(_bar_actor)
 		_hand_keyboard_to_bar()
@@ -172,8 +195,7 @@ func _on_combat_state_changed() -> void:
 		# command the player gave would snatch it back off the board.
 		_ability_bar.refresh()
 	_unit_info.refresh()
-	if _actor != null and is_instance_valid(_actor):
-		_turn_order.mark_current(_actor)
+	_turn_order.mark_current(_live_actor())
 	_refresh_hover()
 
 
@@ -186,77 +208,58 @@ func _on_ability_used(
 	_on_combat_state_changed()
 
 
-## Everyone in the fight. `CombatManager` keeps its roster private and parents each
-## combatant to itself, so this reads the children; a public `turn_order()` on the manager
-## would be better and is recorded in SPEC.
-func combatants() -> Array[Character]:
-	var all: Array[Character] = []
-	if _combat == null:
-		return all
-	for child in _combat.get_children():
-		# `_clear_fighters()` frees the previous battle's actors with `queue_free`, so they
-		# are still children until the end of the frame. A battle starting in that same
-		# frame would otherwise list the dying roster alongside the new one.
-		if child is Character and not child.is_queued_for_deletion():
-			all.append(child as Character)
-	return all
-
-
 ## The living combatant standing on `cell`, or null. Units have no collision shapes, so a
 ## cell is the only handle a click has on a unit (#14).
 func occupant_of(cell: Vector2i) -> Character:
-	for actor in combatants():
-		if actor.cell == cell and not actor.is_knocked_out():
+	var combat := _live_combat()
+	if combat == null:
+		return null
+	for raw: Variant in combat.turn_order():
+		if not is_instance_valid(raw):
+			continue
+		var actor := raw as Character
+		if actor != null and actor.cell == cell and not actor.is_knocked_out():
 			return actor
 	return null
 
 
 ## Who `ability` would be used on if the player picked `cell`, or null if nothing there
-## suits it.
-##
-## This is target *resolution*, not a rules check: `AbilityData.target` says what an
-## ability is aimed at, and the UI has to honour that to turn a cell into the `Character`
-## the command takes. `AbilityCommand` does not check sides at all today, so without this
-## an armed sword lands on an ally and a potion meant for yourself heals an enemy. That it
-## is checked here and not there is a gap, and it is in SPEC.
+## suits it. Delegates side, range, and usability filtering to `CombatManager.targets_for()`.
 func _target_for(ability: AbilityData, cell: Vector2i) -> Character:
-	if ability.target == AbilityData.Target.SELF:
-		# Aimed at yourself whatever cell was picked, as long as it was your own.
-		return _actor if _actor != null and _actor.cell == cell else null
-	if _actor == null:
+	var combat := _live_combat()
+	if combat == null or ability == null:
 		return null
-	var occupant := occupant_of(cell)
-	if occupant == null:
-		return null
-	match ability.target:
-		AbilityData.Target.ENEMY:
-			return occupant if occupant.is_player_side != _actor.is_player_side else null
-		AbilityData.Target.ALLY:
-			return occupant if occupant.is_player_side == _actor.is_player_side else null
-		_:
-			return occupant
+	for raw: Variant in combat.targets_for(ability):
+		if not is_instance_valid(raw):
+			continue
+		var target := raw as Character
+		if target != null and target.cell == cell:
+			return target
+	return null
 
 
 func _is_player_turn() -> bool:
+	var combat := _live_combat()
+	var actor := _live_actor()
 	return (
 		GameManager.is_state(GameManager.State.COMBAT)
 		and drive_player_turns
-		and _actor != null
-		and is_instance_valid(_actor)
-		and _actor.is_player_side
-		and _combat != null
-		and not bool(_combat.auto_play_party)
+		and actor != null
+		and actor.is_player_side
+		and combat != null
+		and not bool(combat.auto_play_party)
 	)
 
 
 ## A picked cell means "use the armed ability on whoever is standing there" if something is
 ## armed, and "walk there" if nothing is.
 func _on_cell_selected(cell: Vector2i) -> void:
-	if not _is_player_turn() or _combat == null:
+	var combat := _live_combat()
+	if not _is_player_turn() or combat == null:
 		return
 	var armed := _ability_bar.armed
 	if armed == null:
-		_combat.move_current(cell)
+		combat.move_current(cell)
 		_after_command()
 		return
 	var target := _target_for(armed, cell)
@@ -264,7 +267,7 @@ func _on_cell_selected(cell: Vector2i) -> void:
 		# Nothing the ability will accept is standing there. Stay armed: the player has
 		# not changed their mind, they have missed.
 		return
-	if _combat.use_ability(armed, target):
+	if combat.use_ability(armed, target):
 		_ability_bar.disarm()
 	_after_command()
 
@@ -306,7 +309,12 @@ func _on_ability_armed(ability: AbilityData) -> void:
 ## Gives the bar the keyboard when a pad is what the player is holding, and makes sure
 ## nothing of ours is holding it otherwise.
 func _hand_keyboard_to_bar() -> void:
-	if _bar_actor != null and _is_player_turn() and _pad_driving() and _ability_bar.armed == null:
+	if (
+		is_instance_valid(_bar_actor)
+		and _is_player_turn()
+		and _pad_driving()
+		and _ability_bar.armed == null
+	):
 		_ability_bar.focus_first()
 	else:
 		_ability_bar.release_keyboard()
@@ -324,10 +332,11 @@ func _pad_driving() -> bool:
 ## Ends the turn through the manager. Disarms first, because an ability left armed would
 ## otherwise be waiting when the next turn arrives.
 func end_turn() -> void:
-	if not _is_player_turn() or _combat == null:
+	var combat := _live_combat()
+	if not _is_player_turn() or combat == null:
 		return
 	_ability_bar.disarm()
-	_combat.end_turn()
+	combat.end_turn()
 
 
 func _on_cell_hovered(cell: Vector2i, info: Dictionary) -> void:
@@ -349,15 +358,16 @@ func _on_cell_hover_cleared() -> void:
 func _after_command() -> void:
 	_unit_info.refresh()
 	_ability_bar.refresh()
-	if _actor != null and is_instance_valid(_actor):
-		_turn_order.mark_current(_actor)
+	var actor := _live_actor()
+	if actor != null:
+		_turn_order.mark_current(actor)
 	_refresh_hover()
 
 
 func _refresh_hover() -> void:
 	if _hover_panel == null or _hover_label == null:
 		return
-	if not visible or not _is_player_turn() or _hovered == null or _combat == null:
+	if not visible or not _is_player_turn() or _hovered == null or _live_combat() == null:
 		_hover_panel.visible = false
 		_hover_label.text = ""
 		return
@@ -377,23 +387,28 @@ func _armed_hover_readout(armed: AbilityData, cell: Vector2i) -> Array:
 	var ability_name: String = armed.display_name if armed.display_name != "" else String(armed.id)
 	var target := _target_for(armed, cell)
 	if target != null:
-		var valid: Array[Character] = _combat.targets_for(armed)
-		if valid.has(target):
-			return ["%s -> %s" % [ability_name, _character_label(target)], &"TooltipName"]
-		return ["%s: out of range" % ability_name, &"Unavailable"]
-	if occupant_of(cell) != null:
+		return ["%s -> %s" % [ability_name, _character_label(target)], &"TooltipName"]
+	var occupant := occupant_of(cell)
+	if occupant != null:
+		var actor := _live_actor()
+		if actor != null and not armed.in_range(actor.cell, cell):
+			return ["%s: out of range" % ability_name, &"Unavailable"]
 		return ["%s: invalid target" % ability_name, &"Unavailable"]
 	return ["%s: pick a target" % ability_name, &"Figures"]
 
 
 func _move_hover_readout(cell: Vector2i) -> Array:
-	var reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	var combat := _live_combat()
+	if combat == null:
+		return ["", &"Figures"]
+	var actor := _live_actor()
+	var reach: Dictionary[Vector2i, int] = combat.reachable_cells()
 	if reach.has(cell):
 		var steps: int = reach[cell]
 		return ["Move: %d %s" % [steps, "step" if steps == 1 else "steps"], &"TooltipName"]
 	var occupant := occupant_of(cell)
-	if occupant == _actor:
-		return ["%s (acting)" % _character_label(_actor), &"Figures"]
+	if occupant != null and occupant == actor:
+		return ["%s (acting)" % _character_label(actor), &"Figures"]
 	if occupant != null:
 		if occupant.data != null:
 			return [
@@ -405,14 +420,15 @@ func _move_hover_readout(cell: Vector2i) -> Array:
 	var walkable := grid.is_walkable(cell) if grid != null else bool(_hover_info.get("walkable", true))
 	if not walkable:
 		return ["Blocked", &"Unavailable"]
-	if _actor.moves_left <= 0:
+	if actor != null and actor.moves_left <= 0:
 		return ["No moves left", &"Unavailable"]
 	return ["Out of move range", &"Unavailable"]
 
 
-static func _character_label(character: Character) -> String:
-	if character == null:
+static func _character_label(character: Variant) -> String:
+	var live_character: Character = character as Character if is_instance_valid(character) else null
+	if live_character == null:
 		return ""
-	if character.data != null and character.data.display_name != "":
-		return character.data.display_name
-	return String(character.name)
+	if live_character.data != null and live_character.data.display_name != "":
+		return live_character.data.display_name
+	return String(live_character.name)

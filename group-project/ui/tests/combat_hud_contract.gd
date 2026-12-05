@@ -46,6 +46,7 @@ func _ready() -> void:
 	_check_turn_order()
 	_check_unit_info()
 	_check_bar_reflects_the_rules()
+	_check_freed_instances()
 	await _check_focus_handling()
 	# Ending the turn is checked before anything is swung, because a sword that kills the
 	# last slime ends the fight and there would be no turn left to pass on.
@@ -95,7 +96,7 @@ func _hero() -> Character:
 
 
 func _enemy() -> Character:
-	for actor in _hud.combatants():
+	for actor in _combat.turn_order():
 		if not actor.is_player_side and not actor.is_knocked_out():
 			return actor
 	return null
@@ -132,26 +133,32 @@ func _check_turn_order() -> void:
 	print("-- turn order is initiative order")
 	var bar := _hud.get_node("TurnOrder/Entries") as TurnOrderBar
 	_expect(not bar.is_empty(), "the queue is built once the fight begins")
-	var combatants := _hud.combatants()
+	var combatants: Array[Character] = _combat.turn_order()
 	_expect(bar.get_child_count() == combatants.size(), "one entry per combatant")
 	# Initiative is d20 + dex rolled once at the start, so the bar must be sorted by it,
 	# descending, and must not re-sort per turn.
 	var previous := 9999
-	for entry in bar.get_children():
-		var shown := (entry.get_node("Name") as Label).text
-		var named: Character = null
-		for actor in combatants:
-			if actor.data.display_name == shown:
-				named = actor
-		if named == null:
-			_fail("turn order entry '%s' names nobody in the fight" % shown)
+	var order_ok := bar.get_child_count() == combatants.size()
+	for i in mini(bar.get_child_count(), combatants.size()):
+		var actor := combatants[i]
+		var shown := (bar.get_child(i).get_node("Name") as Label).text
+		var expected := (
+			actor.data.display_name
+			if actor.data != null and actor.data.display_name != ""
+			else String(actor.name)
+		)
+		if shown != expected:
+			_fail("turn order entry %d showed '%s', expected '%s'" % [i, shown, expected])
+			order_ok = false
 			continue
-		if named.initiative > previous:
+		if actor.initiative > previous:
 			_fail("turn order is not sorted by initiative (%d after %d)"
-				% [named.initiative, previous])
-		previous = named.initiative
-	if _failures == 0:
+				% [actor.initiative, previous])
+			order_ok = false
+		previous = actor.initiative
+	if order_ok:
 		print("  ok: sorted by initiative, highest first")
+	_expect(bar.status_query.is_valid(), "turn order bar is wired to CombatManager.turn_status")
 	# Nobody acting -- between turns -- is not the same as an actor the bar does not know.
 	# The first clears the marker; the second must leave the round's progress alone.
 	bar.mark_current(null)
@@ -169,19 +176,65 @@ func _check_turn_order() -> void:
 		if (bar.get_child(i).get_node("Name") as Label).theme_type_variation == &"TooltipName":
 			current = i
 	_expect(current >= 0, "the acting combatant is marked out from the rest")
-	for i in bar.get_child_count():
+	for i in mini(bar.get_child_count(), combatants.size()):
 		var icon := bar.get_child(i).get_node("Marker") as TextureRect
 		var region: Rect2 = (icon.texture as AtlasTexture).region
+		var status: int = _combat.turn_status(combatants[i])
 		var wanted := (
+			TurnOrderBar.DONE_REGION if status == TurnOrderBar.STATUS_DONE
+			else (
+				TurnOrderBar.CURRENT_REGION
+				if status == TurnOrderBar.STATUS_IN_PROGRESS
+				else TurnOrderBar.WAITING_REGION
+			)
+		)
+		var expected_by_index := (
 			TurnOrderBar.DONE_REGION if i < current
 			else (TurnOrderBar.CURRENT_REGION if i == current else TurnOrderBar.WAITING_REGION)
 		)
 		_expect(
-			region == wanted,
+			region == wanted and region == expected_by_index,
 			"entry %d carries the %s marker" % [
 				i, "done" if i < current else ("current" if i == current else "waiting")
 			]
 		)
+	# Verify NOT_STARTED -> IN_PROGRESS -> DONE transitions through status_query regardless
+	# of which side won initiative on this run.
+	if combatants.size() >= 2:
+		var saved_query := bar.status_query
+		var statuses: Dictionary[Character, int] = {
+			combatants[0]: TurnOrderBar.STATUS_IN_PROGRESS,
+			combatants[1]: TurnOrderBar.STATUS_NOT_STARTED,
+		}
+		bar.status_query = func(actor: Character) -> int:
+			return int(statuses.get(actor, TurnOrderBar.STATUS_NOT_STARTED))
+		bar.mark_current(combatants[0])
+		_expect(
+			_entry_region(bar, 0) == TurnOrderBar.CURRENT_REGION
+			and _entry_region(bar, 1) == TurnOrderBar.WAITING_REGION,
+			"status_query marks IN_PROGRESS as current and NOT_STARTED as waiting"
+		)
+		statuses[combatants[0]] = TurnOrderBar.STATUS_DONE
+		statuses[combatants[1]] = TurnOrderBar.STATUS_IN_PROGRESS
+		bar.mark_current(combatants[1])
+		_expect(
+			_entry_region(bar, 0) == TurnOrderBar.DONE_REGION
+			and _entry_region(bar, 1) == TurnOrderBar.CURRENT_REGION,
+			"status_query transitions IN_PROGRESS -> DONE and NOT_STARTED -> IN_PROGRESS"
+		)
+		bar.mark_current(null)
+		_expect(
+			_entry_region(bar, 0) == TurnOrderBar.DONE_REGION
+			and _entry_region(bar, 1) == TurnOrderBar.WAITING_REGION,
+			"clearing current between turns preserves DONE and clears IN_PROGRESS to waiting"
+		)
+		bar.status_query = saved_query
+		bar.mark_current(_hero())
+
+
+func _entry_region(bar: TurnOrderBar, index: int) -> Rect2:
+	var icon := bar.get_child(index).get_node("Marker") as TextureRect
+	return (icon.texture as AtlasTexture).region
 
 
 func _check_unit_info() -> void:
@@ -218,21 +271,66 @@ func _check_bar_reflects_the_rules() -> void:
 			button.disabled == not TooltipText.is_payable(button.ability, hero),
 			"%s is enabled exactly when it is payable" % button.ability.id
 		)
-	# The potion is limited; its pip row has to show the archetype's count, not a guess.
-	for button in buttons:
-		if button.ability != POTION:
-			continue
-		var pips := button.get_node("Pips") as UsesPips
 		_expect(
-			pips.visible and int(hero.data.stats.uses.get(POTION, 0)) > 0,
-			"a limited ability shows a pip row"
+			button.combat == _combat
+			and TooltipText.refusal(button.ability, hero, _combat) == _combat.why_not(button.ability)
+			and TooltipText.for_ability(button.ability, hero, _combat).unavailable
+				== _combat.why_not(button.ability),
+			"%s tooltip refusal delegates to CombatManager.why_not()" % button.ability.id
 		)
+	# The potion is limited; its pip row has to show the archetype's count, not a guess.
+	var found_limited := false
+	var found_unlimited := false
 	for button in buttons:
-		if button.ability == SWORD:
-			continue
-		var pips := button.get_node("Pips") as UsesPips
-		if button.ability.id == &"sword":
+		if button.ability == POTION:
+			found_limited = true
+			var pips := button.get_node("Pips") as UsesPips
+			_expect(
+				pips.visible and int(hero.data.stats.uses.get(POTION, 0)) > 0,
+				"a limited ability shows a pip row"
+			)
+		elif button.ability == SWORD:
+			found_unlimited = true
+			var pips := button.get_node("Pips") as UsesPips
 			_expect(not pips.visible, "an unlimited ability shows no pips at all")
+	_expect(found_limited, "the bar includes a limited ability to verify its pips")
+	_expect(found_unlimited, "the bar includes an unlimited ability to verify no pips")
+
+
+func _check_freed_instances() -> void:
+	print("-- freed instances never crash TurnOrderBar or AbilityButton")
+	var bar := _hud.get_node("TurnOrder/Entries") as TurnOrderBar
+	var doomed_actor := Character.new()
+	add_child(doomed_actor)
+	doomed_actor.setup(
+		PartyMemberData.new(&"Doomed", "Doomed", load("res://entities/stats/archer.tres"))
+	)
+	doomed_actor.start_turn()
+	var doomed_combat := Node.new()
+	add_child(doomed_combat)
+
+	var probe_button := AbilityButton.new()
+	add_child(probe_button)
+	probe_button.setup(POTION, doomed_actor, doomed_combat)
+	_expect(not probe_button.disabled, "probe button starts enabled for a live actor")
+
+	doomed_actor.free()
+	doomed_combat.free()
+
+	bar.mark_current(doomed_actor)
+	_expect(true, "TurnOrderBar.mark_current() handles a freed actor without error")
+
+	probe_button.refresh()
+	_expect(probe_button.disabled, "AbilityButton.refresh() disables safely after actor is freed")
+	var tooltip := probe_button._make_custom_tooltip("") as GameTooltip
+	var refreshed := tooltip.refresh.call() as TooltipText.Lines
+	_expect(
+		refreshed != null and refreshed.name == POTION.display_name,
+		"AbilityButton tooltip refresh handles freed actor and combat safely"
+	)
+	tooltip.free()
+	probe_button.free()
+	bar.mark_current(_hero())
 
 
 ## A turn has to be playable on a pad, the keyboard has to come back afterwards, and a
@@ -519,6 +617,13 @@ func _check_target_sides() -> void:
 	if enemy == null:
 		_fail("no living enemy")
 		return
+	var saved_cell := hero.cell
+	if not SWORD.in_range(hero.cell, enemy.cell):
+		var adjacent: Variant = _free_cell_beside(enemy.cell)
+		if adjacent == null:
+			_fail("no walkable cell next to the enemy")
+			return
+		hero.cell = adjacent
 	_expect(
 		_hud._target_for(SWORD, enemy.cell) == enemy,
 		"an enemy-aimed ability resolves an enemy's cell to that enemy"
@@ -539,6 +644,12 @@ func _check_target_sides() -> void:
 		_hud._target_for(SWORD, Vector2i(99, 99)) == null,
 		"an empty cell resolves to nobody"
 	)
+	hero.cell = saved_cell
+	if not SWORD.in_range(hero.cell, enemy.cell):
+		_expect(
+			_hud._target_for(SWORD, enemy.cell) == null,
+			"an out-of-range enemy resolves to nobody"
+		)
 
 
 ## An ability whose cost gets spent elsewhere must not stay armed: its button greys out,

@@ -970,7 +970,7 @@ func _check_the_turn_mark_is_lit() -> void:
 
 
 func _other_fighter(actor: Character) -> Character:
-	for fighter: Character in _hud.combatants():
+	for fighter: Character in _combat.turn_order():
 		if fighter != actor and not fighter.is_knocked_out():
 			return fighter
 	return null

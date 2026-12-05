@@ -13,6 +13,8 @@ var ability: AbilityData = null
 ## Whose turn it is. The same ability reads differently in different hands, so the tooltip
 ## needs the actor as much as it needs the ability.
 var actor: Character = null
+## Optional `CombatManager` node so live tooltips read `why_not()` directly.
+var combat: Node = null
 
 var _pips: UsesPips = null
 
@@ -26,30 +28,49 @@ func _ready() -> void:
 	add_child(_pips)
 
 
-func setup(p_ability: AbilityData, p_actor: Character) -> void:
+func setup(p_ability: AbilityData, p_actor: Character, p_combat: Node = null) -> void:
 	ability = p_ability
 	actor = p_actor
+	combat = p_combat
 	text = ability.display_name if ability != null and ability.display_name != "" else "—"
 	refresh()
+
+
+func _live_actor() -> Character:
+	var raw: Variant = actor
+	return raw as Character if is_instance_valid(raw) else null
+
+
+func _live_combat() -> Node:
+	var raw: Variant = combat
+	return raw as Node if is_instance_valid(raw) else null
 
 
 ## Re-reads the rules. Called after anything that could have spent a resource, because the
 ## bar must never offer what the command layer would refuse.
 func refresh() -> void:
-	disabled = not TooltipText.is_payable(ability, actor)
+	var live_actor := _live_actor()
+	disabled = not TooltipText.is_payable(ability, live_actor)
 	if _pips == null:
 		return
-	if ability == null or actor == null or actor.data == null or actor.data.stats == null:
+	if (
+		ability == null
+		or live_actor == null
+		or live_actor.data == null
+		or live_actor.data.stats == null
+	):
 		_pips.set_uses(0, 0)
 		return
-	var maximum := int(actor.data.stats.uses.get(ability, 0))
-	_pips.set_uses(int(actor.data.uses_left.get(ability, maximum)), maximum)
+	var maximum := int(live_actor.data.stats.uses.get(ability, 0))
+	_pips.set_uses(int(live_actor.data.uses_left.get(ability, maximum)), maximum)
 
 
 ## Composed per hover, and kept fresh while it is open: a tooltip that outlives the figure
 ## it is quoting is a tooltip that lies.
 func _make_custom_tooltip(_for_text: String) -> Object:
-	var tooltip := GameTooltip.build(TooltipText.for_ability(ability, actor))
+	var tooltip := GameTooltip.build(
+		TooltipText.for_ability(ability, _live_actor(), _live_combat())
+	)
 	tooltip.refresh = func() -> TooltipText.Lines:
-		return TooltipText.for_ability(ability, actor)
+		return TooltipText.for_ability(ability, _live_actor(), _live_combat())
 	return tooltip

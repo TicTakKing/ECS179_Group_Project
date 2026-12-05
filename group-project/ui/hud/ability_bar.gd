@@ -24,11 +24,18 @@ signal end_turn_pressed()
 
 var armed: AbilityData = null
 var _actor: Character = null
+var _combat: Node = null
 var _buttons: Array[AbilityButton] = []
 
 
 func _ready() -> void:
 	_end_turn.pressed.connect(func() -> void: end_turn_pressed.emit())
+
+
+func set_combat(combat: Node) -> void:
+	_combat = combat
+	for button in _buttons:
+		button.combat = combat
 
 
 ## Rebuilds the bar for `actor`. Null clears it, which is the state between turns and
@@ -159,7 +166,7 @@ func _build_button(ability: AbilityData, actor: Character, index: int) -> Abilit
 	# button is in the tree.
 	add_child(button)
 	move_child(button, index)
-	button.setup(ability, actor)
+	button.setup(ability, actor, _combat)
 	button.pressed.connect(func() -> void: _toggle(ability))
 	return button
 
