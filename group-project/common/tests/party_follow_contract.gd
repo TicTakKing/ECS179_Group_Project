@@ -3,6 +3,8 @@
 ##  - a follower out of line walks back into place once the leader stops, and the ones behind follow its steps
 ##  - no two units ever stand on one cell
 ##  - catching up holds input still and gives it back, including when cut short or stuck
+##  - a walk cut short by a change of state sets nobody off, then or afterwards, and a walk in line holds no input
+##  - followers stand idle once stopped, and one freed without remove_follower drops out of the line
 ##
 ##     godot --headless --path . common/tests/party_follow_contract.tscn
 ##
@@ -12,6 +14,8 @@ extends Node
 const MoverScript := preload("res://levels/unit_mover.gd")
 const FollowScript := preload("res://levels/party_follow.gd")
 const BillboardScript := preload("res://entities/billboard.gd")
+## Real sheets, so the walk and idle animations a follower is left on can be checked
+const ARCHER_FRAMES := preload("res://common/assets/characters/archer/archer_frames.tres")
 
 ## Frames to wait for followers to settle before calling it a hang, about ten seconds at 60 fps
 const MAX_FRAMES := 600
@@ -39,8 +43,12 @@ func _ready() -> void:
 	await _check_line_follows_the_trail()
 	await _check_far_follower_catches_up()
 	await _check_leaving_exploration_lets_go()
+	await _check_cut_short_walk_sets_nobody_off()
+	await _check_cut_short_catch_up_stands_idle()
+	await _check_walk_in_line_holds_no_input()
 	await _check_boxed_in_follower_gives_input_back()
 	await _check_recruit_joins_the_back()
+	await _check_freed_follower_drops_out()
 	if _failures.is_empty():
 		print("party follow contract: OK")
 		get_tree().quit(0)
@@ -83,24 +91,24 @@ func _build() -> void:
 func _unit(unit_name: String, cell: Vector2i) -> Node3D:
 	var unit := BillboardScript.new()
 	unit.name = unit_name
+	unit.frames = ARCHER_FRAMES
+	unit.animation = &"idle_down"
 	add_child(unit)
 	unit.grid = _grid
 	unit.cell = cell
 	return unit
 
 
-func _process(_delta: float) -> void:
+## Records every cell change as the grid reports it, rather than once a frame, so no step can fall between samples
+func _on_occupancy_changed(cell: Vector2i) -> void:
 	if not _watching:
 		return
+	if _grid.occupants_at(cell).size() > 1:
+		_fail("two units stood on %s at once" % cell)
 	for unit: Node in _visited:
 		var cells: Array = _visited[unit]
 		if cells.is_empty() or cells[-1] != unit.cell:
 			cells.append(unit.cell)
-
-
-func _on_occupancy_changed(cell: Vector2i) -> void:
-	if _watching and _grid.occupants_at(cell).size() > 1:
-		_fail("two units stood on %s at once" % cell)
 
 
 ## Teleports the party into place and starts a fresh trail, the way a new map does
@@ -189,6 +197,61 @@ func _check_leaving_exploration_lets_go() -> void:
 	_enter(GameManager.State.EXPLORATION)
 
 
+## The reported case: leaving exploration partway through the leader's walk, not after it
+func _check_cut_short_walk_sets_nobody_off() -> void:
+	_place(Vector2i(2, 5), Vector2i(2, 9), Vector2i(0, 0))
+	_mover.walk(_leader, Vector2i(10, 5))
+	await _mover.step_taken
+	await _mover.step_taken
+	# Out of the step's own signal first, so the change of state lands between steps the way a key press would
+	await get_tree().process_frame
+	_enter(GameManager.State.DIALOGUE)
+	for _frame in 10:
+		await get_tree().process_frame
+	if _follow.is_settling() or _input.is_locked():
+		_fail("a walk cut short by a change of state still started a catch-up, locks %s" % [_input.active_locks()])
+	var first_at: Vector2i = _first.cell
+	var second_at: Vector2i = _second.cell
+	_enter(GameManager.State.EXPLORATION)
+	for _frame in 20:
+		await get_tree().process_frame
+	if _first.cell != first_at or _second.cell != second_at:
+		_fail("followers walked back into line after a walk cut short, to %s and %s" % [_first.cell, _second.cell])
+
+
+func _check_cut_short_catch_up_stands_idle() -> void:
+	_place(Vector2i(2, 5), Vector2i(2, 9), Vector2i(0, 0))
+	if not _mover.walk(_leader, Vector2i(6, 5)):
+		_fail("refused a walk to (6, 5)")
+		return
+	await _mover.move_finished
+	for _frame in 3:
+		await get_tree().process_frame
+	var was_walking := String(_first.animation).begins_with("walk")
+	_enter(GameManager.State.DIALOGUE)
+	if not was_walking:
+		_fail("the follower wasn't walking back yet, so the idle check below proves nothing")
+	if not String(_first.animation).begins_with("idle"):
+		_fail("a catch-up cut short left the follower on %s" % _first.animation)
+	_enter(GameManager.State.EXPLORATION)
+
+
+func _check_walk_in_line_holds_no_input() -> void:
+	_place(Vector2i(2, 2), Vector2i(1, 2), Vector2i(0, 2))
+	if not _mover.walk(_leader, Vector2i(5, 2)):
+		_fail("refused a walk to (5, 2)")
+		return
+	await _mover.move_finished
+	if _follow.is_settling() or _input.is_locked():
+		_fail("a walk with the line intact held input after it, locks %s" % [_input.active_locks()])
+	if not await _settled():
+		return
+	for _frame in 5:
+		await get_tree().process_frame
+	if not String(_first.animation).begins_with("idle") or not String(_second.animation).begins_with("idle"):
+		_fail("followers in line ended on %s and %s, not idle" % [_first.animation, _second.animation])
+
+
 func _check_boxed_in_follower_gives_input_back() -> void:
 	var walls: Array[Vector2i] = [Vector2i(11, 8), Vector2i(13, 8), Vector2i(12, 7), Vector2i(12, 9)]
 	for wall in walls:
@@ -208,7 +271,22 @@ func _check_recruit_joins_the_back() -> void:
 	if await _walk_and_settle(Vector2i(6, 3)) and third.cell != Vector2i(3, 3):
 		_fail("a recruit ended at %s, not at the back of the line on (3, 3)" % third.cell)
 	_follow.remove_follower(third)
+	_visited.erase(third)
 	third.queue_free()
+
+
+## Freed with no remove_follower, as a scene change or a careless caller would
+func _check_freed_follower_drops_out() -> void:
+	var extra := _unit("extra", Vector2i(9, 9))
+	_follow.add_follower(extra)
+	_place(Vector2i(4, 7), Vector2i(3, 7), Vector2i(2, 7))
+	extra.free()
+	if not await _walk_and_settle(Vector2i(8, 7)):
+		return
+	if _follow.followers.size() != 2:
+		_fail("a freed follower is still in the line of %d" % _follow.followers.size())
+	if _first.cell != Vector2i(7, 7) or _second.cell != Vector2i(6, 7):
+		_fail("the line after a freed follower ended at %s and %s" % [_first.cell, _second.cell])
 
 
 ## Puts the state machine in `state` by the legal route, as unit_mover_contract does

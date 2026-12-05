@@ -262,11 +262,16 @@ battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed cal
 `PartyFollow` on `levels/world.tscn` walks each follower into the cell the unit ahead of it
 just left, stepping through `UnitMover` so followers face and tween like any walk.
 
-- [x] The line follows one cell at a time; a follower out of line walks back into place once
-  the leader stops, and the ones behind follow its steps; no two units ever share a cell; a
-  recruit added with `add_follower` joins the back; and catching up holds input, giving it
-  back when it ends, when exploration ends, or when a follower is walled in. Covered
-  automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
+- [x] The line follows one cell at a time, and no two units ever share a cell. A follower out
+  of line walks back into place once the leader stops, and the ones behind follow its steps.
+  A recruit added with `add_follower` joins the back, and one freed without
+  `remove_follower` drops out.
+- [x] Only a catch-up holds input, so a walk with the line intact gives it straight back. A
+  catch-up gives input back when it ends, when exploration ends, or when a follower is walled
+  in, and leaves followers standing idle.
+- [x] A walk cut short by a change of state, such as a fight or a conversation starting
+  mid-walk, sets nobody off, during it or once back in exploration.
+- Covered automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
   failure.
 
 ## Test hooks: F1-F4 (#38)
