@@ -342,9 +342,10 @@ marking whoever is acting — two owners of one gesture is how a unit gets moved
   `godot --headless --path . common/tests/unit_mover_contract.tscn`, which exits non-zero
   on failure.
 
-Not covered, because combat has no camera of its own yet: moving a fighter during a
-battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed calls
-`CombatManager.move_current`) but there is nothing on screen to pick a cell against.
+Moving a fighter during a battle is the same two clicks, but they go through
+`CombatHud._on_cell_selected` and `CombatManager.move_current` rather than the mover, and
+they have their own cover now that combat has a camera: `combat_view_contract.tscn`
+resolves a cell under the cursor and checks that picking it moves whoever is acting.
 
 ## Followers (#52)
 
@@ -361,9 +362,10 @@ just left, stepping through `UnitMover` so followers face and tween like any wal
 ## Test hooks: F1-F4 (#38)
 
 A normal run of `main.tscn` boots into `EXPLORATION` and has no way into `COMBAT`. Every
-emitter of `EventBus.encounter_started` is out of reach: the dialogue box that would start
-a fight is in PR #33, the boss cell needs the generator (#10), retry needs a fight to have
-already happened, and `debug_harness.gd` ships with `ENABLED := false` and is not attached.
+emitter of `EventBus.encounter_started` is out of reach: the dialogue box landed with PR
+#33 but nothing in the world calls `DialogueRunner.request_talk`, so it never opens on its
+own; the boss cell needs the generator (#10); retry needs a fight to have already
+happened; and `debug_harness.gd` ships with `ENABLED := false` and is not attached.
 So the combat HUD is never seen, and reads as missing when it is only unreachable.
 
 Four actions in the input map, handled in `Main._on_debug_requested`:
@@ -375,11 +377,14 @@ Four actions in the input map, handled in `Main._on_debug_requested`:
 | F3 | `debug_talk` | `DialogueRunner.request_talk(&"rook")` |
 | F4 | `debug_player_turns` | Hands the party's turns to the HUD, or back to the AI |
 
-**Press F4 before F1.** With the party's turns on the AI, `auto_play_party` is true and a
-one-on-one fight resolves inside a single frame — move, swing, win, back to exploration —
-so the HUD is on screen for less than a frame. F4 first holds the fight on a player turn
-with the HUD up. Combat has no camera of its own yet, so the only move available on that
-turn is ending it.
+**F1 on its own is enough now, and F4 has reversed.** `main.tscn` sets
+`CombatHud.drive_player_turns = true` (the script's own default is still off), so the
+party's turns ship with the HUD and F1 holds the fight on a player turn with the HUD up
+and a combat camera to pick cells against. F4 hands those turns back to the AI, which
+plays both sides and resolves a one-on-one fight inside a single frame — move, swing, win,
+back to exploration. That is now what F4 is for: watching a fight play itself. Either way
+both halves move together, because the HUD's flag is what claims the turns and
+`CombatManager.auto_play_party` is what the battle loop reads.
 
 They are input actions rather than raw keycodes so they stay rebindable and so
 `InputController` remains the only thing reading input, per `SHARED_INTERFACES`. They fire

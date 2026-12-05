@@ -9,21 +9,138 @@
 
 ## Summary ##
 
-**A paragraph-length pitch for your game.**
+A dungeon crawler in Godot 4. You lead a party across a grid one cell at a time, drawn as
+32px pixel-art sprites under a fixed 45-degree orthographic camera. The adventurers you
+meet underground can be talked into joining you or fought where they stand, and whoever
+joins fights beside you afterwards.
+
+Combat is turn-based on simplified D&D rules. Initiative is a d20 plus dexterity, rolled
+once when the fight starts. Each fighter gets one action, one bonus action and a movement
+budget they can spend either side of acting, so a turn can be move, swing, move. Damage is
+dice plus a stat modifier, shrunk by the target's armor. Abilities are data: one `.tres`
+per ability carrying its cost, dice, range and area, so the sword, the bow, fireball and
+the health potion are one system configured four ways. Knocked-out party members come back
+after the fight; losing everyone is a game over you can retry from the snapshot taken when
+the fight began. The run ends at a boss.
+
+Not all of that is reachable in the current build. **Gameplay Explanation** below says what
+is, and how to get to the rest.
 
 ## Project Resources
 
-- Web-playable version: **not built yet** -- needs a Godot HTML5 export published to itch.io
-- Trailer: **not made yet** -- the source video file also has to be submitted to Trailers
-- Press Kit: **not made yet** -- host on GitHub or CS web space
-- Proposal / initial plan: **link the team's copy here**
+- Repository: <https://github.com/TicTakKing/ECS179_Group_Project>
+- Proposal / initial plan:
+  <https://docs.google.com/document/d/1la1EcKJhZNZA5YNdPN-SGL6ileKItbW-5YvH3LnHWxU/edit>
+  — core concept, the scene tree we planned, roles and per-role timelines. It was written
+  for 2D and the implementation went 3D, so several of the classes in its Figure 1 landed
+  under other names or not at all.
+- Web-playable version: outstanding, Coen King's (issue #47). Two things block a working
+  threaded export, both on his side: `export_presets.cfg` is gitignored, so the Web preset
+  exists only in one person's working copy, and itch.io's SharedArrayBuffer checkbox has to
+  be ticked by hand on the project's edit page before a threaded build will boot at all.
+- Trailer: outstanding. Trailer and press kit are Coen King's sub-role. The source video
+  file is what gets submitted to Trailers, with a streaming link alongside it if we have one.
+- Press Kit: outstanding, Coen King's, to be hosted on GitHub or CS web space.
 
-Also to be posted in Gameplay Programming Project Groups: this repository, the initial plan,
-and the progress reports.
+Still to confirm as posted in Gameplay Programming Project Groups: this repository, the
+initial plan, and the progress reports.
 
 ## Gameplay Explanation ##
 
-**In this section, explain how the game should be played. Treat this as a manual within a game. Explaining the button mappings and the most optimal gameplay strategy is encouraged.**
+### What a run reaches today
+
+[`group-project/common/scenes/main.tscn`](group-project/common/scenes/main.tscn) boots
+straight into exploration: one room, 20x15 cells of old-prison floor with three blocks of
+wall in it, three archers standing on their cells playing their idle cycles, and the party
+list showing the one member you start with. Click a unit, then click a floor cell, and it
+walks the `Pathfinder` route a cell at a time while the follower behind it steps into the
+cells it leaves.
+
+That is all the game starts by itself. Nothing in the room begins a fight or a
+conversation: `levels/world.tscn` has no encounter triggers,
+[`group-project/levels/dungeon/Dungeon.tscn`](group-project/levels/dungeon/Dungeon.tscn)
+is a five-node stub waiting on the wavefunction-collapse generator, and the main menu never
+appears because `GameManager._ready()` moves to exploration before anything can show it.
+Combat, dialogue, recruiting, the boss, victory, game over and retry are all built and all
+covered by the test suite, and four debug keys are the only way into them.
+
+| Key | What it does |
+|---|---|
+| F1 | The default encounter: your Hero against one slime |
+| F2 | The boss fight |
+| F3 | Rook's conversation, whose choices either recruit him or turn him hostile |
+| F4 | Hands the party's turns to the AI, or takes them back |
+
+The party's turns start with the HUD, so F1 on its own holds the fight on a player turn
+with the combat UI up. F4 gives both sides to the AI, which is how to watch a fight play
+itself; a one-on-one then resolves inside a single frame. Mira, the third party character,
+has a conversation written for her in `dialogue/mira.json` but no key bound to it, so only
+Rook can be recruited by hand.
+
+Two things to know before pressing F1. The fighters draw nothing:
+`entities/Character.tscn`'s `AnimatedSprite3D` has no `SpriteFrames` assigned and no
+character definition carries a combat visual yet, so a fight is the floor, the move and
+target highlights, the damage numbers and the HUD, with invisible combatants standing on
+the cells. And ranged attacks ignore walls: `AbilityData.needs_clear_line` is set on the
+bow, zap and fireball and is shown in their tooltips, but no rule reads it, so line of
+sight turns up in the tooltip without existing in the rules.
+
+### Controls
+
+Every binding is an input action in `project.godot`, so all of it rebinds in one place.
+
+| | Mouse and keyboard | Gamepad |
+|---|---|---|
+| Pick a cell or a unit | left click | step the cursor onto it, then A |
+| Step the cell cursor, in a fight | WASD or the arrow keys | left stick or d-pad |
+| Confirm | Space or Enter | A |
+| Cancel, or disarm an armed ability | Backspace or right click | B |
+| Pause | Escape | Start |
+| Rotate the camera 90 degrees | Q and E | the shoulder buttons |
+| Zoom | the mouse wheel, or `=` and `-` | the triggers |
+
+In exploration the movement keys do nothing yet: they emit a movement intent that nothing
+subscribes to, and walking is point-and-click. In a fight those same keys and the stick
+step the cell cursor, which is what lets a whole fight be played with no mouse in the room.
+Targeting is split in two throughout: the ability bar arms an ability and the grid picks
+the target, so with nothing armed a picked cell is a move instead.
+
+### Combat, and how to win one
+
+Initiative is `randi_range(1, 20) + dexterity`, rolled once per fighter when the fight
+starts, highest first, ties kept in spawn order. On your turn you have one action, one
+bonus action, and a movement budget equal to your `move_range` in grid steps, spendable
+either side of acting, so move, swing, move is legal; `CombatManager.undo_move()` takes
+steps back until you act.
+
+An attack rolls its dice plus the user's modifier for its stat, and armor shrinks the
+result along a curve (`10 / (10 + armor)`) instead of subtracting from it, so no amount of
+armor makes anything immune and a landed hit always takes at least 1 HP. Every shipped
+ability has 100 accuracy, so attacks do not miss. A party member at 0 HP is knocked out for
+the rest of the fight and comes back healed when it ends; an enemy at 0 HP is gone for
+good. Lose the whole party and the game-over screen retries the same encounter from the
+snapshot taken when it began. Beat the boss and you win.
+
+The three party characters, from
+[`group-project/entities/stats/`](group-project/entities/stats/) and
+[`group-project/combat/abilities/`](group-project/combat/abilities/):
+
+| | HP | Armor | Move | Action | Bonus action |
+|---|---|---|---|---|---|
+| Hero (Fighter) | 24 | 4 | 5 | Sword, 2d6+STR, adjacent only | Health Potion, 2d6 on himself, twice per dungeon |
+| Rook (Archer) | 16 | 2 | 6 | Bow, 2d4+DEX, out to 10 cells | Health Potion, once per dungeon |
+| Mira (Mage) | 12 | 0 | 4 | Zap, 1d10+INT, out to 8 cells | Fireball, 8d6+INT over a 3x3, once per dungeon |
+
+The strategy those numbers imply: the Hero is the only one who can absorb anything, with 24
+HP behind armor 4, so he is the one who closes the distance. Rook and Mira have no armor
+worth the name and should spend their movement holding the far end of their range, which on
+a 20x15 board is most of it. Fireball is the one swing that ends a fight — 8d6+INT averages
+31 before armor, against a slime's 10 HP — and there is exactly one of it per dungeon, so
+it is worth holding until two or three enemies are standing close enough for the 3x3 to
+catch them all. Both potions are bonus actions, which means healing never costs you the
+attack you were going to make. Limited abilities have a number of uses per dungeon and
+`PartyManager` refills them when a dungeon loads, which in the current build never
+happens, so what you start a session with is all you get.
 
 
 **Add it here if you did work that should be factored into your grade but does not fit easily into the proscribed roles! Please include links to resources and descriptions of game-related material that does not fit into roles here.**
@@ -165,16 +282,44 @@ If your project contains code that: 1) your team did not write, and 2) does not 
 
 If you used tutorials or other intellectual guidance to create aspects of your project, include reference to that information as well.
 
-Known so far, to be completed and licensed properly:
+## External art
 
-- CraftPix 32x32 four-direction character packs (purchased): the character art
-- Epic RPG World Old Prison tileset (purchased): environment art
-- Macie's UI sheets and the Simplified Gothic font, under
-  [`group-project/ui/assets/`](group-project/ui/assets/); the font's licence is at
-  [`group-project/ui/assets/fonts/LICENSE.txt`](group-project/ui/assets/fonts/LICENSE.txt)
-- Generative AI: parts of this project were written with an AI coding assistant. The
-  submission guide asks that this be distinguished from work written by hand, so each claim
-  should say what was figured out and what was generated and then reviewed.
+Every art file in the tree came from CraftPix and was paid for. The initial plan budgeted
+for CC0 assets; the project went the other way. Coen King paid for both packs, and Macie
+Gard picked the character art.
+
+Each pack ships a `LICENSE.txt`, and every one of them contains a single line: the URL
+<https://craftpix.net/file-licenses/>. The terms are on that page and are **not** in this
+repository, so what the licence permits still has to be read off it and confirmed with
+Coen, who holds the purchases. Nothing here restates them.
+
+- Character art: the CraftPix 32x32 four-direction character pack, under
+  [`group-project/common/assets/characters/`](group-project/common/assets/characters/).
+  Only the level 7 archer is in the tree — six animation sheets, an arrow, and the
+  `archer_frames.tres` built from them; the level 8 and 9 upgrade tiers are still in the
+  team Drive. Licence:
+  [`characters/archer/LICENSE.txt`](group-project/common/assets/characters/archer/LICENSE.txt)
+- Environment art: the CraftPix Epic RPG World Old Prison tileset, under
+  [`group-project/common/assets/environment/old_prison/`](group-project/common/assets/environment/old_prison/).
+  150 PNGs mirrored out of the team Drive, with the artist's own two notes files kept as
+  `PACK_NOTES.txt` and a `MANIFEST.tsv` mapping every slugified repo path back to the Drive
+  name it came from. Only `tileset_terrain.png` and `wall_2_3_tiles_tall.png` are used so
+  far. Licence:
+  [`old_prison/LICENSE.txt`](group-project/common/assets/environment/old_prison/LICENSE.txt),
+  and that folder's
+  [`README.md`](group-project/common/assets/environment/old_prison/README.md) records that
+  redistribution of the raw files is restricted, which is why they stay inside the repo
+- UI art and the Simplified Gothic font, under
+  [`group-project/ui/assets/`](group-project/ui/assets/). The three sheets
+  (`combat_sheet.png`, `dialogue_sheet.png`, `pause_sheet.png`) are Macie's work for this
+  project. The font carries the same CraftPix licence line:
+  [`fonts/LICENSE.txt`](group-project/ui/assets/fonts/LICENSE.txt)
+
+## Generative AI
+
+Parts of this project were written with an AI coding assistant. The submission guide asks
+that this be distinguished from work written by hand, so each claim should say what was
+figured out and what was generated and then reviewed.
 
 # Team Member Contributions
 
@@ -281,11 +426,36 @@ Input handling, camera setup, character movement, graphics, and performance. See
 ### Contributions outside of roles.
 ### Joint contributions.
 
-<!-- ROSTER TO CONFIRM: the four above are the GitHub accounts that have pushed commits
-     or opened pull requests. The branches `Macie`, `Alex` and `Coco` exist with no distinct
-     commit author of their own, so whoever those belong to needs a section here too.
-     Macie is credited for the UI art and the character packs throughout SPEC and the
-     commit history. Add or remove sections so this matches the actual team. -->
+## Alex Miller
+
+**GitHub:** `alxmiller0145`
+
+### Main Role
+### Sub-Role
+### Contributions outside of roles.
+### Joint contributions.
+
+## Macie Gard
+
+**GitHub:** `mogarducdavis`
+
+### Main Role
+### Sub-Role
+### Contributions outside of roles.
+### Joint contributions.
+
+<!-- ROSTER: settled 2026-12-05 from `git shortlog -sne --all`. Six people, six sections,
+     and every one of them now has commits of their own: Logan Hillyer, Coen King (who
+     commits under two identities -- TicTakKing's noreply address for web merges and
+     coenking3134@gmail.com locally), vijitdua, Dominic (authoring as "Dominic A"
+     <dominic.aks01@gmail.com>; DommyMM is the account the Kanban board uses),
+     alxmiller0145 and mogarducdavis. The last two were the ones in doubt and are no
+     longer: Alex has 14 commits on origin/Alex going back to 2026-10-26, Macie 10 on
+     origin/Macie.
+     `Coco` is not a seventh person. origin/Coco points at 0a3b5b3, a merge commit of
+     Coen's that dev already contains, and carries nothing of its own --
+     `git log origin/dev..origin/Coco` is empty. The GridRenderer that the team's notes
+     attribute to "Coco" was committed by Coen King in 9d81099. -->
 
 # Template for Claims
 
