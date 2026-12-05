@@ -213,6 +213,16 @@ func _step(unit: Node, to: Vector2i) -> void:
 		_update_marker()
 
 
+## One cell for a unit something else is moving, such as a follower, with the same facing, tween and marker as a walk
+func step(unit: Node, to: Vector2i) -> void:
+	await _step(unit, to)
+
+
+## Shows unit in the prefix state (idle, walk) facing direction, when its sheet has that animation
+func face(unit: Node, prefix: StringName, direction: Vector2i) -> void:
+	_face(unit, prefix, direction)
+
+
 func _face(unit: Node, prefix: StringName, direction: Vector2i) -> void:
 	if not "animation" in unit or not "frames" in unit:
 		return

@@ -197,6 +197,7 @@ Godot --headless --path group-project ui/tests/theme_contract.tscn
 Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
 Godot --headless --path group-project ui/tests/layout_contract.tscn
+Godot --headless --path group-project common/tests/party_follow_contract.tscn
 ```
 
 Headless smoke (manual until CI):
@@ -255,6 +256,18 @@ marking whoever is acting — two owners of one gesture is how a unit gets moved
 Not covered, because combat has no camera of its own yet: moving a fighter during a
 battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed calls
 `CombatManager.move_current`) but there is nothing on screen to pick a cell against.
+
+## Followers (#52)
+
+`PartyFollow` on `levels/world.tscn` walks each follower into the cell the unit ahead of it
+just left, stepping through `UnitMover` so followers face and tween like any walk.
+
+- [x] The line follows one cell at a time; a follower out of line walks back into place once
+  the leader stops, and the ones behind follow its steps; no two units ever share a cell; a
+  recruit added with `add_follower` joins the back; and catching up holds input, giving it
+  back when it ends, when exploration ends, or when a follower is walled in. Covered
+  automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
+  failure.
 
 ## Test hooks: F1-F4 (#38)
 

@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://levels/grid/tile_controller.gd" id="5_tiles"]
 [ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
 [ext_resource type="Script" path="res://levels/unit_mover.gd" id="7_mover"]
+[ext_resource type="Script" path="res://levels/party_follow.gd" id="8_follow"]
 [ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
 [ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/archer_frames.tres" id="4_archer"]
 
@@ -77,3 +78,9 @@ tile_controller = NodePath("../TileController")
 [node name="UnitMover" type="Node3D" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734502]
 script = ExtResource("7_mover")
 tile_controller = NodePath("../TileController")
+
+[node name="PartyFollow" type="Node" parent="." node_paths=PackedStringArray("mover", "leader", "followers")]
+script = ExtResource("8_follow")
+mover = NodePath("../UnitMover")
+leader = NodePath("../Characters/Hero")
+followers = [NodePath("../Characters/Follower")]
