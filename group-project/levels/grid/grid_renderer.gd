@@ -12,13 +12,25 @@
 ## Deliberately not `@tool`: `mesh` and `material_override` are stored properties, so
 ## building them in the editor would serialize the generated mesh, material and textures
 ## into `world.tscn`.
+##
+## Lighting, and why the shared `common/scenes/game_environment.tres` leans on ambient and
+## exposure rather than on the sun: `common/shaders/tile.gdshader`'s `light()` adds
+## `ALBEDO * ATTENUATION` to `DIFFUSE_LIGHT`, and the engine then multiplies the accumulated
+## diffuse term by albedo again on the way out (`drivers/gles3/shaders/scene.glsl`,
+## `diffuse_light *= albedo`, which a custom `light()` does not turn off). A lit texel
+## therefore renders at albedo *squared*. The old-prison floor averages sRGB(42, 55, 69), and
+## squaring that is what put it on screen at sRGB(14, 22, 32) with the sun full on it --
+## darker than the artwork itself. `DIFFUSE_LIGHT += ATTENUATION` in each of `tile`,
+## `billboard_sprite` and `iso_mesh` is the fix; none of those three is this file, and until
+## it lands the sun is worth about 1% of the floor's brightness, so shadows barely read and
+## the ambient term is carrying the image.
+##
+## The environment is tuned for the fix as well as for today: ambient 0.9 and exposure 1.5
+## put the lit floor at sRGB(50, 74, 105) as the shaders stand and sRGB(83, 113, 146) once
+## they are corrected, against sRGB(49, 72, 102) in shadow. Whoever fixes the three shaders
+## should expect to drop one of the two numbers, in one shared file.
 class_name GridRenderer
 extends MeshInstance3D
-
-## Swap the real tileset for `FakeArt`'s generated art, which has a 1px lighter border on
-## every cell so `common/tests/camera_contract.gd` can measure tile pitch off a screenshot.
-## Set this before the node enters the tree; the contract test does.
-@export var measurable_art: bool = false
 
 ## The grid being drawn. Setting it redraws.
 var model: GridModel:
@@ -59,8 +71,7 @@ func _queue_rebuild(_cell: Vector2i) -> void:
 func _build_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://common/shaders/tile.gdshader")
-	var atlas: Texture2D = FakeArt.tile_atlas() if measurable_art else TileAtlas.build()
-	material.set_shader_parameter(&"atlas", atlas)
+	material.set_shader_parameter(&"atlas", TileAtlas.build())
 	return material
 
 

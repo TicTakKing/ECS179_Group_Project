@@ -8,21 +8,14 @@
 [ext_resource type="Script" path="res://combat/combat_view.gd" id="6_view"]
 [ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="7_overlay"]
 [ext_resource type="Script" path="res://combat/hit_feedback.gd" id="8_hit_feedback"]
-
-[sub_resource type="Environment" id="Environment_combat"]
-background_mode = 1
-background_color = Color(0.03, 0.035, 0.03, 1.0)
-tonemap_mode = 0
-ambient_light_source = 2
-ambient_light_color = Color(1, 1, 1, 1)
-ambient_light_energy = 0.18
+[ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
 
 [node name="Combat" type="Node3D"]
 script = ExtResource("1_combat")
 auto_play_party = false
 
 [node name="CombatLighting" type="WorldEnvironment" parent="." unique_id=3198472610]
-environment = SubResource("Environment_combat")
+environment = ExtResource("9_environment")
 
 [node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472611]
 rotation_degrees = Vector3(-55.0, 35.0, 0.0)
