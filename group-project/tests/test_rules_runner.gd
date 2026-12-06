@@ -320,6 +320,7 @@ func _test_combat_loop_still_runs() -> void:
 	if hud != null:
 		hud.drive_player_turns = false
 	combat.auto_play_party = true
+	combat.pace_to_animations = false
 	await _tree.process_frame
 	game.change_state(game.State.EXPLORATION)
 	var outcome := []

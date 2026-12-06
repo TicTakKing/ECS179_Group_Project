@@ -18,7 +18,7 @@ func _initialize() -> void:
 	var bus := root.get_node("EventBus")
 	var game := root.get_node("GameManager")
 	game.change_state(game.State.EXPLORATION)
-	var stage = stage_script.new(bus, current_scene)
+	var stage = stage_script.new(bus, current_scene, false)
 	var ended := []
 	stage.stepped.connect(func(step: Dictionary) -> void:
 		print(stage_script.describe(step))

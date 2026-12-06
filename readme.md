@@ -158,7 +158,7 @@ flowchart TB
     end
 
     subgraph fight["Combat: combat/combat.tscn"]
-      CM["CombatManager<br/>turns, budgets, win/lose"]
+      CM["CombatManager<br/>turns, budgets, animation pacing, win/lose"]
       TQ["TurnQueue"]
       CQ["CommandQueue<br/>Move / Ability / Wait"]
       AIP["AIPort → ai_controller"]
@@ -190,6 +190,7 @@ flowchart TB
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
+  CM -->|"waits until the animation queue drains"| CA
 ```
 
 ## The path a click takes
@@ -264,7 +265,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `cb2f03c` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `5ed8019` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

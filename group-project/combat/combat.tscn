@@ -11,9 +11,10 @@
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
 [ext_resource type="Script" path="res://combat/combat_animator.gd" id="10_combat_animator"]
 
-[node name="Combat" type="Node3D"]
+[node name="Combat" type="Node3D" node_paths=PackedStringArray("animator")]
 script = ExtResource("1_combat")
 auto_play_party = false
+animator = NodePath("CombatAnimator")
 
 [node name="CombatLighting" type="WorldEnvironment" parent="." unique_id=3198472610]
 environment = ExtResource("9_environment")
