@@ -91,6 +91,10 @@ func _play(run: int) -> void:
 			"join":
 				_join(step.fighters)
 				await _hold(TURN_SEC)
+			"form":
+				_shown[step.who].hp = step.hp
+				_shown[step.who].max_hp = step.max_hp
+				await _hold(TURN_SEC)
 			"turn":
 				_active = step.who
 				await _hold(TURN_SEC)

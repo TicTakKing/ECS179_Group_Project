@@ -1,6 +1,6 @@
 extends RefCounted
 ## Stages the fights fight_viewer.tscn and watch_fight.gd show, and turns combat's events into readable steps
-## A step is a Dictionary whose "kind" is start, join, round, turn, move, ability or end, emitted on stepped
+## A step is a Dictionary whose "kind" is start, join, form, round, turn, move, ability or end, emitted on stepped
 ## Takes the EventBus and Main as arguments, so watch_fight.gd can load it in --script mode
 
 signal stepped(step: Dictionary)
@@ -24,6 +24,7 @@ func _init(bus: Node, main: Node) -> void:
 	bus.fighter_moved.connect(_on_fighter_moved)
 	bus.ability_used.connect(_on_ability_used)
 	bus.fighters_joined.connect(_on_fighters_joined)
+	bus.form_changed.connect(_on_form_changed)
 	bus.combat_ended.connect(func(won: bool) -> void: stepped.emit({"kind": "end", "won": won}))
 
 
@@ -61,6 +62,8 @@ static func describe(step: Dictionary) -> String:
 			return "%s vs %s" % [", ".join(step.party), ", ".join(step.foes)]
 		"join":
 			return "== %s join the fight" % ", ".join(step.names)
+		"form":
+			return "== %s takes %s, hp %d/%d" % [step.name, step.form, step.hp, step.max_hp]
 		"round":
 			return "== Round %d" % step.round
 		"turn":
@@ -117,6 +120,22 @@ func _on_fighters_joined(joined: Array) -> void:
 		names.append(String(fighter.name))
 	fighters.merge(added)
 	stepped.emit({"kind": "join", "fighters": added.duplicate(true), "names": names})
+
+
+func _on_form_changed(actor: Node, form: Resource) -> void:
+	var id := actor.get_instance_id()
+	if not fighters.has(id):
+		return
+	fighters[id].hp = actor.data.hp
+	fighters[id].max_hp = actor.data.max_hp
+	stepped.emit({
+		"kind": "form",
+		"who": id,
+		"name": fighters[id].name,
+		"form": form.display_name,
+		"hp": actor.data.hp,
+		"max_hp": actor.data.max_hp,
+	})
 
 
 func _describe_fighter(fighter: Character) -> Dictionary:

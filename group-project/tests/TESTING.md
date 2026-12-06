@@ -206,7 +206,7 @@ Rook and Mira, against two monsters or the boss.
 - [ ] Retry with no snapshot errors safely.
 - [ ] Retry ignored unless state is `GAME_OVER`.
 
-## Boss adds (#56)
+## Boss fight (#56)
 
 - [x] An enemy entry with `adds` and `adds_at` calls its adds once, at the end of the turn that
   drops it to that fraction of its HP. They land on free cells beside it, never on a fighter
@@ -215,6 +215,10 @@ Rook and Mira, against two monsters or the boss.
   knocked out from above the threshold brings none (`test_boss.gd`).
 - [x] The HUD's turn bar shows adds in their turn order places, with downed fighters kept
   (`test_boss.gd`).
+- [x] The boss takes the archer, mage and healer forms at 75, 50 and 25% HP, keeping its share
+  of HP rounded up, never knocked out by a change, and a blow past several thresholds goes
+  straight to the deepest form. Rook and Mira join it at half HP unless the party recruited
+  them (`test_boss.gd`).
 
 ## Character
 

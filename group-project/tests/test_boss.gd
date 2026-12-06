@@ -1,10 +1,11 @@
 extends SceneTree
-## Headless checks for an enemy calling adds partway through a fight (#56), exits with 1 when any check fails
+## Headless checks for the boss fight (#56): forms and adds partway through a fight, exits with 1 when any check fails
 ## Run from the repo root: godot --headless --path group-project --script res://tests/test_boss.gd
 
 const CHARACTER_SCENE := preload("res://entities/Character.tscn")
 const TurnQueueScript := preload("res://combat/turn_queue.gd")
 const FIGHTER := preload("res://entities/stats/fighter.tres")
+const MEND := preload("res://combat/abilities/mend.tres")
 ## Frames to wait on a fight before calling it stuck, about twenty seconds at 60 fps
 const MAX_FRAMES := 1200
 
@@ -13,16 +14,19 @@ var _main: Node
 var _combat: Node
 var _bus: Node
 var _game: Node
+var _party: Node
 
 
 func _initialize() -> void:
 	_test_queue_slots_by_initiative()
-	_test_boss_encounter_brings_adds()
+	_test_take_form_keeps_share()
+	_test_boss_encounter_config()
 	_main = load("res://common/scenes/main.tscn").instantiate()
 	root.add_child(_main)
 	await process_frame
 	_bus = root.get_node("EventBus")
 	_game = root.get_node("GameManager")
+	_party = root.get_node("PartyManager")
 	_combat = _main.get_node("Combat")
 	# Both sides through the AI, handed back the way F4 does, whatever the shipped scenes set
 	var hud := _main.get_node_or_null(^"UI/CombatHud")
@@ -32,6 +36,9 @@ func _initialize() -> void:
 	await _test_adds_join_once_under_threshold()
 	await _test_knocked_out_caller_brings_none()
 	_test_turn_bar_takes_joiners_in_order()
+	await _test_forms_follow_the_thresholds()
+	await _test_unrecruited_join_the_boss()
+	_party.reset()
 	print("Boss tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	quit(1 if _failures > 0 else 0)
 
@@ -82,9 +89,28 @@ func _test_queue_slots_by_initiative() -> void:
 		actor.free()
 
 
-func _test_boss_encounter_brings_adds() -> void:
+func _test_take_form_keeps_share() -> void:
+	var boss := PartyMemberData.new(&"boss", "Boss", EncounterData.BOSS)
+	boss.hp = 30
+	boss.take_form(EncounterData.BOSS_ARCHER)
+	_check(boss.stats == EncounterData.BOSS_ARCHER and boss.hp == 25, "half of 60 HP is half of the archer form's 50, got %d" % boss.hp)
+	boss.hp = 1
+	boss.take_form(EncounterData.BOSS_MAGE)
+	_check(boss.hp == 1, "a form change never knocks out a standing fighter, got %d" % boss.hp)
+	boss.hp = 31
+	boss.take_form(EncounterData.BOSS_HEALER)
+	_check(boss.hp == 36, "31 of 46 is 35.04 of the healer form's 52, rounded up to 36, got %d" % boss.hp)
+	_check(boss.abilities.has(MEND) and boss.uses_left.get(MEND) == 3, "a form brings its own limited abilities, fully stocked")
+
+
+func _test_boss_encounter_config() -> void:
 	var boss: Dictionary = EncounterData.boss_stub().enemies[0]
-	_check(boss.get("adds_at") == 0.5 and boss.get("adds", []).size() == 2, "the boss fight brings two adds at half HP")
+	var forms: Array = boss.get("phases", []).map(func(phase: Dictionary) -> Array: return [phase["below"], phase["stats"]])
+	_check(forms == [[0.75, EncounterData.BOSS_ARCHER], [0.5, EncounterData.BOSS_MAGE], [0.25, EncounterData.BOSS_HEALER]],
+			"the boss turns archer at 75%, mage at 50% and healer at 25%")
+	var adds: Array = boss.get("adds", []).map(func(add: Dictionary) -> Array: return [add["id"], add.get("unless_recruited")])
+	_check(boss.get("adds_at") == 0.5 and adds == [[&"rook", true], [&"mira", true]],
+			"Rook and Mira join the boss at half HP unless the party recruited them")
 
 
 ## Starts a fight on a decoy and a caller with two slimes at half HP, running on_first_turn as the first turn starts
@@ -198,6 +224,90 @@ func _test_turn_bar_takes_joiners_in_order() -> void:
 	_combat._queue = fight_queue
 	for actor in [first, second, third, middle, ahead]:
 		actor.free()
+
+
+func _test_forms_follow_the_thresholds() -> void:
+	await process_frame
+	_recruit([&"rook", &"mira"])
+	var changes := []
+	var on_form := func(_actor: Node, form: Resource) -> void: changes.append(form)
+	_bus.form_changed.connect(on_form)
+	var seen := []
+	# Driven straight at the check, inside the first turn, so the AI's own blows can't land between the two drops
+	_bus.turn_started.connect(func(_actor: Node) -> void:
+		var boss: Character = _combat._enemies[0]
+		boss.data.hp = 42
+		_combat._take_forms()
+		seen.append([boss.data.stats, boss.data.hp])
+		boss.data.hp = 10
+		_combat._take_forms()
+		seen.append([boss.data.stats, boss.data.hp])
+	, CONNECT_ONE_SHOT)
+	_bus.encounter_started.emit(_boss_fight())
+	await _turns(4)
+	_bus.form_changed.disconnect(on_form)
+	_check(seen.size() == 2 and seen[0] == [EncounterData.BOSS_ARCHER, 35], "at 70% the boss takes its archer form, 42 of 60 HP landing on 35 of 50")
+	_check(seen.size() == 2 and seen[1] == [EncounterData.BOSS_HEALER, 11],
+			"a blow from 70% to 20% goes straight to the healer form, 10 of 50 HP landing on 11 of 52")
+	_check(changes == [EncounterData.BOSS_ARCHER, EncounterData.BOSS_HEALER], "each form comes once, the mage form skipped")
+	_stop_fight()
+
+
+func _test_unrecruited_join_the_boss() -> void:
+	for case in [[[], ["Rook", "Mira"]], [[&"rook"], ["Mira"]], [[&"rook", &"mira"], []]]:
+		await process_frame
+		_recruit(case[0])
+		var names := []
+		var on_joined := func(fighters: Array) -> void:
+			for fighter: Node in fighters:
+				names.append(String(fighter.name))
+		_bus.fighters_joined.connect(on_joined)
+		var forms := []
+		var on_form := func(_actor: Node, form: Resource) -> void: forms.append(form)
+		_bus.form_changed.connect(on_form)
+		_bus.turn_started.connect(func(_actor: Node) -> void: _combat._enemies[0].data.hp = 30, CONNECT_ONE_SHOT)
+		_bus.encounter_started.emit(_boss_fight())
+		await _turns(3)
+		_bus.fighters_joined.disconnect(on_joined)
+		_bus.form_changed.disconnect(on_form)
+		_check(names == case[1], "with %s recruited, %s join the boss, got %s" % [case[0], case[1], names])
+		# The Hero alone hits for at most 12 through the boss's armor, so 30 of 60 can't fall past 25% this turn
+		if case[0].is_empty():
+			_check(not forms.is_empty() and forms[0] == EncounterData.BOSS_MAGE,
+					"the fight itself moves the boss on between turns, from half HP straight to its mage form")
+		_stop_fight()
+
+
+## The real boss encounter, won as an ordinary fight so the run doesn't stop on the victory screen
+func _boss_fight() -> Dictionary:
+	var boss := EncounterData.boss_stub().to_dict()
+	boss["is_boss"] = false
+	return boss
+
+
+## The Hero, plus the NPCs with these ids
+func _recruit(ids: Array) -> void:
+	_party.reset()
+	for id: StringName in ids:
+		_party.add_member(CharacterDefinition.find(id).create_member())
+
+
+## Waits for count more turns to start, or for the fight to end
+func _turns(count: int) -> void:
+	var started := [0]
+	var count_turn := func(_actor: Node) -> void: started[0] += 1
+	_bus.turn_started.connect(count_turn)
+	for _frame in MAX_FRAMES:
+		if started[0] >= count or _game.current_state != _game.State.COMBAT:
+			break
+		await process_frame
+	_bus.turn_started.disconnect(count_turn)
+
+
+func _stop_fight() -> void:
+	if _game.current_state == _game.State.COMBAT:
+		_game.change_state(_game.State.EXPLORATION)
+	_party.heal_party_after_combat()
 
 
 func _decoy() -> Character:
