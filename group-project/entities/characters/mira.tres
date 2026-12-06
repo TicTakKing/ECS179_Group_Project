@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_def"]
 [ext_resource type="Texture2D" uid="uid://dx5mux6lvsk4k" path="res://common/assets/characters/healer/healer_portrait.png" id="1_ss20i"]
 [ext_resource type="Resource" path="res://entities/stats/mage.tres" id="2_stats"]
-[ext_resource type="PackedScene" uid="uid://brpeo8pg75lr2" path="res://entities/visuals/healer_visuals.tscn" id="4_v8uyy"]
+[ext_resource type="PackedScene" uid="uid://brpeo8pg75lr2" path="res://entities/visuals/animation_scenes/healer_visuals.tscn" id="4_v8uyy"]
 
 [resource]
 script = ExtResource("1_def")

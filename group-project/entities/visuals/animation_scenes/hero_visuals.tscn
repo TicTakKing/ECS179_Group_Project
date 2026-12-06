@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://dt40hf1dxojm8"]
+
+[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/animation_scenes/character_visuals.tscn" id="1_qbp8h"]
+[ext_resource type="AnimationLibrary" uid="uid://cgatibs06l7f5" path="res://entities/visuals/animation_libraries/hero_visuals.res" id="2_hprhh"]
+
+[node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_qbp8h")]
+
+[node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
+frame = 0
+
+[node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
+libraries/hero_visuals = ExtResource("2_hprhh")

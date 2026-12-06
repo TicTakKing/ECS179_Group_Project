@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://cbfor8lt7uaax" path="res://entities/visuals/character_visuals.gd" id="1_1g317"]
 [ext_resource type="Script" uid="uid://dcy642utuwiwa" path="res://entities/visuals/isosprite3d.gd" id="2_1g317"]
 [ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/sprite_sheets/archer_death.png" id="2_i7jvb"]
-[ext_resource type="AnimationLibrary" uid="uid://5ei4sj00dl7w" path="res://entities/visuals/archer_visuals.tres" id="4_ieft3"]
+[ext_resource type="AnimationLibrary" uid="uid://5ei4sj00dl7w" path="res://entities/visuals/animation_libraries/archer_visuals.tres" id="4_ieft3"]
 
 [sub_resource type="Animation" id="Animation_1g317"]
 length = 0.001
