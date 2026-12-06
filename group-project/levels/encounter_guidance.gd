@@ -14,9 +14,15 @@ var _instructions: Label
 var _exit_cell := Vector2i(-1, -1)
 var _exit_label: Label
 var _ground: MeshInstance3D
+var _characters: Node3D
+var _party_hud: PartyHud
 
 
 func _ready() -> void:
+	# Place the panels after the world labels and projected sprites update.
+	process_priority = 11
+	_characters = get_node_or_null(^"../../Characters") as Node3D
+	_party_hud = get_node_or_null(^"../../../UI/PartyHud") as PartyHud
 	_ground = MeshInstance3D.new()
 	_ground.name = &"GroundTrail"
 	_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -30,6 +36,7 @@ func _ready() -> void:
 	add_child(_panel)
 	_instructions = Label.new()
 	_instructions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_panel.add_child(_instructions)
 	_exit_label = Label.new()
 	_exit_label.text = "Exit to Floor 2"
@@ -71,11 +78,10 @@ func update_route(
 
 
 func _process(_delta: float) -> void:
-	if not visible:
+	if not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
-	_panel.position = Vector2(maxf(6.0, get_viewport_rect().size.x - _panel.size.x - 6.0), 6.0)
 	var camera := get_viewport().get_camera_3d()
-	_exit_label.visible = camera != null and _exit_cell.x >= 0
+	_exit_label.visible = visible and camera != null and _exit_cell.x >= 0
 	if _exit_label.visible:
 		var world := IsoMetrics.cell_to_world(_exit_cell)
 		var point := IsoMetrics.camera_to_screen(
@@ -83,6 +89,46 @@ func _process(_delta: float) -> void:
 		_exit_label.visible = (
 			not camera.is_position_behind(world) and get_viewport_rect().has_point(point))
 		_exit_label.position = point - Vector2(_exit_label.size.x / 2.0, _exit_label.size.y + 12.0)
+	_place_panels()
+
+
+func _place_panels() -> void:
+	var viewport := get_viewport_rect()
+	var obstacles: Array[Rect2] = []
+	if _characters != null:
+		for actor in _characters.get_children():
+			var sprite := actor.get_node_or_null(^"Artwork") as AnimatedSprite2D
+			if sprite == null or not sprite.is_visible_in_tree():
+				continue
+			var frames := sprite.sprite_frames
+			if frames == null or not frames.has_animation(sprite.animation):
+				continue
+			var texture := frames.get_frame_texture(sprite.animation, sprite.frame)
+			if texture == null:
+				continue
+			var body := Rect2(sprite.position + sprite.offset * sprite.scale,
+				texture.get_size() * sprite.scale)
+			if viewport.intersects(body):
+				obstacles.append(body.grow(3.0))
+	for node in get_parent().get_children():
+		if node is Label and node.is_visible_in_tree():
+			obstacles.append(node.get_global_rect().grow(3.0))
+	if _exit_label.is_visible_in_tree():
+		obstacles.append(_exit_label.get_global_rect().grow(3.0))
+	var margin := ExplorationHudLayout.MARGIN
+	if _panel.is_visible_in_tree():
+		var style := _panel.get_theme_stylebox(&"panel")
+		var width := minf(280.0, maxf(1.0, viewport.size.x - 2.0 * margin - style.get_minimum_size().x))
+		if not is_equal_approx(_instructions.custom_minimum_size.x, width):
+			_instructions.custom_minimum_size.x = width
+			_panel.reset_size()
+	if _party_hud != null and _party_hud.is_visible_in_tree():
+		_party_hud.position = ExplorationHudLayout.place(
+			viewport, _party_hud.size, Vector2.ONE * margin, _party_hud.position, obstacles)
+		obstacles.append(_party_hud.get_global_rect().grow(margin))
+	if _panel.is_visible_in_tree():
+		var preferred := Vector2(viewport.end.x - _panel.size.x - margin, margin)
+		_panel.position = ExplorationHudLayout.place(viewport, _panel.size, preferred, _panel.position, obstacles)
 
 
 func _update_ground_visibility() -> void:

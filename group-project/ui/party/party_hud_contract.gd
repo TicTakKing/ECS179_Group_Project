@@ -9,6 +9,7 @@
 extends Node
 
 const PARTY_HUD_SCENE := preload("res://ui/party/party_hud.tscn")
+const MAIN := preload("res://common/scenes/main.tscn")
 const MIRA_DEF := preload("res://entities/characters/mira.tres")
 const ROOK_DEF := preload("res://entities/characters/rook.tres")
 
@@ -30,6 +31,9 @@ func _ready() -> void:
 	await _check_party_updates(hud)
 	_check_state_visibility(hud)
 	await _check_viewport_bounds(hud)
+	_check_exploration_panel_placement(hud)
+	hud.hide()
+	await _check_live_exploration_panels()
 
 	PartyManager.reset()
 	if _failures == 0:
@@ -250,12 +254,48 @@ func _check_viewport_bounds(hud: PartyHud) -> void:
 		rect.size.x > 0.0 and rect.size.y > 0.0,
 		"panel has positive measured size %s" % rect.size
 	)
-	_expect(
-		rect.position.x >= 0.0
-		and rect.position.y >= 0.0
-		and rect.end.x <= float(UiDesign.DESIGN_SIZE.x)
-		and rect.end.y <= float(UiDesign.DESIGN_SIZE.y),
-		"panel rect %s fits inside %dx%d viewport" % [
-			rect, UiDesign.DESIGN_SIZE.x, UiDesign.DESIGN_SIZE.y
-		]
-	)
+	_expect(Rect2(Vector2.ZERO, Vector2(UiDesign.DESIGN_SIZE)).encloses(rect),
+		"panel rect %s fits inside the design viewport" % rect)
+
+
+func _check_exploration_panel_placement(hud: PartyHud) -> void:
+	var viewport := Rect2(Vector2.ZERO, Vector2(UiDesign.DESIGN_SIZE))
+	var top_left := Vector2.ONE * ExplorationHudLayout.MARGIN
+	var recruits := Rect2(top_left, hud.size + Vector2(12, 18))
+	var obstacles: Array[Rect2] = [recruits]
+	var party_bounds := Rect2(
+		ExplorationHudLayout.place(viewport, hud.size, top_left, top_left, obstacles), hud.size)
+	_expect(viewport.encloses(party_bounds) and not party_bounds.intersects(recruits),
+		"party panel moves clear of the starting recruits without leaving the viewport")
+	obstacles.append(party_bounds.grow(ExplorationHudLayout.MARGIN))
+	var guidance_size := Vector2(294, 110)
+	var top_right := Vector2(viewport.size.x - guidance_size.x - top_left.x, top_left.y)
+	var guidance_bounds := Rect2(
+		ExplorationHudLayout.place(viewport, guidance_size, top_right, top_right, obstacles),
+		guidance_size)
+	_expect(viewport.encloses(guidance_bounds) and not guidance_bounds.intersects(party_bounds)
+		and not guidance_bounds.intersects(recruits),
+		"guidance panel avoids the roster and starting recruits")
+
+
+func _check_live_exploration_panels() -> void:
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	var main := MAIN.instantiate()
+	# Use the authored map so this HUD check does not depend on dungeon generation.
+	main.get_node(^"World/DungeonLoader").free()
+	add_child(main)
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var guidance := main.get_node(^"World/WorldEntities/EncounterGuidance")
+	var live_hud := main.get_node(^"UI/PartyHud") as PartyHud
+	var art := main.get_node(^"World/Characters/Hero/Artwork") as AnimatedSprite2D
+	art.position = Vector2(40, 40)
+	guidance._place_panels()
+	_expect(guidance._party_hud == live_hud and guidance._characters == art.get_parent().get_parent(),
+		"the live guidance locates the exploration actors and roster panel")
+	_expect(not live_hud.get_global_rect().has_point(Vector2(40, 30))
+		and not guidance._panel.get_global_rect().has_point(Vector2(40, 30)),
+		"neither live panel covers the player sprite when it crosses the roster's corner")
+	main.queue_free()
+	await get_tree().process_frame
