@@ -4,12 +4,14 @@
 ##    during movement and `idle` after completion, while keeping `actor.cell == path[-1]`.
 ## 3) Same-frame events (`fighter_moved` then `ability_used`, `ability_used` then `fighter_moved`,
 ##    and multi-actor events) play sequentially in FIFO order without premature teleports.
-## 4) `ability_used` picks `bigattack` on `hero_visuals.tscn` for bonus/AoE abilities,
+## 4) `ability_used` plays no animation at all for a heal, picks `bigattack` on
+##    `hero_visuals.tscn` for bonus-action and AoE damage,
 ##    falls back cleanly to `attack` on `archer_visuals.tscn` without missing-anim warnings,
 ##    fires `hit_landed` on `emit_hit` before `animation_finished` when present, fires on
 ##    completion when absent, handles `visuals == null` without hanging, and recovers cleanly
 ##    if `hurt` or `death` interrupts an in-flight ability.
-## 5) `fighters_joined` mounts missing visuals and ignores null/freed entries safely.
+## 5) A fighter that joins a fight under way (a boss's adds) walks and swings like the rest;
+##    `Character.setup()` has already mounted its visual, so the animator mounts nothing.
 ## 6) `combat_ended` / leaving `COMBAT` aborts queued events and active tweens cleanly on
 ##    freed actors; `PAUSE` preserves playback; `actor.queue_free()` mid-walk doesn't hang;
 ##    `undo_move()` cancels an active or queued move cleanly.
@@ -214,7 +216,9 @@ func _check_fifo_move_then_ability() -> void:
 	hero.cell = Vector2i(2, 0)
 	EventBus.fighter_moved.emit(hero, path)
 	EventBus.ability_used.emit(hero, enemy, SWORD, 7)
-	EventBus.ability_used.emit(enemy, hero, POTION, 4)
+	# Both follow-ups must be damage: a heal plays no animation, so it would not exercise the
+	# "second swing waits for the first" ordering this check is about.
+	EventBus.ability_used.emit(enemy, hero, SLIME_BASH, 4)
 
 	_expect(animator.is_playing(), "animator starts playing immediately")
 	_expect(animator.pending_count() == 2, "two subsequent same-frame events remain queued (got %d)" % animator.pending_count())
@@ -235,7 +239,7 @@ func _check_fifo_move_then_ability() -> void:
 			"first hit_landed matches hero Sword"
 		)
 		_expect(
-			hits[1]["actor"] == enemy and hits[1]["ability"] == POTION and hits[1]["amount"] == 4,
+			hits[1]["actor"] == enemy and hits[1]["ability"] == SLIME_BASH and hits[1]["amount"] == 4,
 			"second hit_landed matches enemy follow-up ability in FIFO order"
 		)
 		_expect(
@@ -339,10 +343,14 @@ func _check_ability_anim_selection_and_hit_timing() -> void:
 	_expect(hero.visuals.state == &"idle", "hero returns to idle after bigattack completes")
 	hero.visuals.animation_finished.disconnect(hero_finished)
 
-	# 2) Hero uses Health Potion (bonus action) -> bigattack too; normal Sword -> attack.
+	# 2) Health Potion is a heal, so it gets no swing at all and lands hit_landed at once;
+	#    a normal ACTION attack still picks `attack`.
+	timeline.clear()
 	EventBus.ability_used.emit(hero, hero, POTION, 5)
-	_expect(hero.visuals.state == &"bigattack", "hero selects bigattack for bonus-action Health Potion")
-	await _wait_until(func() -> bool: return not animator.is_playing(), 2000)
+	_expect(timeline == [&"hit_landed"], "Health Potion lands hit_landed with no animation (got %s)" % [timeline])
+	_expect(hero.visuals.state == &"idle", "Health Potion leaves the drinker in idle, not mid-swing (got '%s')" % hero.visuals.state)
+	_expect(not animator.is_playing(), "a heal does not occupy the animator")
+	timeline.clear()
 
 	EventBus.ability_used.emit(hero, slime, SWORD, 6)
 	_expect(hero.visuals.state == &"attack", "hero selects attack for normal ACTION Sword")
@@ -432,28 +440,43 @@ func _check_ability_interrupted_by_hurt_and_death() -> void:
 
 
 func _check_fighters_joined() -> void:
-	print("-- fighters_joined visual mounting and null/freed safety")
+	print("-- a fighter that joins a fight under way animates like any other")
 	var harness := _make_harness(0.06)
 	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	await get_tree().process_frame
 
-	var missing_visual := CHARACTER_SCENE.instantiate() as Character
-	root.add_child(missing_visual)
-	var data := PartyMemberData.new(&"late_hero", "LateHero", FIGHTER_STATS)
-	data.visual = null
-	missing_visual.setup(data, Vector2i(1, 1), false)
-	_expect(missing_visual.visuals == null, "setup without visual leaves visuals == null")
-	data.visual = HERO_VISUAL
+	# CombatManager._spawn_enemy() calls Character.setup(), which mounts the visual, so an add
+	# already draws by the time `fighters_joined` is emitted. The animator needs no mounting
+	# step of its own; what matters is that a fighter born mid-fight animates like the rest.
+	var add := _make_actor(root, &"add", "Add", FIGHTER_STATS, HERO_VISUAL, Vector2i(1, 1), false)
+	var target := _make_actor(root, &"hero", "Hero", FIGHTER_STATS, HERO_VISUAL, Vector2i(1, 0), true)
+	await get_tree().process_frame
+	_expect(add.visuals != null, "a late joiner carries its visual out of setup()")
 
-	var already_mounted := _make_actor(root, &"mounted", "Mounted", ARCHER_STATS, ARCHER_VISUAL, Vector2i(2, 1), false)
-	var orig_visual := already_mounted.visuals
+	EventBus.fighters_joined.emit([add, null])
+	_expect(add.visuals != null, "fighters_joined leaves the mounted visual alone")
 
-	var freed_char := CHARACTER_SCENE.instantiate() as Character
-	freed_char.free()
+	var hits: Array[Node] = []
+	animator.hit_landed.connect(func(a: Node, _t: Node, _ab: AbilityData, _amt: int) -> void:
+		hits.append(a)
+	)
 
-	EventBus.fighters_joined.emit([missing_visual, already_mounted, null, freed_char])
+	var path: Array[Vector2i] = [Vector2i(1, 1), Vector2i(1, 2)]
+	add.cell = Vector2i(1, 2)
+	EventBus.fighter_moved.emit(add, path)
+	_expect(add.visuals.state == &"walk", "a late joiner walks when it moves")
+	var walked := await _wait_until(func() -> bool: return not animator.is_playing(), 2000)
+	_expect(
+		walked and add.position.is_equal_approx(IsoMetrics.cell_to_world(Vector2i(1, 2))),
+		"a late joiner's walk finishes on its cell"
+	)
 
-	_expect(missing_visual.visuals != null, "fighters_joined mounts missing visual when data.visual is set")
-	_expect(already_mounted.visuals == orig_visual, "fighters_joined preserves already-mounted visual")
+	add.cell = Vector2i(1, 1)
+	EventBus.ability_used.emit(add, target, SWORD, 5)
+	_expect(add.visuals.state == &"attack", "a late joiner swings when it attacks")
+	var swung := await _wait_until(func() -> bool: return not animator.is_playing(), 2000)
+	_expect(swung and hits.has(add), "a late joiner's attack lands hit_landed")
 
 	await _teardown_harness(harness)
 

@@ -49,8 +49,6 @@ func _connect_bus() -> void:
 		EventBus.fighter_moved.connect(_on_fighter_moved)
 	if not EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.connect(_on_ability_used)
-	if not EventBus.fighters_joined.is_connected(_on_fighters_joined):
-		EventBus.fighters_joined.connect(_on_fighters_joined)
 	if not EventBus.combat_ended.is_connected(_on_combat_ended):
 		EventBus.combat_ended.connect(_on_combat_ended)
 	if not EventBus.state_changed.is_connected(_on_state_changed):
@@ -64,8 +62,6 @@ func _disconnect_bus() -> void:
 		EventBus.fighter_moved.disconnect(_on_fighter_moved)
 	if EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.disconnect(_on_ability_used)
-	if EventBus.fighters_joined.is_connected(_on_fighters_joined):
-		EventBus.fighters_joined.disconnect(_on_fighters_joined)
 	if EventBus.combat_ended.is_connected(_on_combat_ended):
 		EventBus.combat_ended.disconnect(_on_combat_ended)
 	if EventBus.state_changed.is_connected(_on_state_changed):
@@ -111,19 +107,6 @@ func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 		"ability": ability as AbilityData,
 		"amount": amount,
 	})
-
-
-func _on_fighters_joined(joined_fighters: Array) -> void:
-	if not is_inside_tree():
-		return
-	for entry: Variant in joined_fighters:
-		if entry == null or not is_instance_valid(entry):
-			continue
-		var character := entry as Character
-		if character == null or character.is_queued_for_deletion():
-			continue
-		if character.visuals == null and character.data != null and character.data.visual != null:
-			character._mount_visual(character.data.visual)
 
 
 func _on_combat_ended(_won: bool) -> void:
@@ -310,6 +293,13 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 			if dir != Vector2i.ZERO and actor.has_method(&"face"):
 				actor.face(dir)
 
+	# A heal is not a swing, and nothing in the shipped visuals has a cast animation. Playing
+	# `attack` or `bigattack` at an ally reads as hitting them, so a heal lands with no animation
+	# of its own and HitFeedback's green number is the feedback.
+	if ability != null and ability.effect == AbilityData.Effect.HEAL:
+		hit_landed.emit(actor, target, ability, amount)
+		return
+
 	var character := actor as Character
 	var visuals: CharacterVisuals = character.visuals if character != null else null
 	if visuals == null or not is_instance_valid(visuals) or not visuals.is_inside_tree() or visuals.player == null:
@@ -442,6 +432,9 @@ func _play_visual_ability(
 		and is_instance_valid(visuals)
 	):
 		if not (actor is Character) or not (actor as Character).is_knocked_out():
+			# `attack` and `hurt` fall back to idle in CharacterVisuals._on_player_finished(),
+			# but `bigattack` is not in its ONE_SHOTS, so nothing else takes the actor out of
+			# the swing it just finished.
 			if visuals.state == anim_state:
 				visuals.play(&"idle")
 
@@ -538,6 +531,7 @@ func _set_idle_if_alive(actor: Node) -> void:
 			character.visuals.play(&"idle")
 
 
+## Only damage reaches here, so "big" is an area or bonus-action attack, which is Fireball today.
 func _pick_ability_anim(visuals: CharacterVisuals, ability: AbilityData) -> StringName:
 	if ability != null and (ability.cost != AbilityData.Cost.ACTION or ability.area_radius > 0):
 		if not visuals.find(&"bigattack", visuals.facing).is_empty():

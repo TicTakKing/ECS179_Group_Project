@@ -193,7 +193,7 @@ flowchart TB
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
-      CA["CombatAnimator<br/>walks, swings, plays hits"]
+      CA["CombatAnimator<br/>walks and swings fighters"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 

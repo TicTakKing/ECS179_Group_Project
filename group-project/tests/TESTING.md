@@ -119,9 +119,13 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   non-zero on failure.
 - [x] `CombatAnimator` (`combat/combat_animator.gd`, mounted in `combat.tscn`) replays
   `EventBus.fighter_moved` step by step along the path it is handed, facing each step and
-  holding `walk` until the last one, and plays `ability_used` as `attack` or `bigattack`
-  with `hit_landed` on the animation's `emit_hit()` method track where one exists and on
-  completion where it does not. Queued events run one at a time in FIFO order, so a move
+  holding `walk` until the last one, and plays `ability_used` as `attack` or `bigattack` for
+  damage and as no animation at all for a heal, emitting `hit_landed` on the animation's
+  `emit_hit()` method track where one exists and on completion where it does not. Nothing
+  consumes `hit_landed` yet: `AbilityCommand` applies damage before it publishes the event,
+  so a target's flash and number still come from `hp_changed` and arrive before the swing.
+  A fighter that joins a fight under way needs nothing of its own, since `Character.setup()`
+  has already mounted its visual. Queued events run one at a time in FIFO order, so a move
   and an attack emitted on the same frame do not overlap, and the actor never teleports
   ahead of its walk. `Character.cell` stays authoritative throughout: the animator tweens
   `position` only, and an undone move or a `combat_state_changed` that contradicts the
