@@ -53,6 +53,8 @@ Choose Start on the title screen to enter the old-prison floor. Click the hero a
 a floor cell to walk there. Click Rook, Mira, or Vella to talk and recruit them. Walk
 onto the encounter or boss cell to start a fight. Victory clears the encounter and Retry
 restores the fight after a defeat.
+Unrecruited NPCs leave the route open if you end the conversation. If they turn hostile,
+their combat sprite comes from the same character definition used for recruitment.
 
 The dungeon loader runs WFC in the background. A disconnected result leaves the authored
 floor available. The current seed 1 at 48×48 takes that fallback.
@@ -271,7 +273,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `51e0d51` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `c026fcc` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

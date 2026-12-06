@@ -52,7 +52,10 @@ static func _generate(template: Image, size: int, width: int, height: int, seed_
 	var model := WFCModel.new(template, width, height, size)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
+	var output: Image
 	for _attempt in MAX_ATTEMPTS:
 		if model.run(width * height, rng):
-			return model.output_image
-	return null
+			output = model.output_image
+			break
+	model.analyzer.release_patterns()
+	return output

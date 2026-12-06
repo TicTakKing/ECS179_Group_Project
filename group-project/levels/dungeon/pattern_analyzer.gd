@@ -68,3 +68,17 @@ func _register_horizontal(h : HorizontalStripe) -> HorizontalStripe:
 
 	horizontals.append(h)
 	return h
+
+
+func release_patterns() -> void:
+	# Copied stripes share these arrays. Clear them to break the references from
+	# superpatterns to their stripes and back before releasing the graph.
+	for stripe in horizontals:
+		stripe.upper_patterns.clear()
+		stripe.lower_patterns.clear()
+	for stripe in verticals:
+		stripe.left_patterns.clear()
+		stripe.right_patterns.clear()
+	superpatterns.clear()
+	horizontals.clear()
+	verticals.clear()

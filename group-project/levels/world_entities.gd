@@ -135,14 +135,14 @@ func _install(data: DungeonData) -> void:
 		_boss = _spawn_body(&"Boss", boss_cell)
 
 	var blocked: Dictionary[Vector2i, bool] = {}
-	for cell in _npcs:
-		blocked[cell] = true
 	for cell in _encounters:
 		blocked[cell] = true
 	if is_instance_valid(_boss):
 		blocked[_boss.cell] = true
 	var parking := PathGrid.new(data.walkable_cells).steps_from([spawn], blocked)
 	parking.erase(spawn)
+	for cell in _npcs:
+		parking.erase(cell)
 	var spaces := parking.keys()
 	var index := 0
 	for follower in party_follow.followers:
@@ -154,7 +154,7 @@ func _install(data: DungeonData) -> void:
 
 func _can_spawn(cell: Vector2i) -> bool:
 	return tiles.model.is_walkable(cell) and not tiles.model.is_occupied(cell) \
-			and not _encounters.has(cell)
+			and not _npcs.has(cell) and not _encounters.has(cell)
 
 
 func _spawn_npc(id: StringName, cell: Vector2i) -> void:
@@ -165,8 +165,7 @@ func _spawn_npc(id: StringName, cell: Vector2i) -> void:
 			return
 	var body := _spawn_body(id, cell)
 	body.set_meta(&"npc_id", id)
-	body.grid = tiles.model
-	body.grid.move_occupant(body, cell)
+	# Dialogue targets are tracked by cell here. Only mobile units occupy the pathfinding grid.
 	_npcs[cell] = body
 
 
@@ -248,6 +247,8 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 	match outcome:
 		&"recruit":
 			_npcs.erase(body.cell)
+			body.grid = tiles.model
+			body.grid.move_occupant(body, body.cell)
 			party_follow.add_follower(body)
 		&"combat":
 			_pending_fight = body

@@ -25,6 +25,7 @@ func run() -> void:
 	var party_follow := world.get_node("PartyFollow") as PartyFollow
 	var dialogue := main.get_node("DialogueRunner")
 	var combat := main.get_node("Combat")
+	combat.pace_to_animations = false # This contract forces outcomes independently of animation timing.
 	mover.seconds_per_step = 0.01
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
 
@@ -74,11 +75,19 @@ func run() -> void:
 
 	_click(input, Vector2i(5, 0))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "generated Vella opens dialogue")
-	dialogue.choose_fight()
+	dialogue.advance()
+	dialogue.choose(1)
 	_expect(GameManager.is_state(GameManager.State.COMBAT), "choosing to fight Vella starts combat")
+	var vella := CharacterDefinition.find(&"vella")
+	var hostile_vella: Character = combat._enemies[0] if combat._enemies.size() == 1 else null
+	_expect(vella != null and hostile_vella != null and hostile_vella.data.id == vella.id
+		and hostile_vella.data.stats == vella.stats and hostile_vella.data.visual == vella.visual
+		and is_instance_valid(hostile_vella.visuals), "hostile Vella keeps her stats and mounted visual")
 	combat._finish(true)
 	await get_tree().process_frame
 	_expect(not tiles.model.is_occupied(Vector2i(5, 0)), "a defeated NPC is removed from the grid")
+	_click(input, Vector2i(5, 0))
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "defeated Vella can no longer open dialogue")
 
 	_click(input, hero.cell)
 	_click(input, Vector2i(4, 1))
