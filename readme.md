@@ -51,7 +51,7 @@ initial plan, and the progress reports.
 
 ### What a run reaches today
 
-Choose Start on the title screen to enter the dungeon. Click the hero and then
+Choose Start or press Enter on the title screen to enter the dungeon. Click the hero and then
 a floor cell to walk there. Click Rook, Mira, or Vella to talk and recruit them. Walk
 onto an encounter cell or the boss cell to start a fight. Regular encounters draw from a
 pool of enemy groups based on party size. Victory clears the encounter and Retry restores
@@ -207,6 +207,7 @@ flowchart TB
   CM -->|"waits until the animation queue drains"| CA
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
+  IN -->|"confirm_pressed on the title screen"| MEN
 ```
 
 ## The path a click takes
@@ -282,7 +283,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `89f6dd8` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `a635a4f` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

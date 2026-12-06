@@ -90,6 +90,8 @@ func bind_input(input: InputController) -> void:
 			_input.pause_pressed.disconnect(_on_pause_pressed)
 		if _input.cancel_pressed.is_connected(_on_cancel_pressed):
 			_input.cancel_pressed.disconnect(_on_cancel_pressed)
+		if _input.confirm_pressed.is_connected(_start_game):
+			_input.confirm_pressed.disconnect(_start_game)
 		if _input.navigate_requested.is_connected(_on_navigate_requested):
 			_input.navigate_requested.disconnect(_on_navigate_requested)
 		if _input.input_device_changed.is_connected(_on_input_device_changed):
@@ -101,6 +103,9 @@ func bind_input(input: InputController) -> void:
 		input.pause_pressed.connect(_on_pause_pressed)
 	if not input.cancel_pressed.is_connected(_on_cancel_pressed):
 		input.cancel_pressed.connect(_on_cancel_pressed)
+	# A focused button handles its own press. Unhandled confirm starts without focus.
+	if not input.confirm_pressed.is_connected(_start_game):
+		input.confirm_pressed.connect(_start_game)
 	if not input.navigate_requested.is_connected(_on_navigate_requested):
 		input.navigate_requested.connect(_on_navigate_requested)
 	if not input.input_device_changed.is_connected(_on_input_device_changed):

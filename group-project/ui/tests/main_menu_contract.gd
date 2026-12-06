@@ -40,6 +40,7 @@ func _ready() -> void:
 	await _check_show_for()
 	await _check_fits()
 	await _check_start_button()
+	_check_enter()
 	_check_no_overrides()
 	if _failures == 0:
 		print("main menu contract: all checks passed")
@@ -201,6 +202,50 @@ func _check_no_overrides() -> void:
 		_fail(offender)
 	if offenders.is_empty():
 		print("  ok: MainMenu and its children track the theme")
+
+
+func _check_enter() -> void:
+	print("-- Enter starts the game without button focus")
+	if not GameManager.change_state(GameManager.State.MAIN_MENU):
+		_fail("cannot return to the title screen to test Enter")
+		return
+
+	# Use a detached loader so completion is controlled independently of worker timing.
+	var loader := DungeonLoader.new()
+	var original_loader := _main.get_node("World/DungeonLoader") as DungeonLoader
+	_menus.bind_dungeon_loader(loader)
+	var start := _menus.get_node("MainMenu/Box/VBox/Start") as Button
+	_expect(get_viewport().gui_get_focus_owner() == null, "no control has keyboard focus")
+
+	_send_enter(true, true)
+	_expect(not start.disabled, "an echo cannot start the game")
+	_send_enter(true)
+	_expect(GameManager.is_state(GameManager.State.MAIN_MENU), "Enter waits for generation")
+	_expect(start.disabled and start.text == "Loading...", "Start shows the pending request")
+	_send_enter(false)
+	_send_enter(true)
+	_send_enter(false)
+	_expect(loader.generation_finished.get_connections().size() == 1, "repeated Enter queues only one start")
+
+	loader.is_generating = false
+	loader.generation_finished.emit()
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "generation completion begins exploration")
+	_expect(not start.disabled and start.text == "Start", "Start resets after loading")
+	_send_enter(true)
+	_send_enter(false)
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "Enter during exploration leaves the state alone")
+
+	_menus.bind_dungeon_loader(original_loader)
+	loader.free()
+
+
+func _send_enter(pressed: bool, echo: bool = false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_ENTER
+	event.physical_keycode = KEY_ENTER
+	event.pressed = pressed
+	event.echo = echo
+	get_viewport().push_input(event)
 
 
 func _descendants(node: Node) -> Array[Node]:
