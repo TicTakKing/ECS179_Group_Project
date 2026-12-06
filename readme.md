@@ -34,10 +34,11 @@ is, and how to get to the rest.
   — core concept, the scene tree we planned, roles and per-role timelines. It was written
   for 2D and the implementation went 3D, so several of the classes in its Figure 1 landed
   under other names or not at all.
-- Web-playable version: outstanding, Coen King's (issue #47). Two things block a working
-  threaded export, both on his side: `export_presets.cfg` is gitignored, so the Web preset
-  exists only in one person's working copy, and itch.io's SharedArrayBuffer checkbox has to
-  be ticked by hand on the project's edit page before a threaded build will boot at all.
+- Local Web build: run [`./play-web.sh`](play-web.sh) from the repository root on macOS.
+  It exports the current checkout, serves it at `http://127.0.0.1:8061/`, and opens Firefox.
+  Press Ctrl+C to stop the server.
+- Published Web build: Coen King is handling the itch.io upload in issue #47. The project
+  needs itch.io's SharedArrayBuffer setting for the threaded build.
 - Trailer: outstanding. Trailer and press kit are Coen King's sub-role. The source video
   file is what gets submitted to Trailers, with a streaming link alongside it if we have one.
 - Press Kit: outstanding, Coen King's, to be hosted on GitHub or CS web space.
