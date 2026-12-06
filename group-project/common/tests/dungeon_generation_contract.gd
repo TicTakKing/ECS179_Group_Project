@@ -82,19 +82,41 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 func _walk_to_boss(main: Node, data: DungeonData, hero: Billboard) -> void:
 	var input := main.get_node("InputController") as InputController
 	var mover := main.get_node("World/UnitMover") as UnitMover
+	var rig := main.get_node("World/CameraRig") as CameraRig
+	var camera := rig.get_node("Camera3D") as Camera3D
+	var tiles := main.get_node("World/TileController") as TileController
 	var combat := main.get_node("Combat")
 	var route_targets := data.encounter_cells.duplicate()
 	route_targets.append(data.boss_cell)
 	mover.seconds_per_step = 0.001
+	rig.follow_damping = 0.0
 	combat.pace_to_animations = false
 	var encounters: Array[Dictionary] = []
 	var record := func(payload: Dictionary) -> void: encounters.append(payload)
 	EventBus.encounter_started.connect(record)
 	GameManager.change_state(GameManager.State.EXPLORATION)
+	var initial_view := get_viewport().get_visible_rect()
+	var initial_focus := rig.focus
+	var reached_new_floor := false
+	var boss_initial_pointer := _screen_position(camera, data.boss_cell)
+	_expect(not initial_view.has_point(boss_initial_pointer), "the boss starts beyond the initial viewport")
 	for target in route_targets:
-		input.cell_selected.emit(hero.cell)
-		input.cell_selected.emit(target)
-		await mover.move_finished
+		while hero.cell != target and GameManager.is_state(GameManager.State.EXPLORATION):
+			var next: Variant = _visible_waypoint(camera, data, Pathfinder.find_path(hero.cell, target))
+			if next == null:
+				_expect(false, "there is visible floor to click on the route to %s" % target)
+				break
+			if mover.selected() != hero:
+				input.cell_selected.emit(hero.cell)
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = _screen_position(camera, next)
+			click.pressed = true
+			get_viewport().push_input(click, true)
+			await mover.move_finished
+			await get_tree().process_frame
+			if hero.cell == next and not rig.focus.is_equal_approx(initial_focus):
+				reached_new_floor = true
 		var in_combat := GameManager.is_state(GameManager.State.COMBAT)
 		_expect(in_combat and hero.cell == target, "normal movement reaches encounter %s" % target)
 		if not in_combat:
@@ -102,11 +124,32 @@ func _walk_to_boss(main: Node, data: DungeonData, hero: Billboard) -> void:
 		# Force the outcome so the contract isolates the generated exploration route.
 		combat._finish(true, target == data.boss_cell)
 		await get_tree().process_frame
+		if target != data.boss_cell:
+			_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
+				"returning from combat restores the world camera, hero tracking, and dungeon bounds")
 	EventBus.encounter_started.disconnect(record)
+	_expect(reached_new_floor and hero.cell == data.boss_cell,
+		"camera tracking exposes clickable floor and reaches the initially offscreen boss")
 	_expect(encounters.size() == 3 and encounters[-1].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.VICTORY),
 		"the generated map supports two regular fights and a boss victory")
 	GameManager.change_state(GameManager.State.MAIN_MENU)
+
+
+func _screen_position(camera: Camera3D, cell: Vector2i) -> Vector2:
+	var viewport_size := get_viewport().get_visible_rect().size
+	return IsoMetrics.camera_to_screen(camera.unproject_position(IsoMetrics.cell_to_world(cell)), viewport_size)
+
+
+func _visible_waypoint(camera: Camera3D, data: DungeonData, path: Array[Vector2i]) -> Variant:
+	var viewport := get_viewport().get_visible_rect().grow(-16.0)
+	for i in range(path.size() - 1, 0, -1):
+		var cell := path[i]
+		if not viewport.has_point(_screen_position(camera, cell)):
+			continue
+		if not data.npc_spawns.any(func(npc: Dictionary) -> bool: return npc["cell"] == cell):
+			return cell
+	return null
 
 
 func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:

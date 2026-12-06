@@ -5,6 +5,9 @@ extends Node
 @onready var combat: Node = $Combat
 @onready var dialogue_runner: Node = $DialogueRunner
 @onready var input_controller: InputController = $InputController
+@onready var _world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
+@onready var _world_tiles := world.get_node_or_null(^"TileController") as TileController
+@onready var _hero := world.get_node_or_null(^"Characters/Hero") as Billboard
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}
@@ -20,9 +23,11 @@ func _ready() -> void:
 	var mover := world.get_node_or_null(^"UnitMover") as UnitMover
 	if mover != null:
 		mover.bind_input(input_controller)
-	var world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
-	if world_rig != null:
-		world_rig.bind_input(input_controller)
+	if _world_rig != null:
+		_world_rig.bind_input(input_controller)
+		# Main connects after WorldEntities, so the hero is already on the new floor.
+		EventBus.grid_ready.connect(_on_world_grid_ready)
+		_snap_world_camera()
 	var follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
 	if follow != null:
 		follow.bind_input(input_controller)
@@ -122,6 +127,20 @@ func _party_hp_summary() -> String:
 
 func _on_state_changed(new_state: int) -> void:
 	_apply_state(new_state)
+	if new_state == GameManager.State.EXPLORATION:
+		_snap_world_camera()
+
+
+func _on_world_grid_ready(grid: GridModel) -> void:
+	if _world_tiles != null and grid == _world_tiles.model:
+		_snap_world_camera()
+
+
+func _snap_world_camera() -> void:
+	if _world_rig == null or _world_tiles == null or _world_tiles.model == null:
+		return
+	_world_rig.bounds = _world_tiles.model.rect
+	_world_rig.follow(_hero, true)
 
 
 func _apply_state(state: int) -> void:

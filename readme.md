@@ -55,6 +55,7 @@ a floor cell to walk there. Click Rook, Mira, or Vella to talk and recruit them.
 onto an encounter cell or the boss cell to start a fight. Regular encounters draw from a
 pool of enemy groups based on party size. Victory clears the encounter and Retry restores
 the same fight after a defeat.
+The camera follows the hero as you walk, so floor beyond the starting view becomes clickable.
 Unrecruited NPCs leave the route open if you end the conversation. If they turn hostile,
 their combat sprite comes from the same character definition used for recruitment.
 
@@ -198,6 +199,7 @@ flowchart TB
   MAIN -->|"shown in EXPLORATION"| world
   MAIN -->|"shown in COMBAT"| fight
   MAIN -->|"binds cursor, mover, follow, rig, and menus"| IN
+  MAIN -->|"follows Hero and refreshes bounds on world grid_ready"| CR1
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
@@ -279,7 +281,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `d7ebf48` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `d66aea0` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
