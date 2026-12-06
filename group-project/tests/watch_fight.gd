@@ -16,7 +16,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var index := int(args[0]) if not args.is_empty() and args[0].is_valid_int() else 2
 	var bus := root.get_node("EventBus")
-	var stage = stage_script.new(bus, current_scene)
+	var stage = stage_script.new(bus, current_scene, false)
 	var ended := []
 	stage.stepped.connect(func(step: Dictionary) -> void:
 		print(stage_script.describe(step))

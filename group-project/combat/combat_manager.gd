@@ -8,6 +8,8 @@ const AIPortScript := preload("res://combat/ai_port.gd")
 const MoveCommandScript := preload("res://combat/commands/move_command.gd")
 const AbilityCommandScript := preload("res://combat/commands/ability_command.gd")
 const TURN_DELAY_SEC := 0.2
+## Longest a turn waits on its animations, so one that never finishes can't hold the fight
+const ANIMATION_WAIT_CAP_SEC := 6.0
 ## Steps from the calling enemy an add may land, so adds arrive beside it rather than across the field
 const ADD_REACH := 3
 
@@ -18,6 +20,10 @@ enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
 
 ## Until combat UI exists, party members auto-act like enemies. Combat UI sets this false.
 @export var auto_play_party: bool = true
+## Plays out each turn's walks and swings before the next turn starts, off for checks that only want the outcome
+@export var pace_to_animations: bool = true
+## Shows the moves and abilities, null leaves turns unpaced
+@export var animator: CombatAnimator
 
 ## Whose turn it is (null between turns). UI reads this.
 var current_actor: Character
@@ -92,8 +98,15 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 				await _player_turn_ended
 			else:
 				_take_turn(actor)
+				# Played out while it's still this fighter's turn, so the turn mark stays on it until it's done
+				await _animations_played(battle)
 		_done_this_round[actor] = true
 		current_actor = null
+		# The next turn waits for this one to finish playing, or its damage would show before the swings ahead of it
+		# A player's turn is closed by then, so nothing more can be clicked while the last of it plays
+		await _animations_played(battle)
+		if not _running or battle != _battle_id:
+			return
 		# Between turns, so adds never arrive in the middle of someone's move
 		_call_adds()
 		# After the adds, which judge the threshold on the HP the blow left, before a new form's rounding moves it
@@ -101,6 +114,20 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		EventBus.combat_state_changed.emit()
 		# process_always=false: the timer freezes while the game is paused.
 		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
+
+
+## Waits until the animator has shown everything queued, the cap and leaving the battle both ending the wait early
+func _animations_played(battle: int) -> void:
+	if not pace_to_animations:
+		return
+	var waited := 0.0
+	while is_instance_valid(animator) and (animator.is_playing() or animator.pending_count() > 0):
+		if battle != _battle_id or waited >= ANIMATION_WAIT_CAP_SEC:
+			return
+		await get_tree().process_frame
+		# Time paused doesn't count, since the animations hold still with the game
+		if not get_tree().paused:
+			waited += get_process_delta_time()
 
 
 ## Player turn API (combat UI). Each returns false and spends nothing if the move/ability isn't allowed.

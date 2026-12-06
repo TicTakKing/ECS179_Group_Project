@@ -208,6 +208,9 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [x] Snapshot taken at battle start, so retry restores pre-fight HP (`test_flow.gd`).
 - [x] Leaving `COMBAT` mid-fight aborts `_running` and frees actors (`test_flow.gd`).
 - [x] Enemy turns, and party turns while `auto_play_party` is on, go through `AIPort.build_turn`.
+- [x] No turn starts until `CombatAnimator` has played the ones before it, so damage never shows ahead
+  of the swings still playing. `pace_to_animations` turns this off for checks that only want the
+  outcome, and `watch_fight.gd` (`test_boss.gd`).
 
 ## AI port (Dominic #13)
 

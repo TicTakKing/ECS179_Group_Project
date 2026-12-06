@@ -95,8 +95,12 @@ func _check_hud_comes_up() -> void:
 	if combat != null and combat.auto_play_party:
 		_fail("the battle loop is still set to play the party itself")
 	_input.debug_requested.emit(&"debug_encounter")
-	for i in 40:
+	# Real seconds rather than frames, since a monster ahead in initiative plays its turn out before the party's comes up
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 10000:
 		await get_tree().process_frame
+		if combat != null and combat.current_actor != null and combat.current_actor.is_player_side:
+			break
 	if not GameManager.is_state(GameManager.State.COMBAT):
 		_fail("debug_encounter did not reach COMBAT")
 	if not _hud.visible:

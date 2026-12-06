@@ -34,11 +34,14 @@ func run(tree: SceneTree) -> int:
 	if hud != null:
 		hud.drive_player_turns = false
 	_combat.auto_play_party = true
+	# Only outcomes are checked here, so fights resolve without waiting on animations
+	_combat.pace_to_animations = false
 	await _test_adds_join_once_under_threshold()
 	await _test_knocked_out_caller_brings_none()
 	_test_turn_bar_takes_joiners_in_order()
 	await _test_forms_follow_the_thresholds()
 	await _test_unrecruited_join_the_boss()
+	await _test_turns_wait_for_their_animations()
 	_party.reset()
 	print("Boss tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	return 1 if _failures > 0 else 0
@@ -282,6 +285,36 @@ func _test_unrecruited_join_the_boss() -> void:
 			_check(not forms.is_empty() and forms[0] == EncounterData.BOSS_MAGE,
 					"the fight itself moves the boss on between turns, from half HP straight to its mage form")
 		_stop_fight()
+
+
+## With pacing on, as the game ships, no turn starts while the animator is still showing the turns before it (#111)
+func _test_turns_wait_for_their_animations() -> void:
+	await _tree.process_frame
+	_recruit([&"rook", &"mira", &"vella"])
+	_combat.pace_to_animations = true
+	var animator: CombatAnimator = _combat.animator
+	var turns := [0]
+	var early := [0]
+	var count_turn := func(_actor: Node) -> void:
+		turns[0] += 1
+		if animator.is_playing() or animator.pending_count() > 0:
+			early[0] += 1
+	var ended := []
+	var on_ended := func(won: bool) -> void: ended.append(won)
+	_bus.turn_started.connect(count_turn)
+	_bus.combat_ended.connect(on_ended)
+	_bus.encounter_started.emit(_boss_fight())
+	# Real seconds rather than frames, since a paced fight runs at the animations' speed
+	var start := Time.get_ticks_msec()
+	while ended.is_empty() and Time.get_ticks_msec() - start < 60000:
+		await _tree.process_frame
+	_bus.turn_started.disconnect(count_turn)
+	_bus.combat_ended.disconnect(on_ended)
+	_combat.pace_to_animations = false
+	_check(animator != null, "combat.tscn hands the manager its animator")
+	_check(not ended.is_empty() and turns[0] > 1, "a paced fight still plays through to the end")
+	_check(early[0] == 0, "no turn starts while earlier turns are still playing, %d of %d did" % [early[0], turns[0]])
+	_stop_fight()
 
 
 ## The real boss encounter, won as an ordinary fight so the run doesn't stop on the victory screen
