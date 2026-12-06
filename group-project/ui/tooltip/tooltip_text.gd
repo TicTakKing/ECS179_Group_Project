@@ -51,18 +51,21 @@ const TARGET_LABELS := {
 
 ## Tooltip for `ability` as `actor` would use it now. `actor` may be null on a screen with
 ## no current actor, in which case the stat modifier and the uses are left out rather than
-## guessed at.
-static func for_ability(ability: AbilityData, actor: Character) -> Lines:
+## guessed at. When `combat` is supplied for its `current_actor`, refusal text comes from
+## `CombatManager.why_not()`.
+static func for_ability(ability: AbilityData, actor: Variant, combat: Variant = null) -> Lines:
 	var lines := Lines.new()
 	if ability == null:
 		lines.name = "—"
 		return lines
+	var live_actor: Character = actor as Character if is_instance_valid(actor) else null
+	var live_combat: Node = combat as Node if is_instance_valid(combat) else null
 	lines.name = ability.display_name if ability.display_name != "" else String(ability.id)
 	var stats: CharacterStats = (
-		actor.data.stats if actor != null and actor.data != null else null
+		live_actor.data.stats if live_actor != null and live_actor.data != null else null
 	)
-	lines.figures = _figures(ability, actor, stats)
-	lines.unavailable = refusal(ability, actor)
+	lines.figures = _figures(ability, live_actor, stats)
+	lines.unavailable = refusal(ability, live_actor, live_combat)
 	lines.description = _description(ability)
 	return lines
 
@@ -122,15 +125,16 @@ static func _range(ability: AbilityData) -> String:
 ## Empty for an unlimited ability, so the figures block does not carry a line that says
 ## nothing. Limited abilities are spell slots refilled at pyres, not cooldowns, so what
 ## the player needs is a count left, not a timer.
-static func _uses_text(ability: AbilityData, actor: Character) -> String:
-	if actor == null or actor.data == null or actor.data.stats == null:
+static func _uses_text(ability: AbilityData, actor: Variant) -> String:
+	var live_actor: Character = actor as Character if is_instance_valid(actor) else null
+	if live_actor == null or live_actor.data == null or live_actor.data.stats == null:
 		return ""
 	# Absent from the preset means unlimited, which earns no line at all. Present and zero
 	# means a limited ability nobody gave any uses, which is worth saying out loud.
-	var maximum := int(actor.data.stats.uses.get(ability, UNLIMITED))
+	var maximum := int(live_actor.data.stats.uses.get(ability, UNLIMITED))
 	if maximum == UNLIMITED:
 		return ""
-	var left := int(actor.data.uses_left.get(ability, maximum))
+	var left := int(live_actor.data.uses_left.get(ability, maximum))
 	return "%d of %d left" % [left, maximum]
 
 
@@ -150,21 +154,32 @@ static func _description(ability: AbilityData) -> String:
 ## Whether the command layer would accept `ability` from `actor` right now, ignoring the
 ## target. The ability bar greys a button out on this, and the tooltip must agree with it:
 ## the UI does not duplicate the rules, it reflects what `use_ability()` would return.
-static func is_payable(ability: AbilityData, actor: Character) -> bool:
-	if ability == null or actor == null or actor.data == null:
+static func is_payable(ability: AbilityData, actor: Variant) -> bool:
+	var live_actor: Character = actor as Character if is_instance_valid(actor) else null
+	if ability == null or live_actor == null or live_actor.data == null:
 		return false
-	return actor.can_pay(ability.cost) and actor.data.can_use(ability)
+	return live_actor.can_pay(ability.cost) and live_actor.data.can_use(ability)
 
 
 ## Why `use_ability()` would refuse right now, or empty if it would not. A greyed-out
 ## button that does not say why is the same as a button that is lying, so this is the line
-## the tooltip shows in the danger colour.
-static func refusal(ability: AbilityData, actor: Character) -> String:
-	if ability == null or actor == null or actor.data == null:
+## the tooltip shows in the danger colour. Delegates to `CombatManager.why_not()` when
+## `combat` is passed for its `current_actor`, and falls back to standalone cost/use checks
+## when called without a combat manager.
+static func refusal(ability: AbilityData, actor: Variant, combat: Variant = null) -> String:
+	var live_actor: Character = actor as Character if is_instance_valid(actor) else null
+	var live_combat: Node = combat as Node if is_instance_valid(combat) else null
+	if ability == null or live_actor == null or live_actor.data == null:
 		return ""
-	if is_payable(ability, actor):
+	if (
+		live_combat != null
+		and live_combat.get(&"current_actor") == live_actor
+		and live_combat.has_method(&"why_not")
+	):
+		return String(live_combat.why_not(ability))
+	if is_payable(ability, live_actor):
 		return ""
-	if not actor.data.can_use(ability):
+	if not live_actor.data.can_use(ability):
 		return "No uses left"
 	match ability.cost:
 		AbilityData.Cost.BONUS_ACTION:

@@ -29,18 +29,12 @@ const HOP_DELAY_SEC := 0.35
 const DRAWER_WIDTH := 208
 const COLLAPSED_WIDTH := 24
 
-## The sheets, in the order the drawer lists them. `paths` is tried in order: vijit's
-## `ui/assets/` copies land with PR #33, and until then the combat sheet is the one under
-## `common/assets/ui/`. Both are checked every run rather than one being assumed, so this
-## keeps working across that merge without an edit.
+## The sheets, in the order the drawer lists them.
 const SHEETS := [
 	{
 		&"key": &"combat",
 		&"label": "Combat",
-		&"paths": [
-			"res://ui/assets/combat_sheet.png",
-			"res://common/assets/ui/combat_ui.png",
-		],
+		&"paths": ["res://ui/assets/combat_sheet.png"],
 		&"note": "Shipping. Theme styleboxes and the turn markers are cut from here.",
 	},
 	{

@@ -8,6 +8,8 @@ func _ready() -> void:
 signal state_changed(new_state: int)
 signal encounter_started(encounter_data: Dictionary)
 signal combat_ended(won: bool)
+## Combat: fighters joining a fight already under way, such as a boss's adds, already in the turn order
+signal fighters_joined(fighters: Array)
 signal dialogue_started(npc_id: StringName)
 signal dialogue_finished(outcome: StringName)
 ## A dialogue line to show: { speaker, text, choices: Array[String], portrait }. The dialogue box listens.
@@ -24,6 +26,10 @@ signal action_chosen(actor_id: StringName, command_description: String)
 signal turn_started(actor: Node)
 ## Combat: anything the combat UI shows changed (a move, an ability, an undo, a turn ending). Re-read CombatManager.
 signal combat_state_changed()
+## Combat: actor walked path, path[0] being the cell it left, so presentation can replay each step
+signal fighter_moved(actor: Node, path: Array[Vector2i])
+## Combat: actor used ability on target, amount being the damage after armor or the HP actually healed
+signal ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)

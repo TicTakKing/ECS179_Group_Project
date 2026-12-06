@@ -30,6 +30,7 @@ func _initialize() -> void:
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
 	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
 	AIPortScript = load("res://combat/ai_port.gd")
+	_let_the_ai_play_the_party()
 
 	_test_ability_rules()
 	_test_turn_resources()
@@ -52,6 +53,31 @@ func _initialize() -> void:
 
 	print("Flow tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	quit(1 if _failures > 0 else 0)
+
+
+## Most of the fight tests below wait for a battle to resolve itself, and there is nobody
+## here to take a player's turn. A shipped run hands those turns to the player -- `main.tscn`
+## sets `CombatHud.drive_player_turns` and `combat.tscn` sets `auto_play_party = false` --
+## so the suite has to ask for an auto-playing party rather than inherit one. Without this,
+## every `_wait_until_not_combat()` spins out its 200 tries while the manager waits on input
+## that never comes.
+##
+## The HUD is the half that has to be turned off, and it has to go first: `CombatHud`
+## re-asserts `auto_play_party = false` on the manager whenever it is driving turns, so
+## setting the manager's flag alone is overwritten the moment the next fight starts.
+##
+## Call this again after anything that reloads `main.tscn`, which rebuilds both nodes on
+## the scene's own defaults. `_test_player_turn_api` is the exception and drives a player
+## turn deliberately, so it sets the flags the other way itself.
+func _let_the_ai_play_the_party() -> void:
+	var hud := current_scene.get_node_or_null("UI/CombatHud")
+	var combat := current_scene.get_node_or_null("Combat")
+	if hud == null or combat == null:
+		push_error("FAIL: no CombatHud or Combat node to configure")
+		_failures += 1
+		return
+	hud.drive_player_turns = false
+	combat.auto_play_party = true
 
 
 func _check(passed: bool, label: String) -> void:
@@ -96,9 +122,16 @@ func _test_ability_rules() -> void:
 	for i in 50:
 		var roll: int = SWORD.roll(a.data.stats, rng).total
 		_check(roll >= 4 and roll <= 14, "2d6+2 rolls 4..14, got %d" % roll)
+	var used := []
+	var on_used := func(actor: Node, target: Node, ability: Resource, amount: int) -> void:
+		used.append([actor, target, ability, amount])
+	bus.ability_used.connect(on_used)
 	a.start_turn()
 	far.execute()
+	bus.ability_used.disconnect(on_used)
 	_check(b.data.hp < 20, "adjacent sword hit deals damage")
+	_check(used.size() == 1 and used[0][0] == a and used[0][1] == b and used[0][2] == SWORD and used[0][3] == 20 - b.data.hp,
+			"a hit reports who swung, at whom, with what and for how much")
 
 	a.data.hp = 5
 	var potion = AbilityCommandScript.new(a, a, POTION)
@@ -112,6 +145,13 @@ func _test_ability_rules() -> void:
 	potion.execute()
 	_check(a.data.hp == hp_before, "third potion does nothing")
 	_check(not AbilityCommandScript.new(a, b, POTION).can_execute(), "potion is self-only (range 0)")
+
+	a.start_turn()
+	b.data.hp = 0
+	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "can't attack a knocked out fighter")
+	b.data.hp = 20
+	a.data.hp = 0
+	_check(not AbilityCommandScript.new(a, b, SWORD).can_execute(), "a knocked out fighter can't act")
 	a.free()
 	b.free()
 
@@ -129,9 +169,15 @@ func _test_turn_resources() -> void:
 	# Open floor on the world's placeholder grid, clear of its wall blocks.
 	a.cell = Vector2i(0, 9)
 	_check(not MoveCommandScript.new(a, Vector2i(5, 9)).can_execute(), "can't move 5 with move range 4")
+	var walked := []
+	var on_moved := func(_actor: Node, path: Array[Vector2i]) -> void: walked.append(path)
+	bus.fighter_moved.connect(on_moved)
 	MoveCommandScript.new(a, Vector2i(2, 9)).execute()
 	MoveCommandScript.new(a, Vector2i(2, 11)).execute()
+	bus.fighter_moved.disconnect(on_moved)
 	_check(a.cell == Vector2i(2, 11) and a.moves_left == 0, "move, then move again, within budget")
+	_check(walked.size() == 2 and walked[0].size() == 3 and walked[0][0] == Vector2i(0, 9) and walked[1][-1] == Vector2i(2, 11),
+			"each move reports the route it walked, starting where it left")
 	_check(not MoveCommandScript.new(a, Vector2i(2, 12)).can_execute(), "no moves left")
 	a.free()
 	b.free()
@@ -189,12 +235,17 @@ func _test_moves_blocked_by_fighters() -> void:
 func _test_initiative_order() -> void:
 	var slow := _fighter("Slow", Vector2i.ZERO)
 	var fast := _fighter("Fast", Vector2i.ZERO)
+	var down := _fighter("Down", Vector2i.ZERO)
 	slow.initiative = 3
 	fast.initiative = 18
-	var queue = TurnQueueScript.new([slow, fast] as Array[Character])
+	down.initiative = 25
+	down.data.hp = 0
+	var queue = TurnQueueScript.new([slow, fast, down] as Array[Character])
 	_check(queue.next_actor() == fast and queue.next_actor() == slow, "higher initiative goes first")
+	_check(queue.next_actor() == fast, "a knocked out fighter's turn is skipped, even at the top of the order")
 	slow.free()
 	fast.free()
+	down.free()
 
 
 func _test_status_ticks_and_expires() -> void:
@@ -334,7 +385,8 @@ func _test_character_definitions() -> void:
 				"entities/characters/%s.tres loads with a name and a class" % id)
 	_check(CharacterDefinition.find(&"nobody") == null, "an unknown id has no definition")
 	var rook := CharacterDefinition.find(&"rook").create_member()
-	_check(rook.display_name == "Rook" and rook.hp == rook.max_hp and rook.portrait == null, "create_member builds a fresh unit")
+	_check(rook.display_name == "Rook" and rook.hp == rook.max_hp and rook.portrait == CharacterDefinition.find(&"rook").portrait,
+			"create_member builds a fresh unit with the character's portrait")
 	party.reset()
 	_check(party.members[0].id == &"hero" and party.members[0].stats == CharacterDefinition.find(&"hero").stats,
 			"the starting party comes from hero.tres")
@@ -360,9 +412,11 @@ func _test_pause_mid_fight_resumes() -> void:
 
 
 func _test_retry_refights_same_enemy() -> void:
+	var hp_before: int = party.members[0].hp
 	bus.encounter_started.emit(_ogre())
 	await _wait_until_not_combat()
 	_check(gm.current_state == gm.State.GAME_OVER, "hero loses to ogre")
+	_check(party.members[0].hp == 0 and party._snapshot[0].hp == hp_before, "the fight snapshots HP as it started, for retry")
 	current_scene.request_retry()
 	await process_frame
 	var enemies: Array = current_scene.get_node("Combat")._enemies
@@ -383,9 +437,9 @@ func _test_menus_follow_state() -> void:
 	_check(menus.get_node("GameOverMenu").visible, "game over menu shows on GAME_OVER")
 	_check(not menus.get_node("PauseMenu").visible, "pause menu hidden on GAME_OVER")
 	var esc := InputEventAction.new()
-	esc.action = &"ui_cancel"
+	esc.action = &"pause"
 	esc.pressed = true
-	menus._unhandled_input(esc)
+	current_scene.get_node("InputController")._unhandled_input(esc)
 	_check(gm.current_state == gm.State.GAME_OVER, "Esc does nothing on game over")
 
 
@@ -400,6 +454,8 @@ func _test_restart_game() -> void:
 	_check(party.members.size() == 1 and party.members[0].hp == party.members[0].max_hp, "restart resets the party")
 	var menus := current_scene.get_node("UI/Menus")
 	_check(not menus.get_node("GameOverMenu").visible, "menus hidden after restart")
+	# The reload built a fresh `Combat` on the scene's own defaults.
+	_let_the_ai_play_the_party()
 
 
 func _test_player_turn_api() -> void:
@@ -445,4 +501,7 @@ func _test_player_turn_api() -> void:
 	_check(combat.current_actor != hero, "end_turn passes the turn")
 	_check(combat.turn_status(hero) != combat.TurnStatus.IN_PROGRESS, "a finished turn no longer shows in progress")
 	gm.change_state(gm.State.EXPLORATION)
+	await process_frame
+	var left := combat.get_children().filter(func(child: Node) -> bool: return child is Character)
+	_check(not combat._running and left.is_empty(), "leaving combat mid-fight stops the battle and frees its fighters")
 	combat.auto_play_party = true

@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://due4dx41xv1s3"]
 
-[ext_resource type="PackedScene" uid="uid://dbim2qhoylpbm" path="res://entities/visuals/character_visuals.tscn" id="1_qoesx"]
+[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_qoesx"]
 [ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/sprite_sheets/archer_idle.png" id="2_uqasn"]
 [ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/sprite_sheets/archer_attack.png" id="3_uqasn"]
 [ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/sprite_sheets/archer_hurt.png" id="4_a36gk"]

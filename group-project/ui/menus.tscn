@@ -13,6 +13,47 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_menus")
 
+[node name="MainMenu" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Backdrop" type="ColorRect" parent="MainMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Box" type="PanelContainer" parent="MainMenu"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="MainMenu/Box"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="MainMenu/Box/VBox"]
+layout_mode = 2
+theme_type_variation = &"TitleLabel"
+text = "Group Project"
+horizontal_alignment = 1
+
+[node name="Start" type="Button" parent="MainMenu/Box/VBox"]
+layout_mode = 2
+text = "Start"
+
 [node name="PauseMenu" type="Control" parent="."]
 visible = false
 layout_mode = 1

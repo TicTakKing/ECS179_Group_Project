@@ -1,0 +1,25 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ui/party/party_hud.gd" id="1_party_hud"]
+
+[node name="PartyHud" type="PanelContainer"]
+offset_left = 6.0
+offset_top = 6.0
+offset_right = 6.0
+offset_bottom = 6.0
+mouse_filter = 2
+script = ExtResource("1_party_hud")
+
+[node name="Rows" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Header" type="Label" parent="Rows"]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"TooltipName"
+text = "Party"
+
+[node name="Members" type="VBoxContainer" parent="Rows"]
+layout_mode = 2
+mouse_filter = 2

@@ -19,7 +19,7 @@ font. On a checkout with no `.godot/` yet, both are unimported and the theme fai
 
 ## The frames
 
-Every stylebox is a 9-patch cut out of `common/assets/ui/combat_ui.png`, Macie's GUI sheet.
+Every stylebox is a 9-patch cut out of `ui/assets/combat_sheet.png`, Macie's GUI sheet.
 Panels and buttons inherit theirs from here, so a control never needs a `NinePatchRect`
 placed behind it. Regions, measured off the sheet:
 
@@ -50,11 +50,11 @@ no disabled state. Ask Macie for one if it reads badly.
 Still unused from the sheet: the 16x16 turn-status icons, the three hover-state circles,
 and the 32x32 dashed grid selector. They are in SPEC.
 
-The dialogue and pause sheets are not here: those screens are vijit's (PR #33) and draw
-themselves from his own copies under `ui/assets/`. His sheet files are byte-identical to
-the ones that were here; only the paths differ. When #33 lands on `dev`, this theme should
-point at `ui/assets/combat_sheet.png` and `ui/assets/fonts/simplified_gothic.otf` and the
-copies under `common/assets/` should go, so the project holds one of each.
+The dialogue and pause sheets (`ui/assets/dialogue_sheet.png` and `ui/assets/pause_sheet.png`)
+live alongside `ui/assets/combat_sheet.png` and `ui/assets/fonts/simplified_gothic.otf`,
+where vijit's screens (PR #33) also draw from. `game_theme.tres` points at those canonical
+`ui/assets/` paths and the duplicate copies previously under `common/assets/ui/` and
+`common/assets/fonts/` have been removed so the project holds one of each.
 
 The regions above were measured independently of his and came out the same, which is worth
 knowing before anyone "fixes" one set to match the other.
@@ -70,7 +70,7 @@ knowing before anyone "fixes" one set to match the other.
 
 ## Font
 
-CraftPix Simplified Gothic, `common/assets/fonts/simplified_gothic.otf`, at a design size
+CraftPix Simplified Gothic, `ui/assets/fonts/simplified_gothic.otf`, at a design size
 of 16. Antialiasing, hinting and subpixel positioning are all off and MSDF is off — each
 of them puts a pixel font between pixels — but none of that is set on the file: it comes
 from `importer_defaults/font_data_dynamic` in `project.godot`, so every font added later

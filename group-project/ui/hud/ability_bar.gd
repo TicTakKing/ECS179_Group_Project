@@ -9,6 +9,12 @@ extends HBoxContainer
 ## Nothing here duplicates the rules. A button is greyed out exactly when
 ## `TooltipText.is_payable()` says the command layer would refuse it, which is the pair of
 ## checks `AbilityCommand` itself makes.
+##
+## The bar can be driven without a mouse: its buttons carry a declared focus ring and the
+## first usable one takes the keyboard when a player turn starts. It gives the keyboard
+## back the moment the turn's decision leaves the bar, because `InputController` stands
+## down while any Control holds it -- a button left focused is a player who cannot move
+## the cell cursor, with nothing on screen to explain why. The menus hit this first.
 
 ## Emitted when the player arms an ability, or disarms with null.
 signal ability_armed(ability: AbilityData)
@@ -18,11 +24,18 @@ signal end_turn_pressed()
 
 var armed: AbilityData = null
 var _actor: Character = null
+var _combat: Node = null
 var _buttons: Array[AbilityButton] = []
 
 
 func _ready() -> void:
 	_end_turn.pressed.connect(func() -> void: end_turn_pressed.emit())
+
+
+func set_combat(combat: Node) -> void:
+	_combat = combat
+	for button in _buttons:
+		button.combat = combat
 
 
 ## Rebuilds the bar for `actor`. Null clears it, which is the state between turns and
@@ -44,6 +57,71 @@ func show_actor(actor: Character) -> void:
 	# empty loadout still needs the way out of its turn, which lives on this bar.
 	visible = actor != null
 	refresh()
+	_link_focus_ring()
+	# Whether anything should then *take* the keyboard depends on which device the player
+	# is holding, which the HUD asks `InputController`. The one half that is not a choice
+	# is the release: a bar with no actor has no button worth focusing, and focus left on a
+	# freed one stands the world's input down for the rest of the fight.
+	if actor == null:
+		release_keyboard()
+
+
+## Puts the keyboard on the first thing the actor can actually do. Greyed-out buttons are
+## skipped: Godot will not focus a disabled Button at all, so a turn whose first ability
+## is unaffordable would otherwise start with the focus nowhere, which reads as the bar
+## ignoring the pad.
+func focus_first() -> void:
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	for button in _buttons:
+		if not button.disabled:
+			button.grab_focus()
+			return
+	if _end_turn != null and not _end_turn.disabled:
+		_end_turn.grab_focus()
+
+
+## Hands the keyboard back to the world, so `InputController` starts accepting again. Only
+## ever releases focus this bar holds -- a menu that opened over the fight owns it instead,
+## and stealing it from there would leave that menu undriveable.
+func release_keyboard() -> void:
+	var holder := _keyboard_holder()
+	if holder != null:
+		holder.release_focus()
+
+
+## Whether one of this bar's own buttons currently has the keyboard. The caller needs this
+## to tell "the player is choosing an action" from "the player is pointing at the board",
+## which are the two halves of a turn and the two ends of the cancel toggle.
+func holds_keyboard() -> bool:
+	return _keyboard_holder() != null
+
+
+func _keyboard_holder() -> Control:
+	if not is_inside_tree():
+		return null
+	var holder := get_viewport().gui_get_focus_owner()
+	return holder if holder != null and is_ancestor_of(holder) else null
+
+
+## Every button gets its neighbours named rather than inheriting tree order. Two reasons:
+## the end-turn button is authored in the scene while the abilities are added in front of
+## it at runtime, so tree order is only accidentally the row order; and the ring wraps, so
+## holding a direction cannot walk focus off the end of the bar and out of the HUD.
+func _link_focus_ring() -> void:
+	var ring: Array[Button] = []
+	for button in _buttons:
+		ring.append(button)
+	if _end_turn != null:
+		ring.append(_end_turn)
+	for i in ring.size():
+		var previous := ring[(i - 1 + ring.size()) % ring.size()]
+		var next := ring[(i + 1) % ring.size()]
+		ring[i].focus_mode = Control.FOCUS_ALL
+		ring[i].focus_neighbor_left = ring[i].get_path_to(previous)
+		ring[i].focus_neighbor_right = ring[i].get_path_to(next)
+		ring[i].focus_previous = ring[i].get_path_to(previous)
+		ring[i].focus_next = ring[i].get_path_to(next)
 
 
 ## Re-reads what each button would cost and whether it could be paid. Called after every
@@ -52,15 +130,23 @@ func refresh() -> void:
 	# An armed ability whose cost has since been spent -- by a move, by the other action,
 	# by its last use -- must not stay armed: its button is greyed out and so cannot be
 	# clicked off, and a picked cell would go on taking the ability branch and failing.
-	if armed != null and not TooltipText.is_payable(armed, _actor):
+	var auto_disarmed := armed != null and not TooltipText.is_payable(armed, _actor)
+	if auto_disarmed:
 		armed = null
-		ability_armed.emit(null)
 	for button in _buttons:
 		button.refresh()
 		button.button_pressed = button.ability == armed
 	# Ending the turn is the one thing that is always allowed while it is yours, so it
 	# never greys out -- a player who has spent everything still needs the way out.
 	_end_turn.disabled = _actor == null
+	# Emit only after button disabled states are current, because listeners may grab focus
+	# onto the first non-disabled button when an ability disarms.
+	if auto_disarmed:
+		ability_armed.emit(null)
+	elif visible and _actor != null:
+		var holder := _keyboard_holder() as BaseButton
+		if holder != null and holder.disabled:
+			focus_first()
 
 
 ## Disarms without firing anything, for a cancel or a turn ending.
@@ -80,7 +166,7 @@ func _build_button(ability: AbilityData, actor: Character, index: int) -> Abilit
 	# button is in the tree.
 	add_child(button)
 	move_child(button, index)
-	button.setup(ability, actor)
+	button.setup(ability, actor, _combat)
 	button.pressed.connect(func() -> void: _toggle(ability))
 	return button
 

@@ -88,9 +88,25 @@ func _check_combat_hud() -> void:
 	_fits(hud.get_node("UnitInfo") as Control, "the unit info panel")
 	_fits(hud.get_node("Actions") as Control, "the ability bar")
 	# The panels must also not sit on top of each other, or one of them is unreadable.
+	var turn_order := (hud.get_node("TurnOrder") as Control).get_global_rect()
 	var info := (hud.get_node("UnitInfo") as Control).get_global_rect()
 	var actions := (hud.get_node("Actions") as Control).get_global_rect()
 	_expect(
 		not info.intersects(actions),
 		"the unit info panel and the ability bar do not overlap"
 	)
+	var reach: Dictionary[Vector2i, int] = combat.reachable_cells()
+	if not reach.is_empty():
+		var input := _main.get_node("InputController") as InputController
+		input.cell_hovered.emit(reach.keys()[0])
+		await get_tree().process_frame
+		var hover_control := hud.get_node("HoverInfo") as Control
+		_expect(hover_control.visible, "hover readout becomes visible when hovering a reachable cell")
+		_fits(hover_control, "the hover readout")
+		var hover_rect := hover_control.get_global_rect()
+		_expect(
+			not hover_rect.intersects(turn_order)
+			and not hover_rect.intersects(info)
+			and not hover_rect.intersects(actions),
+			"the hover readout does not overlap the turn order, unit info, or ability bar"
+		)

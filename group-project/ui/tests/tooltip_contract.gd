@@ -27,6 +27,7 @@ func _ready() -> void:
 	_check_payable()
 	_check_no_actor()
 	_check_refusals()
+	_check_freed_instances()
 	await _check_layout()
 	if _failures == 0:
 		print("tooltip contract: all checks passed")
@@ -218,6 +219,63 @@ func _check_refusals() -> void:
 			TooltipText.refusal(ability, spent) != "",
 			"cost %d has a refusal sentence" % cost
 		)
+
+	var combat_stub := CombatStub.new()
+	combat_stub.current_actor = archer
+	combat_stub.reason = "No target in range"
+	add_child(combat_stub)
+	_expect(
+		TooltipText.refusal(BOW, archer, combat_stub) == "No target in range"
+		and TooltipText.for_ability(BOW, archer, combat_stub).unavailable == "No target in range",
+		"when combat is provided for its current_actor, refusal uses why_not()"
+	)
+	var bystander := _actor(MAGE)
+	_expect(
+		TooltipText.refusal(BOW, bystander, combat_stub) == "",
+		"when actor is not combat.current_actor, refusal falls back to standalone checks"
+	)
+	combat_stub.queue_free()
+
+
+class CombatStub extends Node:
+	var current_actor: Character = null
+	var reason: String = ""
+
+	func why_not(_ability: AbilityData) -> String:
+		return reason
+
+
+func _check_freed_instances() -> void:
+	print("-- freed actor or combat never crashes")
+	var live_archer := _actor(ARCHER)
+	var freed_actor := _actor(ARCHER)
+	var freed_combat := CombatStub.new()
+	freed_combat.current_actor = freed_actor
+	freed_combat.reason = "Should not be read"
+	add_child(freed_combat)
+	freed_actor.free()
+	freed_combat.free()
+	_expect(
+		not TooltipText.is_payable(BOW, freed_actor),
+		"is_payable() returns false for a freed actor"
+	)
+	_expect(
+		TooltipText.refusal(BOW, freed_actor) == "",
+		"refusal() returns empty for a freed actor"
+	)
+	_expect(
+		TooltipText.refusal(BOW, freed_actor, freed_combat) == "",
+		"refusal() returns empty for freed actor and freed combat"
+	)
+	_expect(
+		TooltipText.refusal(BOW, live_archer, freed_combat) == "",
+		"refusal() ignores a freed combat node and falls back to standalone checks"
+	)
+	var lines := TooltipText.for_ability(BOW, freed_actor, freed_combat)
+	_expect(
+		lines.name == "Bow" and lines.unavailable == "",
+		"for_ability() composes safely with freed actor and freed combat"
+	)
 
 
 func _check_layout() -> void:

@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3 uid="uid://dccuhqxjdda4f"]
+[gd_scene load_steps=12 format=3 uid="uid://dccuhqxjdda4f"]
 
 [ext_resource type="Script" path="res://common/scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" uid="uid://b018wjslgodn2" path="res://levels/world.tscn" id="1_o2jl6"]
@@ -10,6 +10,7 @@
 [ext_resource type="PackedScene" uid="uid://b2jx9wq0ktn3v" path="res://ui/hud/combat_hud.tscn" id="9_combat_hud"]
 [ext_resource type="PackedScene" path="res://ui/menus.tscn" id="7_menus"]
 [ext_resource type="Script" path="res://ui/dialogue/dialogue_box.gd" id="8_dialogue_box"]
+[ext_resource type="PackedScene" path="res://ui/party/party_hud.tscn" id="10_party_hud"]
 
 [node name="Main" type="Node" unique_id=415875837]
 script = ExtResource("1_main")
@@ -39,6 +40,9 @@ mouse_filter = 2
 script = ExtResource("8_dialogue_box")
 
 [node name="CombatHud" parent="UI" instance=ExtResource("9_combat_hud")]
+drive_player_turns = true
+
+[node name="PartyHud" parent="UI" instance=ExtResource("10_party_hud")]
 
 [node name="Menus" parent="UI" instance=ExtResource("7_menus")]
 
