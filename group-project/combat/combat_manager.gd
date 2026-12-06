@@ -149,6 +149,21 @@ func use_ability(ability: AbilityData, target: Character) -> bool:
 	return true
 
 
+func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
+	if not can_target_cell(ability, cell):
+		return false
+	var command := AbilityCommandScript.new(current_actor, null, ability, cell, _candidates(ability))
+	if not _run_player_command(command):
+		return false
+	_move_history.clear()
+	return true
+
+
+func can_target_cell(ability: AbilityData, cell: Vector2i) -> bool:
+	return _is_player_turn() and ability != null and current_actor.can_pay(ability.cost) \
+		and current_actor.data.can_use(ability) and ability.can_aim_at_cell(current_actor.cell, cell, Pathfinder)
+
+
 ## Puts the current fighter back where they were before their last move, refunding the steps.
 ## Only moves since their last ability can be undone.
 func undo_move() -> bool:
@@ -220,6 +235,12 @@ func why_not(ability: AbilityData) -> String:
 				return "Needs your action and bonus action"
 	if not current_actor.data.can_use(ability):
 		return "No uses left"
+	if ability.target == AbilityData.Target.CELL:
+		for y in range(-ability.max_range, ability.max_range + 1):
+			for x in range(-ability.max_range, ability.max_range + 1):
+				if ability.can_aim_at_cell(current_actor.cell, current_actor.cell + Vector2i(x, y), Pathfinder):
+					return ""
+		return "No cell in range"
 	if targets_for(ability).is_empty():
 		return "No target in range"
 	return ""
@@ -233,7 +254,7 @@ func _candidates(ability: AbilityData) -> Array[Character]:
 			return [current_actor] as Array[Character]
 		AbilityData.Target.ALLY:
 			return own
-		AbilityData.Target.ENEMY:
+		AbilityData.Target.ENEMY, AbilityData.Target.CELL:
 			return other
 	return _all_combatants()
 

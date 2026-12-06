@@ -1,0 +1,13 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://mo5163d6cbpb"
+path="res://.godot/imported/generation_template.exr-71d5578472a3021c59f81e124b274342.image"
+
+[deps]
+
+source_file="res://levels/dungeon/generation_template.exr"
+dest_files=["res://.godot/imported/generation_template.exr-71d5578472a3021c59f81e124b274342.image"]
+
+[params]

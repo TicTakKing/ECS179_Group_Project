@@ -287,6 +287,7 @@ func _check_main_scene_integration() -> void:
 		await get_tree().process_frame
 		return
 
+	GameManager.change_state(GameManager.State.EXPLORATION)
 	# Place a probe Button on main.tscn's UI layer to verify real pointer hit-testing.
 	var probe := Button.new()
 	probe.name = "TransitionClickProbe"

@@ -30,8 +30,12 @@ var _made: Array[Character] = []
 func run(tree: SceneTree) -> int:
 	_tree = tree
 	await _tree.process_frame
-	_paths = _tree.root.get_node("Pathfinder")
-	AIPortScript = load("res://combat/ai_port.gd")
+	_paths = _tree.root.get_node_or_null("Pathfinder")
+	AIPortScript = load("res://combat/ai_port.gd") as GDScript
+	if (_paths == null or not _paths.has_method("has_clear_line")
+			or AIPortScript == null or not AIPortScript.can_instantiate()):
+		push_error("AI tests require working Pathfinder and AIPort scripts")
+		return 1
 	_test_reachable_respects_range_and_walls()
 	_test_path_goes_around_walls()
 	_test_attacks_most_wounded_in_reach()

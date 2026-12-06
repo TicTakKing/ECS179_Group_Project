@@ -9,9 +9,12 @@ extends Node3D
 
 signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
+signal ability_impact_presented(hp_delta: int, lethal: bool)
 
 
 var data: PartyMemberData
+## Set by the combat animator during an ability. Direct damage and healing leave it unset.
+var ability_impact_hp_before: int = -1
 ## Grid cell for pathfinding / AI. While `grid` is set, every change keeps the grid's
 ## occupant registry in step, so "who is on this cell" can never go stale.
 var cell: Vector2i = Vector2i.ZERO:

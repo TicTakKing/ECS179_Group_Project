@@ -13,6 +13,8 @@
 extends Node
 
 const MAIN := preload("res://common/scenes/main.tscn")
+const BOW: AbilityData = preload("res://combat/abilities/bow.tres")
+const FIREBALL: AbilityData = preload("res://combat/abilities/fireball.tres")
 const SWORD: AbilityData = preload("res://combat/abilities/sword.tres")
 const POTION: AbilityData = preload("res://combat/abilities/health_potion.tres")
 ## A fight that stalls would otherwise hang the run forever.
@@ -33,6 +35,7 @@ func _ready() -> void:
 	add_child(_main)
 	_combat = _main.get_node("Combat")
 	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.EXPLORATION)
 
 	_expect(not _hud.visible, "the HUD is not up outside combat")
 	_expect(
@@ -53,9 +56,11 @@ func _ready() -> void:
 	_check_target_sides()
 	_check_armed_follows_the_rules()
 	_check_hover_feedback()
+	_check_hover_line_of_sight()
 	await _check_end_turn()
 	if await _wait_for_player_turn():
 		await _check_targeting()
+		await _check_fireball()
 	_finish()
 
 
@@ -169,6 +174,15 @@ func _check_turn_order() -> void:
 			marked += 1
 	_expect(marked == 0, "with nobody acting, no entry is marked as acting")
 	bar.mark_current(_hero())
+	var active_entry := bar.get_child(combatants.find(_hero())) as Control
+	var turn_tooltip := bar._make_custom_tooltip(str(active_entry.get_instance_id())) as GameTooltip
+	var turn_lines: TooltipText.Lines = turn_tooltip.refresh.call()
+	_expect(
+		turn_lines.name == (active_entry.get_node("Name") as Label).text
+		and turn_lines.description == "Current turn",
+		"the turn marker tooltip names the actor and explains the marker"
+	)
+	turn_tooltip.free()
 	# The queue is a round robin, so a combatant's place in it is also its progress through
 	# the round. The markers have to say so, or the bar shows an order without a position.
 	var current := -1
@@ -241,6 +255,9 @@ func _check_unit_info() -> void:
 	print("-- the panel reads the actor, not a copy of it")
 	var hero := _hero()
 	var hp := _hud.get_node("UnitInfo/Fields/Hp") as Label
+	var fields := hp.get_parent() as UnitInfoPanel
+	var health_tooltip := fields._make_custom_tooltip("Hp") as GameTooltip
+	_expect(fields.get_tooltip(hp.get_rect().get_center()) == "Hp", "hovering HP selects its tooltip")
 	_expect(
 		hp.text == "HP %d/%d" % [hero.data.hp, hero.data.max_hp],
 		"HP is whatever the fighter's own data says (%s)" % hp.text
@@ -256,6 +273,12 @@ func _check_unit_info() -> void:
 		hp.text == "HP %d/%d" % [hero.data.hp, hero.data.max_hp],
 		"damage lands on the panel through hp_changed, not a poll"
 	)
+	var health_lines: TooltipText.Lines = health_tooltip.refresh.call()
+	_expect(
+		health_lines.figures_text() == "%d / %d HP" % [hero.data.hp, hero.data.max_hp],
+		"the open health tooltip reads the fighter after damage"
+	)
+	health_tooltip.free()
 
 
 func _check_bar_reflects_the_rules() -> void:
@@ -559,6 +582,10 @@ func _check_targeting() -> void:
 	_expect(enemy.data.hp == before_hp, "an out-of-reach swing lands nothing")
 	_expect(hero.has_action, "and spends nothing")
 	_expect(_bar().armed == SWORD, "and leaves the ability armed, since nothing was decided")
+	_expect(_hud.hover_text() == "Sword: out of range", "and the rejection explains the range limit")
+	_hud._on_cell_selected(hero.cell)
+	_expect(_hud.hover_text() == "Sword: choose an enemy" and _bar().armed == SWORD,
+		"an ally click explains the required side without disarming")
 
 	# Walk into reach. Nothing armed would have moved; with something armed, a move needs
 	# the ability dropped first, which is what cancel is for.
@@ -574,42 +601,153 @@ func _check_targeting() -> void:
 		"and the panel follows it without being told (%s)" % resources.text
 	)
 
+	# Make the last blow deterministic. The prior move still has animation work queued.
+	enemy.data.hp = 1
 	sword_button.emit_signal("pressed")
-	before_hp = enemy.data.hp
-	_hud._on_cell_selected(enemy.cell)
-	_expect(enemy.data.hp < before_hp or enemy.is_knocked_out(), "in reach, the swing lands")
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	var input := _main.get_node("InputController") as InputController
+	var sprite := enemy.visuals.sprite
+	var body_top := sprite.global_position + Vector3.UP * (
+		IsoMetrics.sprite_size(sprite.footprint_px()).y * 0.85
+	)
+	var pointer := IsoMetrics.camera_to_screen(
+		camera.unproject_position(body_top), viewport.get_visible_rect().size,
+	)
+	_expect(input._cell_at_screen(pointer) != enemy.cell,
+		"the enemy's upper body appears over a different floor cell")
+	var motion := InputEventMouseMotion.new()
+	motion.position = pointer
+	viewport.push_input(motion, true)
+	_expect(_hud.hover_text().begins_with("Sword -> "),
+		"hovering the visible body previews the enemy despite its projected floor cell")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = pointer
+	click.pressed = true
+	viewport.push_input(click, true)
+	_expect(enemy.is_knocked_out(), "in reach, the swing defeats the last enemy")
 	_expect(not hero.has_action, "and the action is spent")
 	_expect(_bar().armed == null, "a landed ability disarms")
-	_expect(
-		sword_button.disabled,
-		"and its button greys out, because use_ability would now refuse it"
+	_expect(sword_button.disabled, "the spent sword action greys out its button")
+	_expect(_combat.pace_to_animations and GameManager.is_state(GameManager.State.COMBAT),
+		"combat remains on screen to play the finishing animations")
+	_expect(_combat.current_actor == null and not _bar().visible,
+		"the player controls close as soon as the finishing blow ends the turn")
+	_expect(_focus_owner() == null,
+		"nothing holds the keyboard during the finishing animations (got %s)" % _focus_name())
+
+
+func _check_fireball() -> void:
+	print("-- target an empty cell with Fireball")
+	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while GameManager.is_state(GameManager.State.COMBAT) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not GameManager.is_state(GameManager.State.EXPLORATION):
+		_fail("the first encounter must finish before checking Fireball")
+		return
+	var member := CharacterDefinition.find(&"vella").create_member()
+	member.stats = member.stats.duplicate() as CharacterStats
+	member.stats.dexterity = 100
+	PartyManager.add_member(member)
+	EventBus.encounter_started.emit(EncounterData.pack(&"splash_probe", [
+		EncounterData.SLIME_CHARACTER, EncounterData.SLIME_CHARACTER, EncounterData.SLIME_CHARACTER,
+	]).to_dict())
+	deadline = Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	var mage: Character = null
+	while Time.get_ticks_msec() < deadline and GameManager.is_state(GameManager.State.COMBAT):
+		await get_tree().process_frame
+		var actor := _hero()
+		if actor == null or not actor.is_player_side:
+			continue
+		if actor.data.id == &"vella":
+			mage = actor
+			break
+		_combat.end_turn()
+	if mage == null:
+		_fail("the mage must get a turn before Fireball can be checked")
+		return
+	var defenders: Array[Character] = []
+	var ally: Character = null
+	for actor: Character in _combat.turn_order():
+		if not actor.is_player_side:
+			defenders.append(actor)
+		elif actor != mage:
+			ally = actor
+	if ally == null or defenders.size() != 3:
+		_fail("the Fireball test needs an ally and three enemies")
+		return
+	var center := Vector2i(3, 0)
+	var wall := Vector2i(1, 0)
+	mage.cell = Vector2i.ZERO
+	ally.cell = center + Vector2i.UP
+	defenders[0].cell = center + Vector2i.DOWN
+	defenders[1].cell = center + Vector2i.ONE
+	defenders[2].cell = center + Vector2i(0, 2)
+	for defender in defenders:
+		defender.data.hp = 100
+	var ally_hp := ally.data.hp
+	var fireball_button: AbilityButton = null
+	for button in _buttons():
+		if button.ability == FIREBALL:
+			fireball_button = button
+	if fireball_button == null:
+		_fail("the mage's Fireball button must be visible")
+		return
+	fireball_button.emit_signal("pressed")
+	var grid := Pathfinder.get_grid()
+	grid.set_terrain(wall, TileType.Id.WALL)
+	_click_floor(center)
+	_expect(_hud.hover_text() == "Fireball: line of sight blocked" and _bar().armed == FIREBALL,
+		"a wall between the mage and the center refuses the cast and leaves it armed")
+	_expect(mage.data.uses_left[FIREBALL] == 1 and mage.has_action and mage.has_bonus_action,
+		"a blocked cast spends nothing")
+	grid.set_terrain(wall, TileType.Id.FLOOR)
+	var rolls: Array[Roll] = []
+	var on_roll := func(actor: Node, ability: Resource, roll: Roll) -> void:
+		if actor == mage and ability == FIREBALL:
+			rolls.append(roll)
+	var impact_frames: Array[int] = []
+	var on_hit := func(actor: Node, _target: Node, ability: AbilityData, _amount: int) -> void:
+		if actor == mage and ability == FIREBALL:
+			impact_frames.append(Engine.get_process_frames())
+	EventBus.ability_rolled.connect(on_roll)
+	_combat.animator.hit_landed.connect(on_hit)
+	_click_floor(center)
+	EventBus.ability_rolled.disconnect(on_roll)
+	_expect(rolls.size() == 1, "a real click on the empty center rolls Fireball once")
+	if rolls.size() == 1:
+		for i in 2:
+			var defender := defenders[i]
+			_expect(defender.data.hp == 100 - defender.data.stats.damage_taken(rolls[0].total),
+				"enemy %d in the splash takes the same roll through its own armor" % (i + 1))
+	_expect(ally.data.hp == ally_hp and defenders[2].data.hp == 100,
+		"adjacent allies and enemies outside the area are unharmed")
+	_expect(not mage.has_action and not mage.has_bonus_action and mage.data.uses_left[FIREBALL] == 0
+		and _bar().armed == null,
+		"the cast spends both actions and one use, then disarms")
+	deadline = Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while _combat.animator.is_playing() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	_combat.animator.hit_landed.disconnect(on_hit)
+	_expect(impact_frames.size() == 2 and impact_frames[0] == impact_frames[1],
+		"one cast animation lands feedback for both enemies on the same frame")
+
+
+func _click_floor(cell: Vector2i) -> void:
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	var pointer := IsoMetrics.camera_to_screen(
+		camera.unproject_position(IsoMetrics.cell_to_world(cell)), viewport.get_visible_rect().size
 	)
-	# The whole turn was spent on the board, so this is the press that would otherwise
-	# leave a pad player stranded there with the turn still running. A sword that killed
-	# the last enemy is the other case: CombatManager ends the turn immediately (`current_actor`
-	# becomes null while TURN_DELAY_SEC ticks down to `_finish`), and nothing should hold
-	# the keyboard at all.
-	if _combat.current_actor == hero and GameManager.is_state(GameManager.State.COMBAT):
-		# On a button the player can still press, rather than on one particular button:
-		# the swing has just greyed out the sword, and which ability is left depends on
-		# what the turn had already spent.
-		var holder := _focus_owner()
-		_expect(
-			holder != null and _bar().is_ancestor_of(holder) and not (holder as Button).disabled,
-			"and the keyboard comes back to a button that can still be pressed, so the turn can be ended (got %s, %s)"
-				% [_focus_name(), _bar_state()]
-		)
-	else:
-		_expect(
-			_focus_owner() == null,
-			"and the swing ended the turn, so nothing is left holding the keyboard (got %s)"
-				% [_focus_name()]
-		)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = pointer
+	click.pressed = true
+	viewport.push_input(click, true)
 
 
-## An ability aimed at an enemy must not land on an ally, and one aimed at yourself must
-## not land on anyone else. `AbilityCommand` checks neither, so if the HUD resolved a cell
-## to whoever happened to be standing on it, an armed sword would hit a party member.
+## The HUD filters single-fighter targets by side before handing them to the command.
 func _check_target_sides() -> void:
 	print("-- a cell resolves to a target the ability will accept")
 	var hero := _hero()
@@ -796,6 +934,29 @@ func _check_hover_feedback() -> void:
 			GameManager.resume_from_pause()
 		_hud._on_cancel()
 		input.hover_cleared.emit()
+
+
+func _check_hover_line_of_sight() -> void:
+	var actor := _hero()
+	var enemy := _enemy()
+	_expect(enemy != null, "the line-of-sight check has a target")
+	if enemy == null:
+		return
+	var original_cell := enemy.cell
+	var original_grid := Pathfinder.get_grid()
+	var grid := GridModel.new(Rect2i(actor.cell, Vector2i(3, 1)))
+	var middle := actor.cell + Vector2i.RIGHT
+	enemy.cell = middle + Vector2i.RIGHT
+	Pathfinder.set_grid(grid)
+	_expect(_hud._target_for(BOW, enemy.cell) == enemy, "the bow can target along open floor")
+	grid.set_terrain(middle, TileType.Id.WALL)
+	_expect(_hud._target_for(BOW, enemy.cell) == null, "a wall removes the enemy from bow targets")
+	_expect(
+		_hud._armed_hover_readout(BOW, enemy.cell)[0] == "Bow: line of sight blocked",
+		"hover explains why the in-range enemy cannot be targeted"
+	)
+	enemy.cell = original_cell
+	Pathfinder.set_grid(original_grid)
 
 
 ## A walkable, unoccupied cell next to `cell`, or null. Returns the cell itself rather than

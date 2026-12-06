@@ -47,6 +47,7 @@ var _stat_labels: Array = []  # one Array[Label] per slot
 var _members: Array[PartyMemberData] = []
 var _open_slot := -1
 var _tween: Tween
+var _closing_box: TextureRect
 
 
 func _ready() -> void:
@@ -96,16 +97,18 @@ func open(slot: int) -> void:
 
 
 func close(animate := true) -> void:
+	if not animate:
+		_stop_slide()
 	if _open_slot < 0:
 		return
 	var box := _boxes[_open_slot]
 	_open_slot = -1
 	if not animate:
-		if _tween:
-			_tween.kill()
+		box.position.y = STRIP_Y
 		box.visible = false
 		return
-	_slide(box, STRIP_Y).tween_callback(func(): box.visible = false)
+	_slide(box, STRIP_Y).tween_callback(_finish_close)
+	_closing_box = box
 
 
 ## Hover is checked by position rather than mouse_entered/exited, because the big box slides
@@ -131,11 +134,24 @@ func _slot_rect(slot: int) -> Rect2:
 
 
 func _slide(box: TextureRect, to_y: float) -> Tween:
-	if _tween:
-		_tween.kill()
+	_stop_slide()
 	_tween = create_tween()
 	_tween.tween_property(box, "position:y", to_y, SLIDE_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	return _tween
+
+
+func _stop_slide() -> void:
+	if _tween:
+		_tween.kill()
+		_tween = null
+	_finish_close()
+
+
+func _finish_close() -> void:
+	if _closing_box:
+		_closing_box.position.y = STRIP_Y
+		_closing_box.visible = false
+		_closing_box = null
 
 
 func _on_visibility_changed() -> void:

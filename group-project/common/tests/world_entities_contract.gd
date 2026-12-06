@@ -1,0 +1,246 @@
+extends Node
+
+const MAIN := preload("res://common/scenes/main.tscn")
+
+var _failures := 0
+var _fights: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	run.call_deferred()
+
+
+func run() -> void:
+	get_tree().create_timer(5.0).timeout.connect(func() -> void:
+		push_error("World entities contract timed out")
+		get_tree().quit(1)
+	)
+	var main := MAIN.instantiate()
+	add_child(main)
+	var world := main.get_node("World")
+	var input := main.get_node("InputController") as InputController
+	var mover := world.get_node("UnitMover") as UnitMover
+	var world_entities := world.get_node("WorldEntities")
+	var tiles := world.get_node("TileController") as TileController
+	var hero := world.get_node("Characters/Hero") as ExplorationCharacter
+	var party_follow := world.get_node("PartyFollow") as PartyFollow
+	var dialogue := main.get_node("DialogueRunner")
+	var combat := main.get_node("Combat")
+	combat.pace_to_animations = false # This contract forces outcomes independently of animation timing.
+	mover.seconds_per_step = 0.01
+	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
+
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	_check_class_art(hero, "hero")
+	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
+	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
+	_check_class_art(world_entities._npcs[Vector2i(14, 8)], "mage")
+	_expect(world_entities._encounters.size() == 2, "the authored floor has two regular encounters")
+	for encounter_marker in world_entities._encounters.values():
+		_check_class_art(encounter_marker, "m_enemy")
+	_check_class_art(world_entities._boss, "m_enemy")
+	_expect(world_entities._boss.artwork_scale > 1.0, "the boss has a larger exploration sprite")
+	var mixed := EncounterData.spitter_pack()
+	var solo_pool := EncounterData.regular_pool().slice(0, 3)
+	_expect(mixed.id == &"spitter_pack" and mixed.enemies.size() == 2
+		and mixed.enemies.any(func(enemy: Dictionary) -> bool:
+			return enemy.get("character") == EncounterData.SPITTER_CHARACTER)
+		and solo_pool.any(func(encounter: EncounterData) -> bool: return encounter.id == mixed.id),
+		"the named fallback adds a Spitter and is eligible for a solo hero")
+	var marker := world_entities._encounters.values()[0] as ExplorationCharacter
+	var marker_label := world_entities._labels[marker] as Label
+	_expect(marker_label.theme_type_variation == &"WorldLabel"
+		and not marker_label.has_theme_font_size_override(&"font_size")
+		and marker_label.get_theme_constant(&"outline_size") == 3,
+		"world markers inherit their font size and outline from the theme")
+	_click(input, Vector2i(11, 6))
+	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "preview Rook opens dialogue")
+	dialogue.choose_recruit()
+	_expect(PartyManager.members.size() == 2, "recruitment adds Rook to the party")
+	_expect(party_follow.followers.size() == 2, "recruited Rook follows the hero")
+	_click(input, Vector2i(11, 6))
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "recruited Rook no longer triggers dialogue")
+	_click(input, Vector2i(13, 6))
+	dialogue.choose_recruit()
+	_expect(party_follow.followers.size() == 3, "recruited Mira follows the hero")
+	_check_class_art(party_follow.followers[-1], "healer")
+
+	var partial := DungeonData.new()
+	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2)]
+	partial.player_spawn = Vector2i(1, 0)
+	partial.encounter_cells = [Vector2i(1, 2)]
+	GameManager.load_dungeon(partial)
+	await get_tree().process_frame
+	_expect(world.get_node_or_null("Characters/Boss") == null,
+		"partial dungeon data does not add a boss at its default coordinate")
+	var parking: Array[Vector2i] = []
+	for follower in party_follow.followers:
+		parking.append(follower.cell)
+	_expect(parking.size() == 2 and parking[0] != parking[1]
+		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
+		"both followers park in distinct reachable cells without using the encounter")
+	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
+
+	var terrain := DungeonData.new()
+	for x in range(7):
+		terrain.walkable_cells.append(Vector2i(x, 0))
+	GameManager.load_dungeon(terrain)
+	await get_tree().process_frame
+	_expect(world_entities._encounters.has(Vector2i(4, 0))
+		and world_entities._encounters.has(Vector2i(5, 0)) and world_entities._boss.cell == Vector2i(6, 0),
+		"terrain-only layouts have two distinct encounters before the boss when space permits")
+
+	var data := DungeonData.new()
+	data.seed_value = 1
+	for y in range(3):
+		for x in range(8):
+			data.walkable_cells.append(Vector2i(x, y))
+	data.player_spawn = Vector2i(1, 1)
+	data.npc_spawns = [{"id": &"mira", "cell": Vector2i(2, 0)}, {"id": &"vella", "cell": Vector2i(5, 0)}]
+	data.encounter_cells = [Vector2i(4, 1), Vector2i(6, 1)]
+	data.boss_cell = Vector2i(7, 1)
+	GameManager.load_dungeon(data)
+	await get_tree().process_frame
+
+	_expect(tiles.model.occupant_at(data.player_spawn) == hero, "hero registers at the authored spawn")
+	_expect(party_follow.followers.size() == 2 and tiles.model.has_occupant(party_follow.followers[0])
+		and tiles.model.has_occupant(party_follow.followers[1]),
+		"both recruited followers are placed and the placeholder follower is removed")
+	_expect(world.get_node_or_null("Characters/Enemy") == null, "the placeholder enemy is removed")
+	var fight_label := world_entities._labels[world_entities._encounters[data.encounter_cells[0]]] as Label
+	for cell in data.encounter_cells:
+		_check_class_art(world_entities._encounters[cell], "m_enemy")
+		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
+	_check_class_art(world_entities._boss, "m_enemy")
+	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
+	_expect(world_entities._labels[hero].text == "Hero" and fight_label.text == "Fight",
+		"the hero and encounter use distinct world labels")
+	await _check_concurrent_party_input(mover, hero, party_follow.followers)
+	GameManager.load_dungeon(data)
+	await get_tree().process_frame
+
+	_click(input, Vector2i(5, 0))
+	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "generated Vella opens dialogue")
+	dialogue.advance()
+	dialogue.choose(1)
+	_expect(GameManager.is_state(GameManager.State.COMBAT), "choosing to fight Vella starts combat")
+	var vella := CharacterDefinition.find(&"vella")
+	var hostile_vella: Character = combat._enemies[0] if combat._enemies.size() == 1 else null
+	_expect(vella != null and hostile_vella != null and hostile_vella.data.id == vella.id
+		and hostile_vella.data.stats == vella.stats and hostile_vella.data.visual == vella.visual
+		and is_instance_valid(hostile_vella.visuals), "hostile Vella keeps her stats and mounted visual")
+	combat._finish(true)
+	await get_tree().process_frame
+	_expect(not tiles.model.is_occupied(Vector2i(5, 0)), "a defeated NPC is removed from the grid")
+	_click(input, Vector2i(5, 0))
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "defeated Vella can no longer open dialogue")
+
+	_click(input, hero.cell)
+	_click(input, Vector2i(4, 1))
+	await mover.move_finished
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(4, 1),
+		"the route stops when the hero steps on an encounter")
+	combat._finish(false)
+	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat enters Game Over")
+	main.request_retry()
+	_expect(_fights.size() == 3 and _fights[1] == _fights[2], "retry starts the original encounter")
+	combat._finish(true)
+	await get_tree().process_frame
+	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
+
+	_click(input, hero.cell)
+	_click(input, data.encounter_cells[1])
+	await mover.move_finished
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == data.encounter_cells[1],
+		"a second ordinary encounter starts through movement")
+	var enemy_types := {}
+	if _fights.size() == 4:
+		for fight in [_fights[1], _fights[3]]:
+			for enemy in fight.get("enemies", []):
+				var definition := enemy.get("character") as CharacterDefinition
+				if definition != null:
+					enemy_types[definition.id] = true
+	_expect(enemy_types.size() >= 2, "the ordinary encounters expose multiple enemy types")
+	combat._finish(true)
+	await get_tree().process_frame
+
+	_click(input, hero.cell)
+	_click(input, data.boss_cell)
+	await mover.move_finished
+	_expect(_fights.size() == 5 and _fights[-1].get("is_boss", false),
+		"stepping onto the boss cell starts a boss encounter")
+	combat._finish(true, true)
+	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")
+	print("World entities contract: %d failures" % _failures)
+	get_tree().quit(1 if _failures else 0)
+
+
+func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
+	var artwork := body.get_node(^"Artwork") as AnimatedSprite2D
+	for state in ["idle", "walk"]:
+		for facing in ["down", "left", "right", "up"]:
+			var clip := StringName("%s_%s" % [state, facing])
+			var frame := artwork.sprite_frames.get_frame_texture(clip, 0) as AtlasTexture
+			_expect(frame != null and frame.atlas.resource_path.get_file() == "%s_%s.png" % [sheet_prefix, state],
+				"%s uses %s art for %s" % [body.name, sheet_prefix, clip])
+	# Ending a walk away from the camera must never play the transparent idle padding.
+	var frames := artwork.sprite_frames
+	var up_frame_count := frames.get_frame_count(&"idle_up")
+	_expect(up_frame_count == 4, "%s has four up-facing idle frames" % body.name)
+	var first_frame := frames.get_frame_texture(&"idle_up", 0) as AtlasTexture
+	if first_frame != null:
+		var sheet := first_frame.atlas.get_image()
+		for index in up_frame_count:
+			var frame := frames.get_frame_texture(&"idle_up", index) as AtlasTexture
+			_expect(not sheet.get_region(Rect2i(frame.region)).is_invisible(),
+				"%s up-facing idle frame %d contains artwork" % [body.name, index])
+
+
+func _check_concurrent_party_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:
+	if followers.size() != 2:
+		return
+	var ally := followers[0] as ExplorationCharacter
+	var other := followers[1] as ExplorationCharacter
+	ally.cell = Vector2i(5, 2)
+	other.cell = Vector2i(4, 2)
+	var speed := mover.seconds_per_step
+	mover.seconds_per_step = 0.15
+	_click_visible_cell(hero.cell)
+	_click_visible_cell(Vector2i(3, 2))
+	await get_tree().process_frame
+	_click_visible_cell(ally.cell)
+	_click_visible_cell(Vector2i(6, 2))
+	await get_tree().process_frame
+	_expect(mover.selected() == ally and mover.is_walking(hero) and mover.is_walking(ally),
+		"mouse input selects and moves an ally during the hero's walk")
+	while mover.is_walking(hero) or mover.is_walking(ally):
+		await get_tree().process_frame
+		if hero.cell == ally.cell or hero.cell == other.cell or ally.cell == other.cell:
+			_expect(false, "the party never shares a cell during concurrent walks")
+			break
+	await get_tree().create_timer(mover.seconds_per_step * 2).timeout
+	_expect(hero.cell == Vector2i(3, 2) and ally.cell == Vector2i(6, 2),
+		"both commands reach their destinations without overlap")
+	mover.seconds_per_step = speed
+
+
+func _click_visible_cell(cell: Vector2i) -> void:
+	var viewport := get_viewport()
+	var projected := viewport.get_camera_3d().unproject_position(IsoMetrics.cell_to_world(cell))
+	var screen := IsoMetrics.camera_to_screen(projected, viewport.get_visible_rect().size)
+	for pressed: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		click.position = screen
+		Input.parse_input_event(click)
+
+
+func _click(input: InputController, cell: Vector2i) -> void:
+	input.cell_selected.emit(cell)
+
+
+func _expect(passed: bool, message: String) -> void:
+	if not passed:
+		_failures += 1
+		push_error(message)

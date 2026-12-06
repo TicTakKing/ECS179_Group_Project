@@ -246,8 +246,9 @@ func _check_scene_wiring() -> void:
 
 	var world_renderer := world.get_node(^"GridRenderer") as GridRenderer
 	var world_mat := world_renderer.material_override as ShaderMaterial
-	var hero := world.get_node(^"Characters/Hero") as Billboard
-	var hero_mat := hero.material_override as ShaderMaterial
+	var lighting_probe := Billboard.new()
+	world.add_child(lighting_probe)
+	var probe_mat := lighting_probe.material_override as ShaderMaterial
 
 	_expect(
 		world_mat != null and world_mat.get_shader_parameter(&"occluder_tex") is ImageTexture,
@@ -263,9 +264,9 @@ func _check_scene_wiring() -> void:
 		"world GridRenderer receives non-zero torch_count"
 	)
 	_expect(
-		hero_mat != null and hero_mat.get_shader_parameter(&"occluder_tex") is ImageTexture
-		and int(hero_mat.get_shader_parameter(&"torch_count")) > 0,
-		"world Hero Billboard receives active occluder_tex and torches"
+		probe_mat != null and probe_mat.get_shader_parameter(&"occluder_tex") is ImageTexture
+		and int(probe_mat.get_shader_parameter(&"torch_count")) > 0,
+		"the test Billboard receives active occluder_tex and torches"
 	)
 
 	# Instantiate combat alongside world and take a larger board; world's GridRenderer must keep
@@ -296,7 +297,7 @@ func _check_scene_wiring() -> void:
 		"world GridRenderer retains its own occluder_tex while combat is active"
 	)
 	_expect(
-		hero_mat.get_shader_parameter(&"occluder_tex") == ShaderLighting.get_occluder_texture(),
+		probe_mat.get_shader_parameter(&"occluder_tex") == ShaderLighting.get_occluder_texture(),
 		"Billboard tracks active ShaderLighting occluder_tex"
 	)
 
@@ -576,7 +577,6 @@ func _check_billboard_lighting() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://common/shaders/billboard_sprite.gdshader")
 	mat.set_shader_parameter(&"albedo", _solid_tex(Color(0.6, 0.6, 0.6)))
-	mat.set_shader_parameter(&"camera_right", Vector3.RIGHT)
 	mat.set_shader_parameter(&"shape", 1.0)
 	mat.set_shader_parameter(&"rim_strength", 0.0)
 
@@ -649,6 +649,13 @@ func _check_billboard_lighting() -> void:
 		flash_px.g > 0.85 and flash_px.r < 0.35,
 		"billboard hit_flash overrides torch emission with flash_color (%s)" % flash_px
 	)
+
+	# Orbit 90 degrees around the sprite. A card stuck facing world +Z is edge-on here.
+	cam.position = Vector3(10.0, 10.5, 0.0)
+	cam.rotation.y = PI * 0.5
+	await _settle_viewport()
+	var yaw_px := vp.get_texture().get_image().get_pixel(48, 64)
+	_expect(yaw_px.g > 0.85, "billboard stays wide at 90-degree camera yaw (%s)" % yaw_px)
 
 	vp.queue_free()
 	await get_tree().process_frame

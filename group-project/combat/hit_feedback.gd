@@ -263,6 +263,9 @@ func _watch_character(node: Node) -> void:
 	var hp_cb := _on_character_hp_changed.bind(character)
 	if not character.hp_changed.is_connected(hp_cb):
 		character.hp_changed.connect(hp_cb)
+	var impact_cb := _on_ability_impact_presented.bind(character)
+	if not character.ability_impact_presented.is_connected(impact_cb):
+		character.ability_impact_presented.connect(impact_cb)
 	var exit_cb := _on_character_exiting.bind(character)
 	if not character.tree_exiting.is_connected(exit_cb):
 		character.tree_exiting.connect(exit_cb)
@@ -273,6 +276,9 @@ func _unwatch_character(character: Character) -> void:
 		var hp_cb := _on_character_hp_changed.bind(character)
 		if character.hp_changed.is_connected(hp_cb):
 			character.hp_changed.disconnect(hp_cb)
+		var impact_cb := _on_ability_impact_presented.bind(character)
+		if character.ability_impact_presented.is_connected(impact_cb):
+			character.ability_impact_presented.disconnect(impact_cb)
 		var exit_cb := _on_character_exiting.bind(character)
 		if character.tree_exiting.is_connected(exit_cb):
 			character.tree_exiting.disconnect(exit_cb)
@@ -288,11 +294,17 @@ func _on_character_hp_changed(current_hp: int, _max_hp: int, character: Characte
 		return
 	var prev_hp: int = int(_last_hp[character])
 	_last_hp[character] = current_hp
-	var delta := current_hp - prev_hp
-	if delta < 0:
-		play_hit(character, -delta, false)
-	elif delta > 0:
-		play_hit(character, delta, true)
+	if character.ability_impact_hp_before < 0:
+		_play_hp_delta(character, current_hp - prev_hp)
+
+
+func _on_ability_impact_presented(hp_delta: int, _lethal: bool, character: Character) -> void:
+	_play_hp_delta(character, hp_delta)
+
+
+func _play_hp_delta(character: Character, delta: int) -> void:
+	if delta != 0:
+		play_hit(character, absi(delta), delta > 0)
 
 
 func _on_character_exiting(character: Character) -> void:

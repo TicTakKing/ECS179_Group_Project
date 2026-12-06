@@ -147,9 +147,10 @@ func _check_sunlight_shadows() -> void:
 			"%s SunLight directional_shadow_max_distance is 64.0 (got %.1f)"
 			% [path, sun.directional_shadow_max_distance]
 		)
+		# The shadow pass uses unstretched clip space, so depth bias can use Godot's default.
 		_expect(
-			is_equal_approx(sun.shadow_normal_bias, 2.0) and is_equal_approx(sun.shadow_bias, 0.3),
-			"%s SunLight shadow biases match scene settings (%.1f, %.1f)"
+			is_equal_approx(sun.shadow_normal_bias, 2.0) and is_equal_approx(sun.shadow_bias, 0.03),
+			"%s SunLight uses 0.03 depth bias and 2.0 normal bias (got %.2f, %.1f)"
 			% [path, sun.shadow_bias, sun.shadow_normal_bias]
 		)
 		root.free()

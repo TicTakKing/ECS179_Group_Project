@@ -22,7 +22,7 @@ environment = ExtResource("9_environment")
 [node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472611]
 rotation_degrees = Vector3(-55.0, 35.0, 0.0)
 shadow_enabled = true
-shadow_bias = 0.3
+shadow_bias = 0.03
 shadow_normal_bias = 2.0
 directional_shadow_mode = 0
 directional_shadow_max_distance = 64.0

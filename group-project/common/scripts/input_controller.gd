@@ -24,17 +24,6 @@ enum Context {
 	MENU,  ## Dialogue, pause, game over, victory, main menu.
 }
 
-## Test hooks, bound to F1-F4 in the input map. Not gameplay: a normal run has no way into
-## COMBAT yet, so these hand a tester the entry points. `Main` decides what each one does.
-## Delete this and the four actions in `project.godot` once something in the game starts a
-## fight on its own -- board item #38.
-const DEBUG_ACTIONS: Array[StringName] = [
-	&"debug_encounter",
-	&"debug_boss",
-	&"debug_talk",
-	&"debug_player_turns",
-]
-
 ## Camera yaw steps and zoom steps are deliberately discrete (see SPEC.md #17): one press
 ## is one step, and holding does not accumulate.
 signal camera_rotate_requested(steps: int)
@@ -72,11 +61,6 @@ signal cell_hovered(cell: Vector2i)
 signal hover_cleared()
 signal cell_selected(cell: Vector2i)
 
-## A test hook was pressed. `action` is one of `DEBUG_ACTIONS`. Separate from the gameplay
-## intents above, and emitted in any context, because its whole job is to reach a state the
-## game cannot reach on its own yet.
-signal debug_requested(action: StringName)
-
 signal context_changed(context: Context)
 signal lock_changed(is_locked: bool)
 signal input_device_changed(using_pad: bool)
@@ -91,6 +75,10 @@ const STICK_STEP_RELEASE: float = 0.35
 ## than a deadzone on purpose: a pad left on the desk with a drifting stick must not take
 ## the UI's focus away from somebody playing with a mouse.
 const PAD_WAKE_PUSH: float = 0.5
+
+## Exploration clicks and camera turns can pass these movement locks.
+const WALK_LOCK := &"unit_mover"
+const FOLLOW_LOCK := &"party_follow"
 
 ## Height of the plane cursor rays are intersected against. Zero is the grid floor.
 @export var pick_plane_height: float = 0.0
@@ -123,6 +111,7 @@ var _cursor_seed: Vector2i = Vector2i.ZERO
 ## or a camera rotation is not the player changing their mind about which cell they want.
 var _cursor_resumes: bool = false
 var _using_pad: bool = false
+var combat_pointer_picker: Callable
 
 
 func _ready() -> void:
@@ -304,15 +293,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	# `_unhandled_input`, not `_input`: a focused Control gets first refusal, so typing in
 	# the UI never reaches the world.
 
-	# Test hooks come first and ignore the context and the lock, because the states they
-	# exist to reach are the ones the game cannot reach by itself. They are still
-	# `_unhandled_input`, so a focused Control swallows them before they get here.
-	for action: StringName in DEBUG_ACTIONS:
-		if event.is_action_pressed(action):
-			debug_requested.emit(action)
-			get_viewport().set_input_as_handled()
-			return
-
 	if event.is_action_pressed(&"pause"):
 		# Only consume it if it actually paused: a state that refuses PAUSE should let the
 		# press fall through to whatever else wants Escape.
@@ -320,7 +300,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
+	if event.is_action_pressed(&"camera_rotate_left") or event.is_action_pressed(&"camera_rotate_right"):
+		if _accepts_input_during_movement():
+			camera_rotate_requested.emit(-1 if event.is_action_pressed(&"camera_rotate_left") else 1)
+			get_viewport().set_input_as_handled()
+		return
+
 	if is_locked():
+		if context == Context.EXPLORATION and _accepts_input_during_movement() \
+				and event is InputEventMouseButton and event.is_action_pressed(&"select"):
+			_select_pointer_cell(event.position)
 		return
 
 	# Confirm and cancel are the two intents every context wants -- advancing dialogue,
@@ -369,11 +358,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if event.is_action_pressed(&"camera_rotate_left"):
-		camera_rotate_requested.emit(-1)
-	elif event.is_action_pressed(&"camera_rotate_right"):
-		camera_rotate_requested.emit(1)
-	elif event.is_action_pressed(&"camera_zoom_in"):
+	if event.is_action_pressed(&"camera_zoom_in"):
 		camera_zoom_requested.emit(1)
 	elif event.is_action_pressed(&"camera_zoom_out"):
 		camera_zoom_requested.emit(-1)
@@ -381,17 +366,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_hover(event.position)
 		return  # Motion is not a decision; leave it for anyone else watching the cursor.
 	elif event.is_action_pressed(&"select") and event is InputEventMouseButton:
-		# Pointer-only on purpose, and `select` still has no gamepad binding: the pad picks
-		# a cell by stepping the cursor onto it and pressing `confirm`, which is handled
-		# above. A second binding on the pad's confirm button would be dead code, since
-		# `confirm` consumes the press first.
-		var cell = _cell_at_screen(event.position)
-		if cell == null:
-			return
-		cell_selected.emit(cell)
+		_select_pointer_cell(event.position)
+		return
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+func _select_pointer_cell(screen: Vector2) -> void:
+	var cell = _pointer_cell_at_screen(screen)
+	if cell != null:
+		cell_selected.emit(cell)
+		get_viewport().set_input_as_handled()
 
 
 ## One discrete step from `event`, or zero. Steps a menu row or a cell, depending on the
@@ -458,16 +444,28 @@ func _handle_pause() -> bool:
 
 
 func _accepts_world_input() -> bool:
+	return not is_locked() and _has_world_focus()
+
+
+func _accepts_input_during_movement() -> bool:
+	if not _has_world_focus():
+		return false
+	for reason in _locks:
+		if reason != WALK_LOCK and reason != FOLLOW_LOCK:
+			return false
+	return true
+
+
+func _has_world_focus() -> bool:
 	var viewport := get_viewport()
 	return (
-		not is_locked()
-		and (context == Context.EXPLORATION or context == Context.COMBAT)
+		(context == Context.EXPLORATION or context == Context.COMBAT)
 		and (viewport == null or viewport.gui_get_focus_owner() == null)
 	)
 
 
 func _update_hover(screen: Vector2) -> void:
-	var cell = _cell_at_screen(screen)
+	var cell = _pointer_cell_at_screen(screen)
 	if cell == null:
 		_clear_hover()
 		return
@@ -519,6 +517,16 @@ func _move_cursor(cell: Vector2i) -> void:
 	_hovered_cell = cell
 	_has_hover = true
 	cell_hovered.emit(cell)
+
+
+## An armed combat ability can pick a visible fighter above the floor. Gamepad selection
+## still follows the stepped grid cursor.
+func _pointer_cell_at_screen(screen: Vector2) -> Variant:
+	if context == Context.COMBAT and combat_pointer_picker.is_valid():
+		var fighter_cell: Variant = combat_pointer_picker.call(screen)
+		if fighter_cell is Vector2i:
+			return fighter_cell
+	return _cell_at_screen(screen)
 
 
 ## Screen position -> the grid cell under it, or `null` when there is no camera or the ray

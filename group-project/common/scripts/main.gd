@@ -5,6 +5,9 @@ extends Node
 @onready var combat: Node = $Combat
 @onready var dialogue_runner: Node = $DialogueRunner
 @onready var input_controller: InputController = $InputController
+@onready var _world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
+@onready var _world_tiles := world.get_node_or_null(^"TileController") as TileController
+@onready var _hero := world.get_node_or_null(^"Characters/Hero") as ExplorationCharacter
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}
@@ -20,9 +23,11 @@ func _ready() -> void:
 	var mover := world.get_node_or_null(^"UnitMover") as UnitMover
 	if mover != null:
 		mover.bind_input(input_controller)
-	var world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
-	if world_rig != null:
-		world_rig.bind_input(input_controller)
+	if _world_rig != null:
+		_world_rig.bind_input(input_controller)
+		# Main connects after WorldEntities, so the hero is already on the new floor.
+		EventBus.grid_ready.connect(_on_world_grid_ready)
+		_snap_world_camera()
 	var follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
 	if follow != null:
 		follow.bind_input(input_controller)
@@ -35,7 +40,7 @@ func _ready() -> void:
 	var menus := get_node_or_null(^"UI/Menus")
 	if menus != null and menus.has_method(&"bind_input"):
 		menus.bind_input(input_controller)
-	input_controller.debug_requested.connect(_on_debug_requested)
+		menus.bind_dungeon_loader(world.get_node_or_null(^"DungeonLoader") as DungeonLoader)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)
@@ -45,55 +50,6 @@ func _ready() -> void:
 		% [
 			String(GameManager.State.keys()[GameManager.current_state]),
 			PartyManager.members[0].display_name if PartyManager.members.size() else "empty",
-		]
-	)
-
-
-## Test hooks (#38). Nothing in a normal run reaches COMBAT yet: the dialogue box that
-## would start a fight is in PR #33 and the boss cell needs the generator (#10), so a
-## tester has no way in. `Main` is the right place for these because it is already the one
-## node that owns the world, the fight and the dialogue runner between them.
-##
-## `debug_player_turns` is the one that matters most and is the least obvious. With it off
-## the AI plays both sides and a one-on-one fight resolves inside a single frame, so the
-## HUD is on screen for less than a frame and reads as missing. Turning it on holds the
-## fight on a player turn with the HUD up. Combat still has no camera, so the only move
-## available on that turn is ending it.
-##
-## Delete this, `InputController.DEBUG_ACTIONS` and the four actions in `project.godot`
-## once something in the game starts a fight on its own.
-func _on_debug_requested(action: StringName) -> void:
-	match action:
-		&"debug_encounter":
-			EventBus.encounter_started.emit({})
-		&"debug_boss":
-			GameManager.start_boss_encounter()
-		&"debug_talk":
-			if dialogue_runner.has_method("request_talk"):
-				dialogue_runner.request_talk(&"rook")
-		&"debug_player_turns":
-			_toggle_player_turns()
-		_:
-			push_warning("Main: no test hook for '%s'" % action)
-
-
-## Hands the party's turns to the combat UI, or back to the AI. Both halves have to move
-## together: the HUD's flag is what claims them and `CombatManager.auto_play_party` is what
-## the battle loop actually reads, and a battle already running has read it once.
-func _toggle_player_turns() -> void:
-	var hud := get_node_or_null(^"UI/CombatHud") as CombatHud
-	if hud == null:
-		return
-	hud.drive_player_turns = not hud.drive_player_turns
-	if combat != null and "auto_play_party" in combat:
-		combat.auto_play_party = not hud.drive_player_turns
-	if GameManager.is_state(GameManager.State.COMBAT):
-		EventBus.combat_state_changed.emit()
-	print(
-		"[Main] player turns %s -- the HUD %s drive the party"
-		% [
-			"ON" if hud.drive_player_turns else "OFF",
-			"will" if hud.drive_player_turns else "will not",
 		]
 	)
 
@@ -132,6 +88,20 @@ func _party_hp_summary() -> String:
 
 func _on_state_changed(new_state: int) -> void:
 	_apply_state(new_state)
+	if new_state == GameManager.State.EXPLORATION:
+		_snap_world_camera()
+
+
+func _on_world_grid_ready(grid: GridModel) -> void:
+	if _world_tiles != null and grid == _world_tiles.model:
+		_snap_world_camera()
+
+
+func _snap_world_camera() -> void:
+	if _world_rig == null or _world_tiles == null or _world_tiles.model == null:
+		return
+	_world_rig.bounds = _world_tiles.model.rect
+	_world_rig.follow(_hero, true)
 
 
 func _apply_state(state: int) -> void:

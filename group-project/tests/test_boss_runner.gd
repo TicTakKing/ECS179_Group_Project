@@ -19,17 +19,33 @@ var _party: Node
 
 func run(tree: SceneTree) -> int:
 	_tree = tree
+	var scene := load("res://common/scenes/main.tscn") as PackedScene
+	if scene == null or not scene.can_instantiate():
+		push_error("Boss tests require a loadable main scene")
+		return 1
+	_main = scene.instantiate()
+	if _main == null:
+		push_error("Boss tests could not instantiate the main scene")
+		return 1
+	_bus = _tree.root.get_node_or_null("EventBus")
+	_game = _tree.root.get_node_or_null("GameManager")
+	_party = _tree.root.get_node_or_null("PartyManager")
+	_combat = _main.get_node_or_null("Combat")
+	if (_bus == null or not _bus.has_signal("encounter_started")
+			or _game == null or not _game.has_method("start_boss_encounter")
+			or _party == null or not _party.has_method("reset")
+			or _combat == null or not _combat.has_method("start_battle")
+			or not _main.has_method("_on_encounter_started")):
+		push_error("Boss tests require a working Main, Combat, EventBus, GameManager, and PartyManager")
+		_main.free()
+		return 1
 	_test_queue_slots_by_initiative()
 	_test_take_form_keeps_share()
 	_test_boss_encounter_config()
-	_main = load("res://common/scenes/main.tscn").instantiate()
 	_tree.root.add_child(_main)
 	await _tree.process_frame
-	_bus = _tree.root.get_node("EventBus")
-	_game = _tree.root.get_node("GameManager")
-	_party = _tree.root.get_node("PartyManager")
-	_combat = _main.get_node("Combat")
-	# Both sides through the AI, handed back the way F4 does, whatever the shipped scenes set
+	_game.change_state(_game.State.EXPLORATION)
+	# Run both sides through the AI regardless of the shipped scene settings.
 	var hud := _main.get_node_or_null(^"UI/CombatHud")
 	if hud != null:
 		hud.drive_player_turns = false

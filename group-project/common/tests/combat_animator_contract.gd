@@ -9,7 +9,7 @@
 ##    falls back cleanly to `attack` on `archer_visuals.tscn` without missing-anim warnings,
 ##    fires `hit_landed` on `emit_hit` before `animation_finished` when present, fires on
 ##    completion when absent, handles `visuals == null` without hanging, and recovers cleanly
-##    if `hurt` or `death` interrupts an in-flight ability.
+##    if `hurt` or `death` interrupts an in-flight ability or playback stalls.
 ## 5) A fighter that joins a fight under way (a boss's adds) walks and swings like the rest;
 ##    `Character.setup()` has already mounted its visual, so the animator mounts nothing.
 ## 6) `combat_ended` / leaving `COMBAT` aborts queued events and active tweens cleanly on
@@ -30,6 +30,7 @@ const SWORD := preload("res://combat/abilities/sword.tres")
 const FIREBALL := preload("res://combat/abilities/fireball.tres")
 const POTION := preload("res://combat/abilities/health_potion.tres")
 const SLIME_BASH := preload("res://combat/abilities/slime_bash.tres")
+const AbilityCommandScript := preload("res://combat/commands/ability_command.gd")
 
 var _failures: int = 0
 
@@ -41,7 +42,9 @@ func _ready() -> void:
 	await _check_fifo_move_then_ability()
 	await _check_attack_then_move_and_chained_move_undo()
 	await _check_ability_anim_selection_and_hit_timing()
+	await _check_command_feedback_at_impact()
 	await _check_ability_interrupted_by_hurt_and_death()
+	await _check_stalled_attack()
 	await _check_fighters_joined()
 	await _check_abort_on_end_leave_pause_and_undo()
 	await _check_actor_freed_mid_walk()
@@ -244,7 +247,7 @@ func _check_fifo_move_then_ability() -> void:
 		)
 		_expect(
 			int(hits[1]["time"]) > int(hits[0]["time"])
-			and timeline == [&"hit_Hero", &"hero_anim_finished", &"enemy_anim_finished", &"hit_Archer"],
+			and timeline == [&"hit_Hero", &"hero_anim_finished", &"hit_Archer", &"enemy_anim_finished"],
 			"second ability runs strictly after first ability finishes (timeline=%s)" % [timeline]
 		)
 
@@ -356,8 +359,7 @@ func _check_ability_anim_selection_and_hit_timing() -> void:
 	_expect(hero.visuals.state == &"attack", "hero selects attack for normal ACTION Sword")
 	await _wait_until(func() -> bool: return not animator.is_playing(), 2000)
 
-	# 3) Archer has no bigattack and no emit_hit -> falls back to attack cleanly,
-	#    faces up toward slime at (2, 0) from (2, 1), and fires hit_landed on completion.
+	# 3) Archer falls back to attack, faces up, and lands the hit at the release frame.
 	timeline.clear()
 	var archer_finished := func(_anim: StringName) -> void:
 		timeline.append(&"anim_finished")
@@ -367,18 +369,27 @@ func _check_ability_anim_selection_and_hit_timing() -> void:
 	_expect(archer.visuals.facing == &"up", "archer faces up toward target (0, -1)")
 	_expect(archer.visuals.state == &"attack", "archer falls back cleanly to attack when bigattack is absent")
 
-	await get_tree().create_timer(0.15).timeout
+	await _wait_until(func() -> bool: return not animator.is_playing(), 2500)
 	_expect(
-		not timeline.has(&"hit_landed"),
-		"without emit_hit(), hit_landed does NOT fire before animation completes"
+		timeline == [&"hit_landed", &"anim_finished"],
+		"archer emits the hit before animation completion (got %s)" % [timeline]
 	)
 
+	# Disable the authored cue for one swing to exercise the completion fallback.
+	var archer_attack := archer.visuals.player.get_animation(archer.visuals.find(&"attack", &"up"))
+	var method_track := archer_attack.find_track(NodePath("."), Animation.TYPE_METHOD)
+	_expect(method_track >= 0, "archer attack has a method track")
+	if method_track >= 0:
+		archer_attack.track_set_enabled(method_track, false)
+	timeline.clear()
+	EventBus.ability_used.emit(archer, slime, FIREBALL, 9)
 	await _wait_until(func() -> bool: return not animator.is_playing(), 2500)
+	if method_track >= 0:
+		archer_attack.track_set_enabled(method_track, true)
 
 	_expect(
-		timeline.has(&"anim_finished") and timeline.has(&"hit_landed")
-		and timeline.find(&"anim_finished") < timeline.find(&"hit_landed"),
-		"archer fires hit_landed on animation completion (got %s)" % [timeline]
+		timeline == [&"anim_finished", &"hit_landed"],
+		"archer lands the hit on completion with the cue disabled (got %s)" % [timeline]
 	)
 	_expect(archer.visuals.state == &"idle", "archer returns to idle after attack")
 	archer.visuals.animation_finished.disconnect(archer_finished)
@@ -390,6 +401,59 @@ func _check_ability_anim_selection_and_hit_timing() -> void:
 	_expect(not animator.is_playing(), "animator does not hang on null-visual actor")
 
 	animator.hit_landed.disconnect(on_hit)
+	await _teardown_harness(harness)
+
+
+func _check_command_feedback_at_impact() -> void:
+	print("-- command HP resolves immediately and visible reactions wait for impact")
+	var harness := _make_harness()
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var attacker := _make_actor(root, &"rook", "Rook", ARCHER_STATS, ARCHER_VISUAL, Vector2i.ZERO)
+	var target := _make_actor(root, &"hero", "Hero", FIGHTER_STATS, HERO_VISUAL, Vector2i.RIGHT, false)
+	var feedback := HitFeedback.new()
+	feedback.fighters = root
+	feedback.hitstop_enabled = false
+	root.add_child(feedback)
+	attacker.start_turn()
+	var hp_before := target.data.hp
+
+	EventBus.ability_resolving.emit(attacker, target)
+	target.data.hp -= 1
+	EventBus.ability_resolving.emit(attacker, target)
+	_expect(target.ability_impact_hp_before == hp_before - 1, "nested resolution saves its own HP")
+	EventBus.ability_resolved.emit(attacker, target)
+	_expect(target.ability_impact_hp_before == hp_before, "closing nested resolution restores outer HP")
+	EventBus.ability_resolved.emit(attacker, target)
+	_expect(target.ability_impact_hp_before == -1, "closing outer resolution clears its snapshot")
+	target.data.hp = hp_before
+
+	AbilityCommandScript.new(attacker, target, SWORD).execute()
+	var damage := hp_before - target.data.hp
+	_expect(target.ability_impact_hp_before == -1, "the command closes its presentation snapshot")
+	_expect(damage > 0 and not target.is_knocked_out(), "damage resolves during command execution")
+	_expect(attacker.visuals.state == &"attack", "archer starts the swing")
+	_expect(target.visuals.state == &"idle", "target waits for impact before playing hurt")
+	_expect(feedback.floating_labels().is_empty(), "no damage number before impact")
+
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	_expect(target.visuals.state == &"hurt", "target plays hurt at impact")
+	var labels := feedback.floating_labels()
+	_expect(labels.size() == 1 and labels[0].text == "-%d" % damage, "impact shows one actual damage number")
+
+	feedback.clear_floating_labels()
+	target.apply_damage(target.data.hp - 1)
+	feedback.clear_floating_labels()
+	await _wait_until(func() -> bool: return target.visuals.state == &"idle")
+	attacker.start_turn()
+	AbilityCommandScript.new(attacker, target, SWORD).execute()
+	_expect(target.is_knocked_out(), "the final blow knocks out the target immediately in the rules")
+	_expect(target.visuals.state == &"idle", "death animation waits for the final blow")
+	_expect(feedback.floating_labels().is_empty(), "lethal damage also waits for impact")
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	_expect(target.visuals.state == &"death", "death plays at the final blow's impact")
+	labels = feedback.floating_labels()
+	_expect(labels.size() == 1 and labels[0].text == "-1", "overkill number reports only HP removed")
 	await _teardown_harness(harness)
 
 
@@ -435,6 +499,43 @@ func _check_ability_interrupted_by_hurt_and_death() -> void:
 	_expect(not hit_actors.has(hero_ko), "knocked-out actor does not emit hit_landed after death interruption")
 	_expect(hit_actors.has(enemy), "follow-up queued ability still runs after death interruption")
 	_expect(hero_ko.visuals.state == &"death", "hero_ko visuals stay in death without clobbering to idle")
+
+	await _teardown_harness(harness)
+
+
+func _check_stalled_attack() -> void:
+	print("-- stalled attack times out and releases the next event")
+	var harness := _make_harness(0.06)
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var archer := _make_actor(root, &"archer", "Archer", ARCHER_STATS, ARCHER_VISUAL, Vector2i(0, 0), true)
+	var enemy := _make_actor(root, &"enemy", "Enemy", FIGHTER_STATS, null, Vector2i(1, 0), false)
+	await get_tree().process_frame
+
+	var hits: Array[Node] = []
+	animator.hit_landed.connect(func(actor: Node, _target: Node, _ability: AbilityData, _amount: int) -> void:
+		hits.append(actor)
+	)
+	# A zero-speed player keeps the attack current without emitting its completion signal.
+	var player := archer.visuals.player
+	player.speed_scale = 0.0
+	EventBus.ability_used.emit(archer, enemy, SWORD, 6)
+	_expect(
+		player.is_playing() and player.get_playing_speed() == 0.0
+		and player.current_animation == String(archer.visuals.find(&"attack", &"right")),
+		"the selected attack is active with zero playback speed"
+	)
+	# Allow three nominal clip lengths (minimum one second), plus scheduling headroom.
+	var clip_seconds := player.current_animation_length if player.is_playing() else 0.0
+	var deadline_ms := ceili((maxf(1.0, clip_seconds * 3.0) + 1.0) * 1000.0)
+	EventBus.ability_used.emit(enemy, enemy, POTION, 3)
+	await get_tree().process_frame
+	_expect(animator.pending_count() == 1 and hits.is_empty(), "the next event waits behind the stalled attack")
+
+	var drained := await _wait_until(func() -> bool: return not animator.is_playing(), deadline_ms)
+	_expect(drained and animator.pending_count() == 0, "watchdog releases the stalled attack and drains the queue")
+	_expect(hits == [archer, enemy], "watchdog delivers the attack's fallback hit once, then the next event")
+	_expect(archer.visuals.state == &"idle", "the watchdog returns the stalled attacker to idle")
 
 	await _teardown_harness(harness)
 
@@ -565,6 +666,7 @@ func _check_actor_freed_mid_walk() -> void:
 	var animator := harness["animator"] as CombatAnimator
 	var walker := _make_actor(root, &"walker", "Walker", FIGHTER_STATS, HERO_VISUAL, Vector2i(0, 0), true)
 	var follower := _make_actor(root, &"follower", "Follower", FIGHTER_STATS, null, Vector2i(2, 0), false)
+	var queued_walker := _make_actor(root, &"queued", "Queued Walker", FIGHTER_STATS, HERO_VISUAL, Vector2i(0, 1), true)
 	await get_tree().process_frame
 
 	var follower_hits := [0]
@@ -575,9 +677,13 @@ func _check_actor_freed_mid_walk() -> void:
 
 	walker.cell = Vector2i(3, 0)
 	EventBus.fighter_moved.emit(walker, [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)] as Array[Vector2i])
+	queued_walker.cell = Vector2i(1, 1)
+	EventBus.fighter_moved.emit(queued_walker, [Vector2i(0, 1), Vector2i(1, 1)] as Array[Vector2i])
 	EventBus.ability_used.emit(follower, walker, SLIME_BASH, 2)
 
+	queued_walker.queue_free()
 	await get_tree().process_frame
+	_expect(not is_instance_valid(queued_walker) and animator.pending_count() == 2, "next walking actor is freed while both events are queued")
 	walker.queue_free()
 
 	var drained := await _wait_until(func() -> bool: return not animator.is_playing(), 1500)

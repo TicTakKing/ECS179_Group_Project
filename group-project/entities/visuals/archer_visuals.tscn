@@ -5,6 +5,7 @@
 [ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/sprite_sheets/archer_attack.png" id="3_uqasn"]
 [ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/sprite_sheets/archer_hurt.png" id="4_a36gk"]
 [ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/sprite_sheets/archer_walk.png" id="5_04qx1"]
+[ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/sprite_sheets/archer_death.png" id="6_death"]
 
 [sub_resource type="Animation" id="Animation_8ln5d"]
 resource_name = "RESET_2"
@@ -109,6 +110,20 @@ tracks/3/keys = {
 "update": 1,
 "values": [4]
 }
+tracks/4/type = "method"
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/path = NodePath(".")
+tracks/4/interp = 1
+tracks/4/loop_wrap = true
+tracks/4/keys = {
+"times": PackedFloat32Array(0.76666665),
+"transitions": PackedFloat32Array(1),
+"values": [{
+"args": [],
+"method": &"emit_hit"
+}]
+}
 
 [sub_resource type="Animation" id="Animation_8gv1k"]
 resource_name = "attack_left_2"
@@ -160,6 +175,20 @@ tracks/3/keys = {
 "transitions": PackedFloat32Array(1),
 "update": 1,
 "values": [4]
+}
+tracks/4/type = "method"
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/path = NodePath(".")
+tracks/4/interp = 1
+tracks/4/loop_wrap = true
+tracks/4/keys = {
+"times": PackedFloat32Array(0.76666665),
+"transitions": PackedFloat32Array(1),
+"values": [{
+"args": [],
+"method": &"emit_hit"
+}]
 }
 
 [sub_resource type="Animation" id="Animation_7s5kc"]
@@ -213,6 +242,20 @@ tracks/3/keys = {
 "update": 1,
 "values": [4]
 }
+tracks/4/type = "method"
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/path = NodePath(".")
+tracks/4/interp = 1
+tracks/4/loop_wrap = true
+tracks/4/keys = {
+"times": PackedFloat32Array(0.76666665),
+"transitions": PackedFloat32Array(1),
+"values": [{
+"args": [],
+"method": &"emit_hit"
+}]
+}
 
 [sub_resource type="Animation" id="Animation_ciuwx"]
 resource_name = "attack_up_2"
@@ -265,6 +308,20 @@ tracks/3/keys = {
 "update": 1,
 "values": [4]
 }
+tracks/4/type = "method"
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/path = NodePath(".")
+tracks/4/interp = 1
+tracks/4/loop_wrap = true
+tracks/4/keys = {
+"times": PackedFloat32Array(0.76666665),
+"transitions": PackedFloat32Array(1),
+"values": [{
+"args": [],
+"method": &"emit_hit"
+}]
+}
 
 [sub_resource type="Animation" id="Animation_nsdo3"]
 resource_name = "death_down"
@@ -288,10 +345,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("6_death")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -300,10 +357,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -312,10 +369,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_iupsa"]
@@ -340,10 +397,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("6_death")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -352,10 +409,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -364,10 +421,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_ybw13"]
@@ -392,10 +449,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("6_death")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -404,10 +461,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -416,10 +473,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_r0h4r"]
@@ -444,10 +501,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [ExtResource("6_death")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -456,10 +513,10 @@ tracks/2/path = NodePath("IsoSprite3D:hframes")
 tracks/2/interp = 1
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [7]
 }
 tracks/3/type = "value"
 tracks/3/imported = false
@@ -468,10 +525,10 @@ tracks/3/path = NodePath("IsoSprite3D:vframes")
 tracks/3/interp = 1
 tracks/3/loop_wrap = true
 tracks/3/keys = {
-"times": PackedFloat32Array(),
-"transitions": PackedFloat32Array(),
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
 "update": 1,
-"values": []
+"values": [4]
 }
 
 [sub_resource type="Animation" id="Animation_yyda5"]

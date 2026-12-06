@@ -53,6 +53,8 @@ var _failures: int = 0
 
 func _ready() -> void:
 	var world: Node = load("res://levels/world.tscn").instantiate()
+	# The frame probe is authored against the fixed placeholder floor.
+	world.get_node(^"DungeonLoader").free()
 	# The sprites do need measurable art: the archer carries no corner marks and sits inside
 	# a padded 64px frame, so `_check_sprites` has nothing to measure off him. The floor does
 	# not any more -- `_punch_probe_pattern` measures the shipped tileset as it ships.
@@ -66,8 +68,10 @@ func _ready() -> void:
 	# These two leave the rig as they found it -- yaw back on step 0, zoom back at 1.0, focus
 	# back on the grid centre -- because the frame measurements below are taken through it.
 	await _check_yaw(world)
+	await _check_exploration_projection(world)
 	await _check_bounds(world)
 	_check_follow_and_snap()
+	await _check_expanded_viewport()
 
 	if DisplayServer.get_name() == "headless":
 		print("rendered frame: SKIPPED (headless display cannot draw into a viewport)")
@@ -159,22 +163,105 @@ func _check_camera(world: Node) -> void:
 	_expect("pitch", -rad_to_deg(camera.rotation.x), IsoMetrics.PITCH_DEG, "deg")
 
 
-## Reads back the rendered viewport image and checks that its aspect matches `IsoMetrics.VIEW_PX`.
+func _check_exploration_projection(world: Node) -> void:
+	var rig := world.get_node(^"CameraRig") as CameraRig
+	var camera := rig.get_node(^"Camera3D") as Camera3D
+	var hero := world.get_node(^"Characters/Hero") as ExplorationCharacter
+	var artwork := hero.get_node(^"Artwork") as AnimatedSprite2D
+	var original_yaw := rig.yaw_steps
+	var viewport_size := get_viewport().get_visible_rect().size
+	for step in range(CameraRig.YAW_STEPS):
+		rig.yaw_steps = step
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var expected := IsoMetrics.camera_to_screen(camera.unproject_position(hero.global_position), viewport_size)
+		_expect_true("hero art stays pinned after quarter turn %d" % step,
+			artwork.visible and artwork.position.is_equal_approx(expected.round()))
+	rig.yaw_steps = original_yaw
+
+
+func _check_expanded_viewport() -> void:
+	print("wide and tall camera views")
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(960, 480)
+	add_child(viewport)
+	var rig := CameraRig.new()
+	var camera := Camera3D.new()
+	camera.name = &"Camera3D"
+	rig.add_child(camera)
+	viewport.add_child(rig)
+	camera.make_current()
+	await get_tree().process_frame
+
+	for size: Vector2i in [Vector2i(960, 480), Vector2i(640, 800)]:
+		viewport.size = size
+		await get_tree().process_frame
+		var span := Vector2(size) / IsoMetrics.PX_PER_UNIT
+		rig.yaw_steps = 0
+		_expect("the frustum width follows the resized viewport", camera.size, span.x, "world units")
+		_expect_true("the frame expands along the extra viewport area", rig.visible_size().is_equal_approx(span))
+
+		var cell := Vector2i(0, 0)
+		var hero := Node3D.new()
+		hero.position = IsoMetrics.cell_to_world(cell)
+		viewport.add_child(hero)
+		rig.bounds = Rect2i(0, 0, 48, 48)
+		rig.follow(hero, true)
+		rig.rotate_steps(1)
+		_expect_true("the frustum extent swaps with the destination yaw",
+				rig.visible_size().is_equal_approx(Vector2(span.y, span.x)))
+		_expect_true("the turning coverage includes the diagonal of the viewport",
+				rig.swept_tiles().x >= ceili(span.length()))
+		var view := Rect2(Vector2.ZERO, Vector2(size))
+		var kept_sprite_in_view := true
+		var patience := get_tree().create_timer(PATIENCE_SEC)
+		while rig.is_rotating() and patience.time_left > 0.0:
+			await get_tree().process_frame
+			var top := camera.unproject_position(hero.global_position + Vector3.UP * 0.75)
+			kept_sprite_in_view = kept_sprite_in_view and view.has_point(
+					IsoMetrics.camera_to_screen(top, view.size))
+		_expect_true("the turn lands on the resized viewport", not rig.is_rotating())
+		_expect_true("the followed sprite stays visible through the turn", kept_sprite_in_view)
+		await get_tree().process_frame
+
+		var surface := view.size
+		var screen := IsoMetrics.camera_to_screen(camera.unproject_position(hero.global_position), surface)
+		_expect_true("the corner cell stays visible after rotation", Rect2(Vector2.ZERO, surface).has_point(screen))
+		var ray := IsoMetrics.screen_to_camera(screen, surface)
+		var ground: Variant = Plane(Vector3.UP, 0).intersects_ray(
+				camera.project_ray_origin(ray), camera.project_ray_normal(ray))
+		_expect_true("a visible corner cell still resolves to its grid cell",
+				ground is Vector3 and IsoMetrics.world_to_cell(ground) == cell)
+		rig.clear_follow()
+		hero.queue_free()
+
+	viewport.queue_free()
+
+
+## Checks the complete rendered viewport, then extracts the centered artwork-sized
+## region where the fixed probe floor is drawn for the pitch and phase measurements.
 func _capture_frame() -> Dictionary:
-	var image: Image = get_viewport().get_texture().get_image()
+	var viewport := get_viewport()
+	var image: Image = viewport.get_texture().get_image()
 	if image == null or image.is_empty():
 		_failures += 1
 		printerr("  FAIL rendered frame: viewport returned an empty image")
 		return {}
-	var scale_x: float = image.get_width() / float(IsoMetrics.VIEW_PX.x)
-	var scale_y: float = image.get_height() / float(IsoMetrics.VIEW_PX.y)
-	if scale_x <= 0.0 or not is_equal_approx(scale_x, scale_y):
+	var logical_size := viewport.get_visible_rect().size
+	if logical_size.x <= 0.0 or logical_size.y <= 0.0:
+		_failures += 1
+		printerr("  FAIL rendered frame: viewport has no logical area")
+		return {}
+	var scale: float = image.get_width() / logical_size.x
+	if scale <= 0.0 or absf(image.get_height() - logical_size.y * scale) > 1.0:
 		_failures += 1
 		printerr("  FAIL viewport aspect %dx%d does not match %dx%d" % [
-			image.get_width(), image.get_height(), IsoMetrics.VIEW_PX.x, IsoMetrics.VIEW_PX.y,
+			image.get_width(), image.get_height(), logical_size.x, logical_size.y,
 		])
 		return {}
-	return {"image": image, "scale": scale_x}
+	var probe_size := Vector2i((Vector2(IsoMetrics.VIEW_PX) * scale).round())
+	var probe_position := (image.get_size() - probe_size) / 2
+	return {"image": image.get_region(Rect2i(probe_position, probe_size)), "scale": scale}
 
 
 func _expect(label: String, got: float, want: float, unit: String = "artwork px") -> void:
@@ -221,7 +308,7 @@ func _check_riser_faces() -> void:
 	_expect("walled edges", walls.size(), GridModel.SIDES.size(), "edges")
 
 
-## 90-degree step rotation (#77): the pivot, the lock, and where `screen_right` ends up.
+## 90-degree step rotation (#77): the pivot, the lock, and the camera's basis.
 func _check_yaw(world: Node) -> void:
 	print("camera yaw")
 	var rig := world.get_node_or_null(^"CameraRig") as CameraRig
@@ -239,6 +326,7 @@ func _check_yaw(world: Node) -> void:
 
 	var focus_before: Vector3 = rig.focus
 	var position_before: Vector3 = rig.position
+	var span_before := rig.visible_size()
 	input.camera_rotate_requested.emit(1)
 	_expect_true("camera_rotate_requested starts a turn", rig.is_rotating())
 	_expect_true(
@@ -251,15 +339,15 @@ func _check_yaw(world: Node) -> void:
 	_expect_true("the pivot stays put while the view swings", rig.position.is_equal_approx(position_before))
 	_expect_true(
 		"the span the view covers swaps axes at a quarter turn",
-		rig.visible_size().is_equal_approx(Vector2(IsoMetrics.ORTHO_HEIGHT, IsoMetrics.ORTHO_WIDTH))
+		rig.visible_size().is_equal_approx(Vector2(span_before.y, span_before.x))
 	)
 	_expect_true("the turn lands", await _await_landing(rig))
 	_expect_true("and hands the lock back", not input.is_locked())
 	_expect("yaw lands exactly on the step", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG, "deg")
 	await get_tree().process_frame
 	_expect_true(
-		"screen_right swings round to world -Z",
-		CameraRig.screen_right.is_equal_approx(Vector3.FORWARD)
+		"camera right swings around to world -Z",
+		camera.global_basis.x.is_equal_approx(Vector3.FORWARD)
 	)
 
 	# Round the other three steps. The pixel snap is the thing to watch: it is only exact
@@ -284,12 +372,12 @@ func _check_yaw(world: Node) -> void:
 	_expect("negative turn lands on 270 deg", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG * 3.0, "deg")
 	await get_tree().process_frame
 	_expect_true(
-		"screen_right swings round to world +Z at step 3",
-		CameraRig.screen_right.is_equal_approx(Vector3.BACK)
+		"camera right swings around to world +Z at step 3",
+		camera.global_basis.x.is_equal_approx(Vector3.BACK)
 	)
 
 	# Mid-turn snap via yaw_steps assignment (both a different step and the destination step
-	# itself) aborts the tween, releases LOCK_ROTATE, and updates screen_right immediately.
+	# itself) aborts the tween, releases LOCK_ROTATE, and updates the camera basis immediately.
 	rig.rotate_steps(1)
 	_expect_true("mid-turn snap test: turn to 0 starts", rig.is_rotating() and input.is_locked())
 	rig.yaw_steps = 2
@@ -298,8 +386,8 @@ func _check_yaw(world: Node) -> void:
 	_expect("snapping lands at step 2", rig.yaw_steps, 2, "steps")
 	_expect("rotation snaps to 180 deg", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG * 2.0, "deg")
 	_expect_true(
-		"and updates screen_right immediately on snap",
-		CameraRig.screen_right.is_equal_approx(Vector3.LEFT)
+		"and updates the camera basis immediately on snap",
+		camera.global_basis.x.is_equal_approx(Vector3.LEFT)
 	)
 
 	rig.rotate_steps(1)
@@ -312,8 +400,8 @@ func _check_yaw(world: Node) -> void:
 	_expect_true("and releases LOCK_ROTATE on destination snap", not input.is_locked())
 	_expect("rotation snaps to 270 deg on destination snap", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG * 3.0, "deg")
 	_expect_true(
-		"and updates screen_right immediately on destination snap",
-		CameraRig.screen_right.is_equal_approx(Vector3.BACK)
+		"and updates the camera basis immediately on destination snap",
+		camera.global_basis.x.is_equal_approx(Vector3.BACK)
 	)
 
 	# Disabling process_mode (as Main does on state switch) triggers NOTIFICATION_PAUSED,
@@ -326,15 +414,14 @@ func _check_yaw(world: Node) -> void:
 	_expect_true("and releases LOCK_ROTATE", not input.is_locked())
 	_expect("rotation snaps to 90 deg on pause abort", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG, "deg")
 	_expect_true(
-		"and updates screen_right immediately on pause abort",
-		CameraRig.screen_right.is_equal_approx(Vector3.FORWARD)
+		"and updates the camera basis immediately on pause abort",
+		camera.global_basis.x.is_equal_approx(Vector3.FORWARD)
 	)
 	rig.process_mode = Node.PROCESS_MODE_INHERIT
 	rig.yaw_steps = 0
 
 	# The mutation: a rig taken out of the tree mid-turn never reaches its tween callback, and
-	# a lock it kept would kill world input for the rest of the session. Also verify a
-	# non-current rig cannot overwrite CameraRig.screen_right.
+	# a lock it kept would kill world input for the rest of the session.
 	var spare := CameraRig.new()
 	var spare_camera := Camera3D.new()
 	spare_camera.name = "Camera3D"
@@ -343,16 +430,8 @@ func _check_yaw(world: Node) -> void:
 	spare.bind_input(input)
 	spare.rotate_steps(1)
 	_expect_true("a turn on a second rig takes the lock", input.is_locked())
-	_expect_true(
-		"a non-current rig does not overwrite screen_right",
-		CameraRig.screen_right.is_equal_approx(Vector3.RIGHT)
-	)
 	remove_child(spare)
 	_expect_true("and gives it back when the rig leaves mid-turn", not input.is_locked())
-	_expect_true(
-		"and leaving the tree does not overwrite screen_right either",
-		CameraRig.screen_right.is_equal_approx(Vector3.RIGHT)
-	)
 	spare.free()
 	input.free()
 
@@ -539,7 +618,7 @@ func _check_sprites(image: Image, scale: float) -> void:
 	print("sprite bounds")
 	var clusters: Array[Rect2i] = _mark_clusters(image, scale)
 	# Without this the check passes vacuously when nothing renders at all.
-	_expect("sprites on screen", clusters.size(), _count_billboards(self), "sprites")
+	_expect("sprites on screen", clusters.size(), _count_exploration_characters(self), "sprites")
 	for bounds: Rect2i in clusters:
 		_expect("width", (bounds.size.x + 1) / scale, IsoMetrics.TILE_PX)
 		_expect("height", (bounds.size.y + 1) / scale, IsoMetrics.TILE_PX)
@@ -665,10 +744,8 @@ func _check_the_scan() -> void:
 ## why aiming at the middle of a 32px band is safe -- a grid a pixel or two out still puts
 ## the right cell under the scanline, and the phase check is what says it is out.
 ##
-## `unproject_position` would answer in the viewport's own coordinates, which the project's
-## `canvas_items` stretch holds at `IsoMetrics.VIEW_PX` while the frame readback comes back at
-## the window's resolution. Two coordinate spaces, one of them invisible under `--headless`,
-## for a number this one line already has.
+## The checked region is cropped from the rendered image, so these indices are device
+## pixels within the artwork-sized probe, not viewport coordinates.
 static func _middle_of(index: int, scale: float) -> int:
 	return roundi((float(index) + 0.5) * float(IsoMetrics.TILE_PX) * scale)
 
@@ -744,18 +821,18 @@ static func _lone_run_of(solid: PackedByteArray) -> Array[int]:
 	return runs if runs.size() == 2 else []
 
 
-## Puts every billboard under `node` back on `FakeArt`'s one-cell marked character.
+## Puts every exploration character under `node` back on `FakeArt`'s one-cell marked character.
 func _use_measurable_art(node: Node) -> void:
-	if node is Billboard:
-		(node as Billboard).use_measurable_art()
+	if node is ExplorationCharacter:
+		(node as ExplorationCharacter).use_measurable_art()
 	for child: Node in node.get_children():
 		_use_measurable_art(child)
 
 
-func _count_billboards(node: Node) -> int:
-	var total: int = 1 if node is Billboard else 0
+func _count_exploration_characters(node: Node) -> int:
+	var total: int = 1 if node is ExplorationCharacter else 0
 	for child: Node in node.get_children():
-		total += _count_billboards(child)
+		total += _count_exploration_characters(child)
 	return total
 
 

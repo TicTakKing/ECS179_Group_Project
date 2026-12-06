@@ -44,11 +44,11 @@ const TRANSITIONS: Dictionary = {
 var current_state: State = State.MAIN_MENU
 var previous_state: State = State.MAIN_MENU
 var current_dungeon = null
+var next_dungeon_seed: int = 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	change_state(State.EXPLORATION)
 
 
 func can_change_to(new_state: State) -> bool:
@@ -100,12 +100,16 @@ func declare_game_over() -> bool:
 	return change_state(State.GAME_OVER)
 
 
-## New game from the start: fresh party, scene reloaded, back to exploring.
+## Reset the party and reload the scene at the title screen.
 func restart_game() -> void:
+	var old_seed: int = current_dungeon.seed_value if current_dungeon != null else 1
+	next_dungeon_seed = randi_range(1, 2147483647)
+	if next_dungeon_seed == old_seed:
+		next_dungeon_seed = (next_dungeon_seed % 2147483647) + 1
+	current_dungeon = null
 	PartyManager.reset()
 	change_state(State.MAIN_MENU)
 	get_tree().reload_current_scene()
-	change_state(State.EXPLORATION)
 
 
 func load_dungeon(data) -> void:

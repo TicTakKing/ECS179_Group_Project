@@ -13,10 +13,6 @@ render_mode cull_disabled, depth_draw_opaque, world_vertex_coords;
 
 uniform sampler2D albedo : source_color, filter_nearest, repeat_disable;
 uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.5;
-// Set every frame by `CameraRig`, not read from `INV_VIEW_MATRIX`: that matrix is the
-// *light's* view during a shadow pass, which would billboard (and shadow-cast) the
-// sprite toward the light instead of the camera.
-uniform vec3 camera_right = vec3(1.0, 0.0, 0.0);
 // The sheet region to draw, in UV space: origin in `xy`, size in `zw`.
 uniform vec4 region = vec4(0.0, 0.0, 1.0, 1.0);
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
@@ -30,6 +26,8 @@ varying vec3 world_right;
 varying vec3 world_normal;
 
 void vertex() {
+	// Keep the card facing the render camera in both the color and shadow passes.
+	vec3 camera_right = MAIN_CAM_INV_VIEW_MATRIX[0].xyz;
 	vec2 r_xz = vec2(camera_right.x, camera_right.z);
 	vec3 right = (dot(r_xz, r_xz) > 0.0001) ? normalize(vec3(r_xz.x, 0.0, r_xz.y)) : vec3(1.0, 0.0, 0.0);
 	vec3 up = vec3(0.0, 1.0, 0.0);

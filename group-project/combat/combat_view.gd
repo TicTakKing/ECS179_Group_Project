@@ -1,7 +1,7 @@
 ## Points the fight's view at the fight (board item #49) and drives the floor highlight
 ## overlay (`GridOverlay`, #64).
 ##
-## Nothing here draws anything itself. The camera, the floor, the overlay and the cursor are
+## The camera, the floor, the overlay and the cursor are
 ## the scene's view nodes (`CameraRig`, `GridRenderer` + `Battlefield`, `GridOverlay`,
 ## `CellCursor`), and this node knows *when* to aim and refresh them: a fight's roster only
 ## exists once `CombatManager` has spawned it, which happens inside `start_battle()`, after
@@ -78,6 +78,7 @@ var _has_actor_cell: bool = false
 var _state_driven_move: bool = false
 var _panning_for_actor: bool = false
 var _context_state: int = GameManager.State.EXPLORATION
+var _side_labels: Dictionary[Character, Label] = {}
 
 
 func _ready() -> void:
@@ -96,6 +97,7 @@ func _ready() -> void:
 			rig.bind_input(input)
 		if not rig.zoom_changed.is_connected(_on_rig_zoom_changed):
 			rig.zoom_changed.connect(_on_rig_zoom_changed)
+		rig.viewport_framing_changed.connect(_cover_the_view)
 		if not rig.yaw_turning.is_connected(_on_rig_yaw_turning):
 			rig.yaw_turning.connect(_on_rig_yaw_turning)
 	_hud = get_node_or_null(hud_path) as CombatHud
@@ -295,6 +297,7 @@ func _on_state_changed(new_state: int) -> void:
 		_take_the_view()
 	else:
 		clear_highlights()
+		_clear_side_labels()
 		if overlay != null:
 			overlay.model = null
 		_hand_the_view_back()
@@ -373,6 +376,7 @@ func _on_grid_ready(grid: GridModel) -> void:
 
 func _on_combat_ended(_won: bool) -> void:
 	clear_highlights()
+	_clear_side_labels()
 
 
 func _on_ability_used(
@@ -416,6 +420,7 @@ func _process(_delta: float) -> void:
 	if not _framed or not GameManager.is_state(GameManager.State.COMBAT) or rig == null:
 		_state_driven_move = false
 		return
+	_update_side_labels()
 	if _active_actor == null or not is_instance_valid(_active_actor):
 		_active_actor = null
 		_has_actor_pos = false
@@ -450,6 +455,51 @@ func _process(_delta: float) -> void:
 		_panning_for_actor = false
 
 
+func _update_side_labels() -> void:
+	var combat_camera := camera()
+	if fighters == null or combat_camera == null or not combat_camera.is_current():
+		return
+	var viewport_rect := get_viewport().get_visible_rect()
+	for actor in _side_labels.keys():
+		if not is_instance_valid(actor) or actor.is_queued_for_deletion() or actor.is_knocked_out():
+			var label := _side_labels[actor]
+			label.hide()
+			label.queue_free()
+			_side_labels.erase(actor)
+	for child in fighters.get_children():
+		var actor := child as Character
+		if actor == null or actor.is_queued_for_deletion() or actor.is_knocked_out():
+			continue
+		if not _side_labels.has(actor):
+			_add_side_label(actor)
+		var label := _side_labels[actor]
+		var projected := combat_camera.unproject_position(actor.global_position)
+		var foot := IsoMetrics.camera_to_screen(projected, viewport_rect.size)
+		label.position = (foot + Vector2(-label.size.x * 0.5, 3.0)).round()
+		label.visible = (
+			not combat_camera.is_position_behind(actor.global_position)
+			and viewport_rect.encloses(label.get_rect())
+		)
+
+
+func _add_side_label(actor: Character) -> void:
+	var label := Label.new()
+	label.text = TurnOrderBar.side_name(actor.is_player_side)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.theme_type_variation = &"CombatSideLabel"
+	label.add_theme_color_override(&"font_color", TurnOrderBar.side_color(actor.is_player_side))
+	label.hide()
+	add_child(label)
+	_side_labels[actor] = label
+
+
+func _clear_side_labels() -> void:
+	for label in _side_labels.values():
+		label.hide()
+		label.queue_free()
+	_side_labels.clear()
+
+
 func _on_rig_zoom_changed(_new_zoom: float) -> void:
 	_cover_the_view()
 
@@ -467,7 +517,8 @@ func _cover_the_view() -> void:
 	if _framing or not _framed or not GameManager.is_state(GameManager.State.COMBAT):
 		return
 	if battlefield != null and rig != null:
-		battlefield.ensure_covers(rig.focus, rig.visible_tiles())
+		var span := rig.swept_tiles() if rig.is_rotating() else rig.visible_tiles()
+		battlefield.ensure_covers(rig.focus, span)
 
 
 func _track_turn_actor(actor: Node) -> void:
@@ -512,9 +563,9 @@ func _reset_camera_tracking() -> void:
 func _in_safe_view(world_pos: Vector3) -> bool:
 	if rig == null:
 		return true
-	var vis := rig.visible_size()
+	var vis := rig.screen_span()
 	var margin_cells: float = SAFE_EDGE_PX / (float(IsoMetrics.TILE_PX) * rig.zoom)
 	var half_x: float = maxf(vis.x * 0.5 - margin_cells, 0.5)
 	var half_z: float = maxf(vis.y * 0.5 - margin_cells, 0.5)
-	var delta := world_pos - rig.focus
+	var delta := (world_pos - rig.focus).rotated(Vector3.UP, -rig.rotation.y)
 	return absf(delta.x) <= half_x and absf(delta.z) <= half_z

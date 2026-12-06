@@ -6,9 +6,13 @@
 [ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
 [ext_resource type="Script" path="res://levels/unit_mover.gd" id="7_mover"]
 [ext_resource type="Script" path="res://levels/party_follow.gd" id="8_follow"]
-[ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
-[ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/sprite_sheets/archer_frames.tres" id="4_archer"]
+[ext_resource type="Script" path="res://entities/exploration_character.gd" id="3_exploration_character"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
+[ext_resource type="Script" path="res://levels/world_entities.gd" id="10_entities"]
+[ext_resource type="Script" path="res://levels/dungeon/dungeon_loader.gd" id="11_dungeon"]
+[ext_resource type="Script" path="res://levels/dungeon/wfc_processor.gd" id="12_wfc"]
+[ext_resource type="Image" path="res://levels/dungeon/generation_template.exr" id="13_template"]
+[ext_resource type="Image" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
 
 [node name="World" type="Node3D" unique_id=653338918]
 
@@ -18,7 +22,7 @@ environment = ExtResource("9_environment")
 [node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472601]
 rotation_degrees = Vector3(-55.0, 35.0, 0.0)
 shadow_enabled = true
-shadow_bias = 0.3
+shadow_bias = 0.03
 shadow_normal_bias = 2.0
 directional_shadow_mode = 0
 directional_shadow_max_distance = 64.0
@@ -33,27 +37,19 @@ script = ExtResource("2_grid")
 
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
 
-[node name="Hero" type="MeshInstance3D" parent="Characters" unique_id=1900100202]
-script = ExtResource("3_billboard")
-size_px = Vector2i(64, 64)
-body_px = Rect2i(16, 15, 32, 32)
-frames = ExtResource("4_archer")
-animation = &"idle_down"
+[node name="Hero" type="Node3D" parent="Characters" unique_id=1900100202]
+script = ExtResource("3_exploration_character")
+art = 0
 cell = Vector2i(10, 7)
 
-[node name="Follower" type="MeshInstance3D" parent="Characters" unique_id=1900100203]
-script = ExtResource("3_billboard")
-size_px = Vector2i(64, 64)
-body_px = Rect2i(16, 15, 32, 32)
-frames = ExtResource("4_archer")
+[node name="Follower" type="Node3D" parent="Characters" unique_id=1900100203]
+script = ExtResource("3_exploration_character")
 animation = &"idle_right"
 cell = Vector2i(7, 9)
 
-[node name="Enemy" type="MeshInstance3D" parent="Characters" unique_id=1900100204]
-script = ExtResource("3_billboard")
-size_px = Vector2i(64, 64)
-body_px = Rect2i(16, 15, 32, 32)
-frames = ExtResource("4_archer")
+[node name="Enemy" type="Node3D" parent="Characters" unique_id=1900100204]
+script = ExtResource("3_exploration_character")
+art = 4
 animation = &"idle_left"
 cell = Vector2i(14, 4)
 
@@ -67,8 +63,18 @@ script = ExtResource("6_cursor")
 tile_controller = NodePath("../TileController")
 active_state = 1
 
+[node name="WorldEntities" type="Node" parent="." node_paths=PackedStringArray("tiles", "hero", "placeholder_follower", "placeholder_enemy", "mover", "party_follow")]
+script = ExtResource("10_entities")
+tiles = NodePath("../TileController")
+hero = NodePath("../Characters/Hero")
+placeholder_follower = NodePath("../Characters/Follower")
+placeholder_enemy = NodePath("../Characters/Enemy")
+mover = NodePath("../UnitMover")
+party_follow = NodePath("../PartyFollow")
+
 [node name="UnitMover" type="Node3D" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734502]
 script = ExtResource("7_mover")
+seconds_per_step = 0.15
 tile_controller = NodePath("../TileController")
 
 [node name="PartyFollow" type="Node" parent="." node_paths=PackedStringArray("mover", "leader", "followers")]
@@ -76,3 +82,15 @@ script = ExtResource("8_follow")
 mover = NodePath("../UnitMover")
 leader = NodePath("../Characters/Hero")
 followers = [NodePath("../Characters/Follower")]
+
+[node name="DungeonLoader" type="Node" parent="."]
+script = ExtResource("11_dungeon")
+template = ExtResource("13_template")
+color_palette = ExtResource("14_palette")
+generation_seed = 11
+feature_seed = 6
+map_width = 48
+map_height = 48
+
+[node name="WFCProcessor" type="Node" parent="DungeonLoader"]
+script = ExtResource("12_wfc")

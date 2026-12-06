@@ -66,6 +66,10 @@ func _test_preset_hp() -> void:
 
 ## The monsters beyond the Monster itself, each played by its own AI profile while the party classes share one
 func _test_monster_types() -> void:
+	for id: StringName in [&"spitter", &"shaman"]:
+		var enemy := CharacterDefinition.find(id)
+		_check(enemy != null and enemy.visual != null and enemy.visual.can_instantiate(),
+				"%s has an available combat visual" % id)
 	_check(SPITTER.max_hp() == 7 and _carries(SPITTER, [SPIT]), "the Spitter has 7 HP and spits")
 	_check(SPIT.min_range == 2 and SPIT.max_range == 6 and SPIT.needs_clear_line,
 			"Spit reaches 2 to 6 steps with a clear line, so it can't be used point blank")
@@ -92,7 +96,7 @@ func _test_regular_pool() -> void:
 		sound = sound and not encounter.is_boss and not encounter.enemies.is_empty()
 	_check(pool.size() == 5 and pack_ids.size() == 5, "five regular fights, each with its own id")
 	_check(sound, "each is an ordinary fight of characters with stats and distinct ids")
-	_check(pool[0].id == EncounterData.slime_default().id, "the easiest is the single Monster F1 starts")
+	_check(pool[0].id == EncounterData.slime_default().id, "the easiest is the default single-Monster encounter")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 179
 	var alone := {}
@@ -287,16 +291,38 @@ func _test_turn_order_ties_keep_spawn_order() -> void:
 
 
 func _test_combat_loop_still_runs() -> void:
-	var main: Node = load("res://common/scenes/main.tscn").instantiate()
+	var scene := load("res://common/scenes/main.tscn") as PackedScene
+	_check(scene != null and scene.can_instantiate(), "rules tests require a loadable main scene")
+	if scene == null or not scene.can_instantiate():
+		return
+	var main := scene.instantiate()
+	_check(main != null, "rules tests could instantiate the main scene")
+	if main == null:
+		return
+	var combat := main.get_node_or_null("Combat")
+	var runner := main.get_node_or_null("DialogueRunner")
+	var bus := _tree.root.get_node_or_null("EventBus")
+	var game := _tree.root.get_node_or_null("GameManager")
+	var party := _tree.root.get_node_or_null("PartyManager")
+	var dependencies_loaded := (main.has_method("_on_encounter_started")
+			and combat != null and combat.has_method("start_battle")
+			and runner != null and runner.has_method("request_talk")
+			and bus != null and bus.has_signal("encounter_started")
+			and game != null and game.has_method("load_dungeon")
+			and party != null and party.has_method("reset"))
+	_check(dependencies_loaded, "rules tests require Main, Combat, DialogueRunner and gameplay autoloads")
+	if not dependencies_loaded:
+		main.free()
+		return
 	_tree.root.add_child(main)
-	# These fights play the party through the AI too, handed back the way F4 does, whatever the shipped scenes set
+	# Run the party through the AI regardless of the shipped scene settings.
 	var hud := main.get_node_or_null(^"UI/CombatHud")
 	if hud != null:
 		hud.drive_player_turns = false
-	main.get_node("Combat").auto_play_party = true
-	main.get_node("Combat").pace_to_animations = false
+	combat.auto_play_party = true
+	combat.pace_to_animations = false
 	await _tree.process_frame
-	var bus := _tree.root.get_node("EventBus")
+	game.change_state(game.State.EXPLORATION)
 	var outcome := []
 	bus.combat_ended.connect(func(won: bool) -> void: outcome.append(won))
 	bus.encounter_started.emit({})
@@ -305,22 +331,20 @@ func _test_combat_loop_still_runs() -> void:
 		await _tree.process_frame
 		waited += 1.0 / 60.0
 	_check(outcome == [true], "the starting Fighter still beats the default Slime")
-	var game := _tree.root.get_node("GameManager")
-	var winner: PartyMemberData = _tree.root.get_node("PartyManager").members[0]
+	var winner: PartyMemberData = party.members[0]
 	_check(game.current_state == game.State.EXPLORATION and winner.hp == winner.max_hp,
 			"a win heals the party and goes back to exploring")
 
-	var runner := main.get_node("DialogueRunner")
 	runner.request_talk(&"rook")
 	runner.choose_recruit()
-	var rook: PartyMemberData = _tree.root.get_node("PartyManager").members[-1]
+	var rook: PartyMemberData = party.members[-1]
 	_check(rook.id == &"rook" and rook.stats == ARCHER, "recruiting Rook adds an Archer")
 
-	var hero: PartyMemberData = _tree.root.get_node("PartyManager").members[0]
+	var hero: PartyMemberData = party.members[0]
 	hero.spend_use(POTION)
 	hero.spend_use(POTION)
 	rook.spend_use(POTION)
-	_tree.root.get_node("GameManager").load_dungeon(DungeonData.new())
+	game.load_dungeon(DungeonData.new())
 	_check(hero.uses_left[POTION] == 2 and rook.uses_left[POTION] == 1, "loading a new dungeon restocks every member's potions")
 
 	var fought := []

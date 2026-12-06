@@ -38,7 +38,6 @@ func _ready() -> void:
 
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
-	_material.set_shader_parameter(&"camera_right", CameraRig.screen_right)
 	material_override = _material
 
 	texture_changed.connect(_on_texture_changed)
@@ -46,7 +45,6 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	_material.set_shader_parameter(&"camera_right", CameraRig.screen_right)
 	if frame_size_px() != _laid_out_frame:
 		_layout()
 

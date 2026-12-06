@@ -26,12 +26,16 @@ const PLACEHOLDER_WALLS: Array[Rect2i] = [
 @export var characters: Node
 
 var model: GridModel
+var _doorway_art: Node3D
 
 
 func _ready() -> void:
 	EventBus.dungeon_loaded.connect(_on_dungeon_loaded)
 	var pending := GameManager.current_dungeon as DungeonData
-	set_model(GridModel.from_dungeon_data(pending) if pending != null else placeholder_layout())
+	if pending != null:
+		load_dungeon(pending)
+	else:
+		set_model(placeholder_layout())
 
 
 static func placeholder_layout() -> GridModel:
@@ -42,17 +46,29 @@ static func placeholder_layout() -> GridModel:
 
 
 func load_dungeon(data: DungeonData) -> void:
-	set_model(GridModel.from_dungeon_data(data))
+	set_model(GridModel.from_dungeon_data(data), data.doorways)
 
 
-func set_model(next: GridModel) -> void:
+func set_model(next: GridModel, doorways: Dictionary[Vector2i, Vector2i] = {}) -> void:
 	if model != null:
 		model.clear_occupants()
 	model = next
 	if renderer != null:
 		renderer.model = next
+		_replace_doorway_art(doorways)
 	_register_occupants()
 	EventBus.grid_ready.emit(next)
+
+
+func _replace_doorway_art(doorways: Dictionary[Vector2i, Vector2i]) -> void:
+	if is_instance_valid(_doorway_art):
+		renderer.remove_child(_doorway_art)
+		_doorway_art.queue_free()
+		_doorway_art = null
+	if doorways.is_empty():
+		return
+	_doorway_art = DoorwayArt.build(doorways)
+	renderer.add_child(_doorway_art)
 
 
 func _register_occupants() -> void:

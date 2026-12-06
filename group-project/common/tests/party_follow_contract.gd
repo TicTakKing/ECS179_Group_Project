@@ -44,6 +44,7 @@ func _ready() -> void:
 	await _check_far_follower_catches_up()
 	await _check_leaving_exploration_lets_go()
 	await _check_cut_short_walk_sets_nobody_off()
+	await _check_grid_swap_does_not_start_catch_up()
 	await _check_cut_short_catch_up_stands_idle()
 	await _check_walk_in_line_holds_no_input()
 	await _check_boxed_in_follower_gives_input_back()
@@ -217,6 +218,28 @@ func _check_cut_short_walk_sets_nobody_off() -> void:
 		await get_tree().process_frame
 	if _first.cell != first_at or _second.cell != second_at:
 		_fail("followers walked back into line after a walk cut short, to %s and %s" % [_first.cell, _second.cell])
+
+
+func _check_grid_swap_does_not_start_catch_up() -> void:
+	_place(Vector2i(2, 5), Vector2i(2, 9), Vector2i(0, 0))
+	_mover.walk(_leader, Vector2i(10, 5))
+	await _mover.step_taken
+	await get_tree().process_frame
+	var completions: Array[bool] = []
+	var record := func(unit: Node, _cell: Vector2i) -> void:
+		if unit == _leader:
+			completions.append(_follow.is_settling())
+	_mover.move_finished.connect(record)
+	var first_at: Vector2i = _first.cell
+	var second_at: Vector2i = _second.cell
+	EventBus.grid_ready.emit(_grid)
+	if not completions.is_empty():
+		_fail("grid swap finished a walk before follower listeners reset their state")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_mover.move_finished.disconnect(record)
+	if completions != [false] or _first.cell != first_at or _second.cell != second_at or _input.is_locked():
+		_fail("a grid swap did not finish the walk cleanly without starting catch-up")
 
 
 func _check_cut_short_catch_up_stands_idle() -> void:

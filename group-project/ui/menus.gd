@@ -16,8 +16,11 @@ const NINE_MARGIN := 8
 @onready var _pause: Control = $PauseMenu
 @onready var _game_over: Control = $GameOverMenu
 @onready var _victory: Control = $VictoryMenu
+@onready var _start_button: Button = $MainMenu/Box/VBox/Start
 
 var _input: InputController = null
+var _dungeon_loader: DungeonLoader
+var _start_pending := false
 
 
 func _ready() -> void:
@@ -26,7 +29,7 @@ func _ready() -> void:
 	_dress_main_menu()
 	_link_focus_rings()
 	EventBus.state_changed.connect(_show_for)
-	$MainMenu/Box/VBox/Start.pressed.connect(_start_game)
+	_start_button.pressed.connect(_start_game)
 	$PauseMenu/Buttons/Resume.pressed.connect(GameManager.resume_from_pause)
 	$PauseMenu/Buttons/Restart.pressed.connect(GameManager.restart_game)
 	$GameOverMenu/VBox/Retry.pressed.connect(func(): get_tree().current_scene.request_retry())
@@ -56,7 +59,23 @@ func _dress_main_menu() -> void:
 
 ## The one transition MAIN_MENU allows.
 func _start_game() -> void:
+	if _start_pending or not GameManager.is_state(GameManager.State.MAIN_MENU):
+		return
+	if _dungeon_loader != null and _dungeon_loader.is_generating:
+		_start_pending = true
+		_start_button.text = "Loading..."
+		_start_button.disabled = true
+		await _dungeon_loader.generation_finished
+		_start_button.text = "Start"
+		_start_button.disabled = false
+		_start_pending = false
+		if not GameManager.is_state(GameManager.State.MAIN_MENU):
+			return
 	GameManager.change_state(GameManager.State.EXPLORATION)
+
+
+func bind_dungeon_loader(loader: DungeonLoader) -> void:
+	_dungeon_loader = loader
 
 
 ## Esc toggles pause where the state machine allows it, and the pad's B button closes an
@@ -71,6 +90,8 @@ func bind_input(input: InputController) -> void:
 			_input.pause_pressed.disconnect(_on_pause_pressed)
 		if _input.cancel_pressed.is_connected(_on_cancel_pressed):
 			_input.cancel_pressed.disconnect(_on_cancel_pressed)
+		if _input.confirm_pressed.is_connected(_start_game):
+			_input.confirm_pressed.disconnect(_start_game)
 		if _input.navigate_requested.is_connected(_on_navigate_requested):
 			_input.navigate_requested.disconnect(_on_navigate_requested)
 		if _input.input_device_changed.is_connected(_on_input_device_changed):
@@ -82,6 +103,9 @@ func bind_input(input: InputController) -> void:
 		input.pause_pressed.connect(_on_pause_pressed)
 	if not input.cancel_pressed.is_connected(_on_cancel_pressed):
 		input.cancel_pressed.connect(_on_cancel_pressed)
+	# A focused button handles its own press. Unhandled confirm starts without focus.
+	if not input.confirm_pressed.is_connected(_start_game):
+		input.confirm_pressed.connect(_start_game)
 	if not input.navigate_requested.is_connected(_on_navigate_requested):
 		input.navigate_requested.connect(_on_navigate_requested)
 	if not input.input_device_changed.is_connected(_on_input_device_changed):

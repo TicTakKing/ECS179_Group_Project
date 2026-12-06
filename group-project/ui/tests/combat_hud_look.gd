@@ -27,6 +27,7 @@ func _ready() -> void:
 	add_child(_main)
 	await get_tree().process_frame
 	var combat: Node = _main.get_node("Combat")
+	GameManager.change_state(GameManager.State.EXPLORATION)
 	EventBus.encounter_started.emit({})
 	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
 	while Time.get_ticks_msec() < deadline:

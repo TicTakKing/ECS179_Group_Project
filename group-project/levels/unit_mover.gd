@@ -19,14 +19,17 @@ extends Node3D
 
 ## Emitted when the selection changes, `unit` null when it is cleared.
 signal selection_changed(unit: Node)
+signal move_started(unit: Node)
 ## One step of a walk has landed, with the cell just arrived on. Animation and VFX hang
 ## off this rather than off the walk as a whole.
 signal step_taken(unit: Node, cell: Vector2i)
 ## A walk ran out of path, either by arriving or by being cut short.
 signal move_finished(unit: Node, cell: Vector2i)
+## An idle ally made room by stepping into the mover's previous cell.
+signal ally_yielded(unit: Node)
 
 const MARKER_SHADER := preload("res://common/shaders/selection_marker.gdshader")
-const LOCK_REASON := &"unit_mover"
+const LOCK_REASON := InputController.WALK_LOCK
 
 ## Seconds a unit takes to cross one cell, defaulted to the figure `Character` steps a
 ## combat move with, so one speed is agreed in one place (`CellStep.SECONDS_PER_STEP`).
@@ -53,13 +56,17 @@ const FACING := {
 
 var _selected: Node = null
 var _marker: MeshInstance3D = null
+var _route_notice: Label
+var _notice_timer: Tween
+var _notice_cell: Vector2i
 var _input: InputController = null
 ## The last non-PAUSE state seen, so a pause round trip can be told from a real move to
 ## somewhere else. `PAUSE -> MAIN_MENU` is a real move and still clears.
 var _context_state: int = -1
-var _walking: bool = false
-## Bumped per walk so a walk abandoned by a context change cannot keep stepping a unit
-## that a later walk is already moving.
+var _can_control: Callable
+var _party_leader: Node
+var _walks: Dictionary[int, int] = {}
+var _steps: Dictionary[int, Tween] = {}
 var _walk_id: int = 0
 
 
@@ -67,16 +74,46 @@ func _ready() -> void:
 	_context_state = GameManager.current_state
 	_marker = _build_marker()
 	add_child(_marker)
+	_route_notice = Label.new()
+	_route_notice.name = &"RouteNotice"
+	_route_notice.theme_type_variation = &"WorldLabel"
+	_route_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_route_notice.hide()
+	add_child(_route_notice)
 	EventBus.cell_clicked.connect(_on_cell_clicked)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.grid_ready.connect(_on_grid_ready)
 
 
 ## Called by whoever owns both this world and the `InputController`, the same way
-## `CellCursor` is bound. Only used to hold input still during a walk; the cells
-## themselves arrive already resolved against the grid, on `EventBus.cell_clicked`.
+## `CellCursor` is bound. Movement locks keep other inputs gated while clicks can
+## still select and direct another controllable unit.
 func bind_input(input: InputController) -> void:
 	_input = input
+
+
+func bind_controllable(check: Callable, leader: Node) -> void:
+	_can_control = check
+	_party_leader = leader
+
+
+func is_controllable(unit: Node) -> bool:
+	return is_instance_valid(unit) and _can_control.is_valid() and _can_control.call(unit)
+
+
+func is_walking(unit: Node) -> bool:
+	return is_instance_valid(unit) and _walks.has(unit.get_instance_id())
+
+
+func is_stepping(unit: Node) -> bool:
+	return is_instance_valid(unit) and _steps.has(unit.get_instance_id())
+
+
+func _process(_delta: float) -> void:
+	if _marker.visible:
+		_update_marker()
+	if _route_notice.visible:
+		_position_notice()
 
 
 # -- Selection -----------------------------------------------------------------
@@ -88,7 +125,7 @@ func selected() -> Node:
 ## Selects `unit`, or clears the selection when given null. A unit that has left the tree
 ## clears instead, so a freed character cannot stay selected.
 func select(unit: Node) -> void:
-	if unit != null and not is_instance_valid(unit):
+	if unit != null and not is_controllable(unit):
 		unit = null
 	if unit == _selected:
 		return
@@ -101,11 +138,7 @@ func _update_marker() -> void:
 	var show := _selected != null and is_instance_valid(_selected)
 	_marker.visible = show
 	if show:
-		_marker.position = _marker_position(_selected.cell)
-
-
-func _marker_position(cell: Vector2i) -> Vector3:
-	return IsoMetrics.cell_to_world(cell) + Vector3(0.0, marker_lift, 0.0)
+		_marker.global_position = (_selected as Node3D).global_position + Vector3.UP * marker_lift
 
 
 func _build_marker() -> MeshInstance3D:
@@ -133,64 +166,135 @@ func _build_marker() -> MeshInstance3D:
 func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 	if not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
-	if _walking:
-		return
 	var occupants: Array = info.get("occupants", [])
-	var unit: Node = occupants[0] if not occupants.is_empty() else null
-	if unit != null:
-		# Clicking the selected unit again puts it down, which is the only way to clear a
-		# selection with a mouse -- cancel is the keyboard's way and is bound below.
-		select(null if unit == _selected else unit)
+	for unit in occupants:
+		if is_controllable(unit):
+			select(null if unit == _selected else unit)
+			return
+	if not occupants.is_empty() or _selected == null or is_walking(_selected) or is_stepping(_selected):
 		return
-	if _selected == null or not info.get("walkable", false):
-		return
-	walk(_selected, cell)
+	if not info.get("walkable", false):
+		_show_notice(cell, "Blocked")
+	elif not walk(_selected, cell):
+		_show_notice(cell, "No clear route")
 
 
-## Walks `unit` to `to` along the `Pathfinder` route, one cell at a time. Returns false if
-## there is no route, if the unit is already there, or if a walk is already running.
-##
-## The path is taken once, at the start. A unit that steps into a route being blocked
-## behind it is a problem for the day something else moves during exploration; until then
-## re-pathing every step would be cost for nothing.
+## Prefer an empty route. If an idle ally blocks the only route, they can make room
+## for an intermediate step. An occupied destination still cannot be entered.
 func walk(unit: Node, to: Vector2i) -> bool:
-	if _walking or unit == null or not is_instance_valid(unit):
+	if not GameManager.is_state(GameManager.State.EXPLORATION) or not is_controllable(unit) \
+			or is_walking(unit) or is_stepping(unit):
 		return false
-	var path := Pathfinder.find_path(unit.cell, to)
+	var grid := Pathfinder.get_grid()
+	if grid != null and grid.is_occupied(to):
+		return false
+	var path := _find_route(unit.cell, to, grid)
 	if path.size() < 2:
 		return false
-	_walk(unit, path)
+	_route_notice.hide()
+	_walk(unit, to, path)
 	return true
 
 
-func _walk(unit: Node, path: Array[Vector2i]) -> void:
-	_walking = true
+func _find_route(from: Vector2i, to: Vector2i, grid: GridModel) -> Array[Vector2i]:
+	var path := Pathfinder.find_path(from, to)
+	if not path.is_empty() or grid == null:
+		return path
+	var passable: Dictionary[Vector2i, bool] = {}
+	for cell in grid.occupied_cells():
+		if cell != to and _yielding_ally(grid, cell) != null:
+			passable[cell] = true
+	return path if passable.is_empty() else Pathfinder.find_path(from, to, {}, passable)
+
+
+func _yielding_ally(grid: GridModel, cell: Vector2i) -> Node:
+	var occupants := grid.occupants_at(cell)
+	if occupants.size() != 1:
+		return null
+	var ally := occupants[0]
+	# The hero's steps can trigger encounters. Never move that unit as a side effect.
+	if ally == _party_leader:
+		return null
+	return ally if is_controllable(ally) and not is_walking(ally) and not is_stepping(ally) else null
+
+
+func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
+	var id := unit.get_instance_id()
 	_walk_id += 1
-	var walk := _walk_id
-	# Everything that tweens holds input still while it owns the screen
-	# (SHARED_INTERFACES). Without this a second click lands mid-walk and the unit is
-	# being moved by two routes at once.
+	var walk_id := _walk_id
+	_walks[id] = walk_id
 	if _input != null:
 		_input.lock(LOCK_REASON)
-	for i in range(1, path.size()):
-		if walk != _walk_id or not is_instance_valid(unit):
+	move_started.emit(unit)
+	var direction := Vector2i.DOWN
+	var index := 1
+	while _walks.get(id) == walk_id and is_instance_valid(unit) and index < path.size():
+		var grid := Pathfinder.get_grid()
+		var next := path[index]
+		if grid != null and grid.is_occupied(next):
+			if grid.is_occupied(destination):
+				_show_notice(destination, "Occupied")
+				break
+			path = _find_route(unit.cell, destination, grid)
+			if path.size() < 2:
+				_show_notice(destination, "No clear route")
+				break
+			index = 1
+			next = path[index]
+		direction = next - unit.cell
+		if grid != null and grid.is_occupied(next):
+			var ally := _yielding_ally(grid, next)
+			if ally == null:
+				_show_notice(destination, "No clear route")
+				break
+			# Both steps register their own destinations before their tweens start.
+			# Free the old cell first so the grid never reports stacked party members.
+			grid.remove_occupant(unit)
+			_yield_step(ally, unit.cell)
+			ally_yielded.emit(ally)
+		await _step(unit, next)
+		if _walks.get(id) != walk_id or not is_instance_valid(unit):
 			break
-		await _step(unit, path[i])
-		if walk != _walk_id or not is_instance_valid(unit):
-			break
-		step_taken.emit(unit, path[i])
-	if is_instance_valid(unit):
-		_face(unit, &"idle", _last_direction(unit, path))
-	# The walk is put away before anyone is told it finished. Emitting first resumes every
-	# listener while this node still reads as busy, so a listener that answers
-	# `move_finished` by starting the next walk -- a patrol, a queued order, a test -- is
-	# refused by a walk that is already over.
-	if walk == _walk_id:
-		_walking = false
+		step_taken.emit(unit, next)
+		index += 1
+	if _walks.get(id) == walk_id:
+		_walks.erase(id)
 		if _input != null:
 			_input.release(LOCK_REASON)
-	if is_instance_valid(unit):
+	if is_instance_valid(unit) and not is_walking(unit):
+		_face(unit, &"idle", direction)
 		move_finished.emit(unit, unit.cell)
+
+
+func _yield_step(ally: Node, to: Vector2i) -> void:
+	var direction: Vector2i = to - ally.cell
+	await _step(ally, to)
+	if is_instance_valid(ally) and not is_walking(ally):
+		_face(ally, &"idle", direction)
+
+
+func _show_notice(cell: Vector2i, message: String) -> void:
+	if _notice_timer != null:
+		_notice_timer.kill()
+	_notice_cell = cell
+	_route_notice.text = message
+	_route_notice.reset_size()
+	_route_notice.show()
+	_position_notice()
+	_notice_timer = create_tween()
+	_notice_timer.tween_interval(1.2)
+	_notice_timer.tween_callback(_route_notice.hide)
+
+
+func _position_notice() -> void:
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	if camera == null:
+		return
+	var size := viewport.get_visible_rect().size
+	var point := camera.unproject_position(IsoMetrics.cell_to_world(_notice_cell))
+	point = IsoMetrics.camera_to_screen(point, size) - Vector2(_route_notice.size.x * 0.5, 25.0)
+	_route_notice.position = point.clamp(Vector2.ZERO, (size - _route_notice.size).max(Vector2.ZERO))
 
 
 ## One cell, taken through `CellStep`: the cell is set first -- that is the move, and the
@@ -201,19 +305,14 @@ func _step(unit: Node, to: Vector2i) -> void:
 	_face(unit, &"walk", to - unit.cell)
 	var tween := CellStep.start(unit as Node3D, to, seconds_per_step)
 	if tween == null:
-		# Nothing to catch up, so the step is already finished. A `Pathfinder` route never
-		# repeats a cell, so this is a unit that has left the tree mid-walk.
 		_update_marker()
 		return
-	# The marker rides along rather than snapping a cell at a time, so the mark and the
-	# unit it marks are never a cell apart mid-stride.
-	if unit == _selected:
-		tween.parallel().tween_property(
-			_marker, ^"position", _marker_position(to), seconds_per_step
-		)
+	var id := unit.get_instance_id()
+	_steps[id] = tween
 	await tween.finished
-	if is_instance_valid(unit):
-		_update_marker()
+	if _steps.get(id) == tween:
+		_steps.erase(id)
+	_update_marker()
 
 
 ## One cell for a unit something else is moving, such as a follower, with the same facing, tween and marker as a walk
@@ -235,25 +334,9 @@ func _face(unit: Node, prefix: StringName, direction: Vector2i) -> void:
 	# rather than clearing the sprite to nothing.
 	if unit.frames == null or not unit.frames.has_animation(wanted):
 		return
-	# Only on a real change. `Billboard.animation`'s setter restarts the animation, and for
-	# a loop that means re-dealing `phase_from_cell` from whatever cell the unit now stands
-	# on. `_step()` faces the unit every cell, so assigning unconditionally re-cut the walk
-	# cycle once per step: walking six cells played frames 5 0 1 | 2 3 4 | 4 5 0 1 instead of
-	# running the cycle through, and the back half of a short walk never showed at all.
-	#
-	# Setting the same name again to replay something is still available to one-shots, which
-	# are assigned directly rather than through here.
+	# Setting the animation again would reset its phase at each cell of a walk.
 	if unit.animation != wanted:
 		unit.animation = wanted
-
-
-## Which way the unit finished facing, so it idles looking where it walked rather than
-## snapping back to `idle_down`.
-static func _last_direction(unit: Node, path: Array[Vector2i]) -> Vector2i:
-	for i in range(path.size() - 1, 0, -1):
-		if path[i] == unit.cell:
-			return path[i] - path[i - 1]
-	return Vector2i(0, 1)
 
 
 # -- Context -------------------------------------------------------------------
@@ -269,6 +352,7 @@ func _on_state_changed(new_state: int) -> void:
 	if new_state == GameManager.State.PAUSE or new_state == _context_state:
 		return
 	_context_state = new_state
+	_route_notice.hide()
 	_abandon_walk()
 	# Cleared on every change, not only on leaving exploration: a unit still marked on
 	# return from a fight or a menu is one the player did not choose.
@@ -277,14 +361,24 @@ func _on_state_changed(new_state: int) -> void:
 
 ## A new grid is a new map: nothing on the old one is still standing where it was.
 func _on_grid_ready(_grid: GridModel) -> void:
+	_route_notice.hide()
 	_abandon_walk()
+	for id in _steps.keys():
+		var tween := _steps[id]
+		tween.kill()
+		var unit := instance_from_id(id) as Node3D
+		if unit != null:
+			unit.cell = unit.cell
+		# Finish the canceled walk once other grid listeners have reset their state.
+		var resume_step := func() -> void: tween.finished.emit()
+		resume_step.call_deferred()
+	_steps.clear()
 	select(null)
 
 
 func _abandon_walk() -> void:
-	if not _walking:
-		return
-	_walk_id += 1
-	_walking = false
+	var count := _walks.size()
+	_walks.clear()
 	if _input != null:
-		_input.release(LOCK_REASON)
+		for _walk_index in count:
+			_input.release(LOCK_REASON)
