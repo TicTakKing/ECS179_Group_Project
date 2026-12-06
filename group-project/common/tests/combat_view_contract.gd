@@ -59,6 +59,7 @@ func _ready() -> void:
 		_finish()
 		return
 	_check_the_board_covers_the_fight()
+	_check_live_wall_cover()
 	_check_the_camera_is_the_fight_s()
 	_check_the_fight_is_on_screen()
 	await _check_combat_sides()
@@ -170,6 +171,24 @@ func _start_a_fight() -> bool:
 			return true
 	_fail("no player turn arrived within %.0fs" % PATIENCE_SEC)
 	return false
+
+
+func _check_live_wall_cover() -> void:
+	print("-- live combat cover blocks attacks and keeps paths open")
+	var from := Vector2i.ZERO
+	var covered := Vector2i(0, 3)
+	var clear := Vector2i(2, 3)
+	var wall := Battlefield.COVER_CELL
+	var shot := AbilityData.new()
+	shot.target = AbilityData.Target.CELL
+	shot.max_range = 6
+	shot.needs_clear_line = true
+	_expect(_battlefield.model.terrain_at(wall) == TileType.Id.WALL,
+		"the fight builds a wall without a test fixture")
+	_expect(not Pathfinder.find_path(from, covered).is_empty(),
+		"movement can route around the wall")
+	_expect(not _combat.can_target_cell(shot, covered) and _combat.can_target_cell(shot, clear),
+		"the same action rejects a covered cell and accepts a clear cell")
 
 
 func _check_the_board_covers_the_fight() -> void:

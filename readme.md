@@ -176,7 +176,7 @@ flowchart TB
       TQ["TurnQueue"]
       CQ["CommandQueue<br/>Move / Ability / Wait"]
       AIP["AIPort → ai_controller"]
-      BF["Battlefield<br/>owns terrain-only GridModel"]
+      BF["Battlefield<br/>owns terrain-only GridModel and wall cover"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
       CV["CombatView<br/>camera, viewport floor coverage, highlights, side labels"]
       GO["GridOverlay"]
@@ -292,7 +292,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `34300a1` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `5ed7306` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

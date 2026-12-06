@@ -137,7 +137,7 @@ func fighter_cells() -> Array[Vector2i]:
 
 
 ## Fits `cells` on screen: the floor is grown around them and the camera centred on it.
-func frame_cells(cells: Array[Vector2i]) -> void:
+func frame_cells(cells: Array[Vector2i], with_cover := false) -> void:
 	if battlefield == null or rig == null:
 		push_warning("CombatView: no battlefield or camera rig to frame the fight with")
 		return
@@ -145,7 +145,7 @@ func frame_cells(cells: Array[Vector2i]) -> void:
 	_panning_for_actor = false
 	var span := Battlefield.span_of(cells)
 	var fitted := rig.zoom_to_fit(span.size)
-	battlefield.take_board(cells, rig.visible_tiles())
+	battlefield.take_board(cells, rig.visible_tiles(), with_cover)
 	if overlay != null:
 		overlay.model = battlefield.model
 	rig.focus = battlefield.center()
@@ -413,7 +413,7 @@ func _frame_fight() -> void:
 	if cells.is_empty():
 		return  # Spawning has not happened yet; the next turn or state change will do it.
 	_framed = true
-	frame_cells(cells)
+	frame_cells(cells, true)
 
 
 func _process(_delta: float) -> void:
