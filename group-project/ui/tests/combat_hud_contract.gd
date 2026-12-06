@@ -62,6 +62,7 @@ func _ready() -> void:
 		await _check_targeting()
 		await _check_fireball()
 	await _check_autoplay()
+	await _check_last_move_ends_turn()
 	_finish()
 
 
@@ -1054,3 +1055,37 @@ func _check_autoplay() -> void:
 	_expect(actor != null and actor.is_player_side and not _combat.auto_play_party
 		and button.text == "Auto: off" and _bar().is_visible_in_tree(),
 		"the next player turn waits on the HUD again")
+
+
+func _check_last_move_ends_turn() -> void:
+	print("-- spending the last move ends the manual turn")
+	var hero := _hero()
+	if hero == null or not hero.is_player_side or _combat.auto_play_party:
+		return  # The previous check already reported why the manual turn is unavailable.
+	var reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	var walkable := reach.keys()
+	if walkable.is_empty():
+		_fail("the player has no cells for the final-move check")
+		return
+	var target: Vector2i = walkable[0]
+	hero.moves_left = reach[target]
+	var animator := _combat.animator as CombatAnimator
+	var observed_turns: Array[Character] = []
+	var observe_next := func(actor: Character) -> void:
+		_expect(not animator.is_playing() and animator.pending_count() == 0,
+			"the next fighter waits for the final movement animation")
+		observed_turns.append(actor)
+	EventBus.turn_started.connect(observe_next, CONNECT_ONE_SHOT)
+	_expect(not _combat.move_current(hero.cell) and _hero() == hero,
+		"a rejected movement leaves the turn open")
+	_expect(_combat.move_current(target) and hero.moves_left == 0 and hero.has_action,
+		"a legal move spends the remaining points even with an action still available")
+	_expect(observed_turns.is_empty() and (animator.is_playing() or animator.pending_count() > 0),
+		"the turn handoff waits while the move is queued or playing")
+	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while observed_turns.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if EventBus.turn_started.is_connected(observe_next):
+		EventBus.turn_started.disconnect(observe_next)
+	_expect(observed_turns.size() == 1 and observed_turns[0] != hero,
+		"the next fighter's turn starts without pressing End Turn")

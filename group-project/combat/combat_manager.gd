@@ -146,10 +146,16 @@ func _animations_played(battle: int) -> void:
 func move_current(cell: Vector2i) -> bool:
 	if not _is_player_turn():
 		return false
-	var before := {"cell": current_actor.cell, "moves_left": current_actor.moves_left}
-	if not _run_player_command(MoveCommandScript.new(current_actor, cell, _cells_of_others(current_actor))):
+	var actor := current_actor
+	var before := {"cell": actor.cell, "moves_left": actor.moves_left}
+	if not _run_player_command(MoveCommandScript.new(actor, cell, _cells_of_others(actor))):
 		return false
-	_move_history.append(before)
+	if current_actor == actor and _is_player_turn():
+		if actor.moves_left == 0:
+			# Close manual input now. The turn loop drains the move animation before it advances.
+			end_turn()
+		else:
+			_move_history.append(before)
 	return true
 
 
