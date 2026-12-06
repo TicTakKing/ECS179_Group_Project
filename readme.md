@@ -444,179 +444,150 @@ Input handling, camera setup, character movement, graphics, and performance. See
 
 > Claim template preserved in [`readme.md.template`](readme.md.template).
 
-#### Competency Claim: Engine Usage (Mastered)
+#### Competency claim 1: Interaction Design (Mastery, pending player evidence)
 
-**Name:** Logan Hillyer  
-**GitHub Username:** `12to-the12`  
-**Competency:** Engine Usage (Software Engineering) — Mastered  
-**Relevant Game System(s):** `InputController`, `IsoMetrics` / `iso_stretch.gdshaderinc`, project `Theme` and `importer_defaults`
+I designed the combat HUD so the player can answer two different questions: can I afford this ability, and is this cell a valid target? The button answers the first question by reading the actor's action cost and remaining uses. An ability can be affordable when the cell I want to attack is out of range. In that case the combat HUD handles the targeting attempt, and the contract exercises the refused attempt followed by a valid attack. The refusal leaves the resource unspent. This distinction lets a player arm an affordable ability and look for a legal target.
 
-##### Claim
+On the button face I kept the name and use pips. I moved rules details into a tooltip built from the ability and live actor. An open tooltip refreshes while the pointer stays still, so it can reflect an action or use being spent without requiring the player to re-hover. When I expanded the HUD beyond the Fighter's two abilities, the original horizontal container pushed the Actions panel toward Unit Info. I switched to a flow container with explicit directional focus neighbors and added checks for three, four, and five abilities at 640×480. The same bar hands focus to the board when a pad player arms an ability and brings focus back on cancel.
 
-I structured input routing, orthographic 3D projection math, UI theming, and pixel-art import defaults around single-owner engine contracts, each paired with an automated contract scene that fails if the invariant drifts.
+These changes apply Nielsen's visibility of system status, error prevention, and recognition over recall. The tests show how the interface reacts to input and state. I still need to observe someone unfamiliar with it, revise a specific interaction based on what they do, and repeat the same task on the revised build.
 
-##### Technical Approach
+My contribution was the HUD interaction, tooltip composition and focus handoff, and the related contracts. Vijit supplied the combat rules and the dialogue and menu implementations. Macie supplied UI art. Git records Gemini CLI on HUD API and focus changes, Claude on the flow-layout revision, and Codex on later tooltips and this evidence audit. The recorded assistance includes drafting code and tests.
 
-In Godot, three engine defaults break quietly across a multi-person project: multiple nodes reading `Input` or `_unhandled_input` ignore input locks and fight over focus; 45-degree orthographic cameras squash ground depth and vertical sprites by `cos(45)` while leaving 2D controls unstretched; and per-control `theme_override_*` properties plus Godot's default texture import settings (`detect_3d/compress_to=1`) drift as teammates add scenes and assets.
+Evidence
 
-Rather than relying on prose conventions alone, I encoded each rule in a single owner:
+- [AbilityButton eligibility, use pips, and refresh callable](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/ui/hud/ability_button.gd#L39-L76)
+- [GameTooltip live refresh and width handling](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/ui/tooltip/game_tooltip.gd#L27-L103)
+- [Combat HUD contract for focus handoff](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/ui/tests/combat_hud_contract.gd#L361-L446) and [invalid target followed by a valid attack](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/ui/tests/combat_hud_contract.gd#L563-L615)
+- [Layout contract for wider loadouts](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/ui/tests/layout_contract.gd#L320-L362) and [flow container revision](https://github.com/TicTakKing/ECS179_Group_Project/commit/6d0ce5769b99c4de5908ebcfd25ed846608f7292)
+- [HUD API integration and Gemini CLI credit](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f7d14110fb1a2a96179fc7607da8ac0cd2), [focus routing](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806bec6fca7f4cbce748ba19d49011dca8fa), and [later tooltip work](https://github.com/TicTakKing/ECS179_Group_Project/commit/550db116c0f458b7910d177de13ed5d16ac96298)
+- [Nielsen's usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) and [course expectations for user experience](https://github.com/dr-jam/GameplayProgramming/blob/master/GameProject.md)
 
-- [`InputController`](group-project/common/scripts/input_controller.gd#L16-L83) is the only node that reads `Input` or implements `_unhandled_input()`. It turns raw events into context-gated intent signals (`Context.NONE`, `EXPLORATION`, `COMBAT`, `MENU`) and exposes named locks (`lock(reason)` / `release(reason)`) so tweens, camera turns, and dialogue block gameplay input without each consumer re-checking game state.
-- [`IsoMetrics`](group-project/common/scripts/iso_metrics.gd#L10-L72) and [`iso_clip()`](group-project/common/shaders/iso_stretch.gdshaderinc#L25-L31) own the 45-degree camera math (`TILE_PX = 32`, `STRETCH = sqrt(2)`). Every 3D world shader stretches clip-space Y outside the shadow pass (`IN_SHADOW_PASS`), and `screen_to_camera()` / `camera_to_screen()` invert that stretch for raycasts and projected damage numbers so camera projection values are never baked by hand into `world.tscn` or `combat.tscn`.
-- [`project.godot`](group-project/project.godot#L35-L61) registers `gui/theme/custom="res://ui/theme/game_theme.tres"` and defines `[importer_defaults]` (`detect_3d/compress_to=0`, `mipmaps/generate=false` on textures; antialiasing, hinting, and MSDF disabled on dynamic fonts). No scene outside `OVERRIDE_EXEMPT` (`ui/menus.tscn`) sets per-control `theme_override_*` properties.
+Rubric check
 
-##### Development and Iteration
+- Met: made an interaction change that affects availability, targeting, feedback, and recovery.
+- Met: read live state and exercised ordinary and refused actions, layout growth, and focus handoff in contracts.
+- Missing: unfamiliar player trial evidence, an observation-driven change, and a repeat trial. The technical iteration supports the design account. Under the supplied PE3 criterion, even Developed needs the unfamiliar-player trial.
 
-Two integration failures proved that prose conventions were not enough. During the [PR #34](https://github.com/TicTakKing/ECS179_Group_Project/pull/34) merge ([`9fce88a`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9fce88a)), three newly merged UI sheets arrived with `detect_3d/compress_to=1` because they predated `[importer_defaults]`, and Godot only applies `[importer_defaults]` when writing new `.import` files. Later, in [`46bb22e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/46bb22e) (`#101`), `iso_clip()` was found stretching shadow casters during the sun's shadow pass because `VIEW_MATRIX` belongs to the light there, shifting billboard shadows beside their sprites. Requiring `bool shadow_pass` on `iso_clip()` and scanning every shader statically in [`iso_mesh_contract.gd`](group-project/common/tests/iso_mesh_contract.gd) keeps the fix from silently regressing.
+Gaps before filing
 
-When adding gamepad navigation ([`e51c806`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806)), a focus trap surfaced: Godot skips `_unhandled_input()` whenever any Control holds focus, so leaving focus on an ability button after a turn ended prevented cursor movement. Routing `CombatHud` and `Menus` through `InputController.is_pad_driving()` and releasing focus on turn end and mouse/keyboard input resolved it without adding duplicate `_input` handlers.
+Use the same encounter and fixed loadout for both passes. Ask a new tester to identify an available action, spend it, explain the disabled button, try an out-of-range target, cancel to choose another ability, and complete the turn. Let them work without instruction. Write down wrong clicks, time to recover, and what they thought the interface was telling them. If the tester can't distinguish a spent action from an invalid target, revise the specific cue they missed. Repeat the tasks with the same fixture and an unfamiliar tester on the second build. Record both commit IDs, the response counts, and one before-and-after clip or screenshot.
 
-##### Testing and Evaluation
+Checkoff prep
 
-- [`group-project/ui/tests/theme_contract.gd`](group-project/ui/tests/theme_contract.gd#L27-L76) scans every scene for stray `theme_override_*` properties, verifies all six `Button` styles (`BUTTON_STYLES`), checks margins against [`UiDesign`](group-project/ui/theme/ui_design.gd), and audits all 160 project textures for `detect_3d/compress_to=0`.
-- [`group-project/common/tests/input_contract.gd`](group-project/common/tests/input_contract.gd) verifies context gating, `CameraRig.LOCK_ROTATE` lock retention, and d-pad/stick cursor stepping.
-- [`group-project/common/tests/iso_mesh_contract.gd`](group-project/common/tests/iso_mesh_contract.gd) and [`camera_contract.gd`](group-project/common/tests/camera_contract.gd) verify 32x32 pixel alignment and scan `common/shaders/` for `iso_clip(..., IN_SHADOW_PASS)`.
-- [`group-project/common/tests/scene_contract.gd`](group-project/common/tests/scene_contract.gd) rejects `StandardMaterial3D` / `Label3D` in 3D world scenes and unquoted `#` comments in `.tscn`/`.tres` files (which Godot's parser treats by swallowing the next line, caught in `#66`).
+- Why can a bright button still lead to a refused attack? AbilityButton checks actor affordability. The HUD and command validate the chosen target afterward.
+- What changes if a hover survives an ability use? The tooltip's refresh callable recomposes the current figures and refusal.
+- Why did a third button move the whole panel? The earlier horizontal layout grew its minimum width. The flow layout wraps inside the panel.
 
-##### Your Contribution
+#### Competency claim 2: Engine Usage (Mastery)
 
-I wrote `InputController`, `IsoMetrics`, `iso_stretch.gdshaderinc`, `game_theme.tres`, `UiDesign`, the `[importer_defaults]` configuration in `project.godot`, and the four contract suites above. Teammates' systems (`ui/menus.tscn`, `ui/dialogue/dialogue_box.gd`, `CombatManager`) integrate through [`SHARED_INTERFACES.md`](group-project/common/scripts/SHARED_INTERFACES.md). Generative AI assisted with drafting contract tests and refactors; I reviewed and verified every change in headless and windowed Godot runs.
+I built an input boundary and projection contract for a Godot game that shares a view between camera motion, a tactical grid, and flat UI. A walk and a camera turn can each suspend interaction. If either could unlock a shared boolean, a player could select a stale cell while the other operation still owned the view. InputController keeps a count per lock name, clears transient input and hover when locking, and waits for a held control to be released before movement can resume. State selects the gameplay context. Engine consumers work from signals and lock ownership. The input contract checks context changes, overlapping lock ownership, blocked input during yaw, and routing after release. This is the dependency boundary discussed in the course Observer Pattern reading.
 
-##### Supporting Evidence
+At 45 degrees, Godot's normal orthographic projection compresses the tile depth on screen. I kept the camera orthographic, defined the scale in IsoMetrics, and applied the inverse pitch to clip-space Y for world shaders. Screen-to-camera and camera-to-screen are paired so a mouse ray and projected label still point to the rendered cell. I set up the rig at runtime to avoid storing the same derived projection values in both scenes.
 
-- [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd) — single input owner, contexts, and named locks
-- [`group-project/common/scripts/iso_metrics.gd`](group-project/common/scripts/iso_metrics.gd) and [`group-project/common/shaders/iso_stretch.gdshaderinc`](group-project/common/shaders/iso_stretch.gdshaderinc) — 45-degree stretch contract and shadow-pass guard
-- [`group-project/project.godot`](group-project/project.godot#L35-L61) — global theme registration and `[importer_defaults]`
-- [`9fce88a`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9fce88a) and [`e51c806`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806) — merge-gap catch and gamepad focus routing
+The screen-space fix exposed a second engine pass. The light's shadow pass uses the light matrices, so the same stretch displaced casters in the shadow map. I made callers pass the engine's shadow-pass flag and added a shader audit. The fix commit records windowed comparisons with and without the guard and a deliberate false flag to verify that the audit fails. The current headless camera contract exercises rig behavior and scan arithmetic. The reported tile-count failure needs a current windowed check. My claim rests on input ownership and the diagnosed shadow-pass defect.
 
-#### Competency Claim: Interaction Loops (Developed)
+I also built a reusable transition controller. The same CanvasLayer drives the fade and wipe, owns the active tween and screen input barrier, and clears them when idle. The integration contract interrupts a wipe during Pause and checks that only the replacement emits completion and that the underlying UI is clickable again.
 
-**Name:** Logan Hillyer  
-**GitHub Username:** `12to-the12`  
-**Competency:** Interaction Loops (User Experience) — Developed  
-**Relevant Game System(s):** `CombatView`, `GridOverlay`, `CellStep`, `HitFeedback`
+My parts were input routing, IsoMetrics and shader integration, the transition controller, and their tests. Vijit's GameManager provides state. The rig and shader work uses Godot's projection and rendering passes; sprite art is credited separately. Git records Gemini assistance on input and transition work and Claude assistance on the shadow-pass patch and tests. Codex checked evidence and drafted this account.
 
-##### Claim
+Evidence
 
-I implemented the visual and spatial combat turn loop that turns `CombatManager`'s single-frame rule resolution into a readable player cycle: range and path previews before committing, stepped cell-by-cell movement, live re-querying after split moves, and hit feedback (shader flash, hitstop, and projected floating numbers).
+- [InputController lock ownership and suppression](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/scripts/input_controller.gd#L108-L171) and [input contract for camera lock and release](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/tests/input_contract.gd#L569-L606)
+- [IsoMetrics projection and paired coordinate conversions](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/scripts/iso_metrics.gd#L10-L72) and [shader projection guard](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/shaders/iso_stretch.gdshaderinc#L14-L31)
+- [shadow displacement diagnosis, failure injection, and windowed result](https://github.com/TicTakKing/ECS179_Group_Project/commit/46bb22e2fb24b7cf0e9cb751fb0ceca220fa0024)
+- [Transition replacement and cleanup](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/scripts/transition_controller.gd#L121-L182) and [transition contract across Pause](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/tests/transition_contract.gd#L342-L391)
+- [Transition integration and recorded verification](https://github.com/TicTakKing/ECS179_Group_Project/commit/5fadad768eef0d124f1442514c02282af5799004)
+- [Camera test headless versus rendered checks](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/tests/camera_contract.gd#L49-L111) and [course Observer Pattern reading](https://github.com/dr-jam/GameplayProgramming/blob/master/ObserverPattern.md)
 
-##### Technical Approach
+Rubric check
 
-`CombatManager` resolves moves and abilities immediately inside one frame, so without a presentation loop fighters would teleport and hits would show only in console output. I built the presentation loop separately from the combat rules:
+- Met: chose explicit Godot signal and rendering-pass ownership for a changed problem.
+- Met: justified lock counts against a flag and paired projection math against separate per-scene values.
+- Met: diagnosed ordinary and failure paths, checked interrupted transitions, and recorded an actual before/after for the shadow defect.
+- Partly met: the current rendered-frame check is unverified. Headless coverage and the historical shadow comparison address different questions.
 
-- **Preview before commit:** On `EventBus.turn_started` and `combat_state_changed`, [`CombatView.refresh_highlights()`](group-project/combat/combat_view.gd#L161-L176) reads `CombatManager.reachable_cells()` and renders the move-range layer on [`GridOverlay`](group-project/levels/grid/grid_overlay.gd) in a single `ArrayMesh` draw call. Hovering a reachable cell draws `LAYER_PATH` from `Pathfinder.find_path()` and `LAYER_HOVER` before the player clicks.
-- **Stepped movement:** Exploration (`UnitMover`) and combat (`Character.step_to`) share [`CellStep.start()`](group-project/common/scripts/cell_step.gd#L30-L43). It updates `unit.cell` first so `GridModel` occupancy stays exact at every step, then rewinds `position` and tweens across over `SECONDS_PER_STEP = 0.25`.
-- **Re-query after split moves:** Because `MoveCommand` supports move-attack-move turns, `CombatView._on_combat_state_changed()` ([`combat_view.gd`](group-project/combat/combat_view.gd#L332-L336)) re-queries `reachable_cells()` after each move so the floor highlight shrinks live, and clears player decision layers on AI turns while leaving the acting fighter's turn mark (`LAYER_ACTOR`) visible.
-- **Hit feedback:** [`HitFeedback`](group-project/combat/hit_feedback.gd#L66-L140) uses the animator's impact cue for abilities and `hp_changed` for direct changes. It drives a shader `hit_flash` (green on heals, white on damage), triggers unscaled hitstop (`0.06s` at `0.05` time scale) on damage, and floats numbers projected through `IsoMetrics.camera_to_screen()` and scaled with `CameraRig.zoom`.
+Gaps before filing
 
-##### Development and Iteration
+Confirm the instructor can open the repository. For any claim about current 32-pixel rendered alignment, rerun the windowed camera contract and save the tile-count output and frames at the pinned build. A failure there would narrow the claim to the evaluated input and shadow behavior.
 
-Three loop defects surfaced and were fixed across [`5d58a9e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5d58a9e), [`dd92f7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dd92f7c), and [`8868c91`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8868c91):
+Checkoff prep
 
-1. The active-turn marker originally lived on `UnitMover` under `World`, which `Main` hides during combat. Moving `LAYER_ACTOR` onto `CombatView`'s `GridOverlay` (`5d58a9e`) kept it visible on every turn.
-2. `CombatView` previously treated any large single-frame step as an external teleport, snapping the camera mid-move if a slow frame crossed `teleport_distance`. Latching `_state_driven_move` across zero-jump frames (`dd92f7c`) kept camera damping smooth, while ignoring `PAUSE` transitions preserved custom framing across pauses.
-3. Floating numbers in `HitFeedback` stayed fixed at 1x scale when the camera zoomed out on wide encounters. Scaling labels and float distance with `CameraRig.zoom` clamped at `0.5x` (`8868c91`) kept numbers legible across zoom levels.
+- What happens when two callers lock using the same name? The count drops one at a time. The reason remains active until the last holder releases.
+- Why pass IN_SHADOW_PASS at each call? A view matrix inside the light pass describes the light. Stretching caster coordinates there misaligns them with the receivers.
+- Why doesn't a headless camera pass prove tile pitch on screen? It skips frame readback. It still checks rig and scan arithmetic.
 
-##### Testing and Evaluation
+#### Competency claim 3: Game Design Reasoning (Developed, pending matched comparison)
 
-- [`group-project/common/tests/combat_view_contract.gd`](group-project/common/tests/combat_view_contract.gd) verifies reach highlighting, path preview on hover, path suppression when an ability is armed, shrinking reach after `move_current()` and expansion after `undo_move()`, AI-turn clearing, damped follow vs. teleport snap, and rendered pixel contrast for the reach tint (`combat_view_contract.tscn`).
-- [`group-project/common/tests/hit_feedback_contract.gd`](group-project/common/tests/hit_feedback_contract.gd) verifies `hit_flash` rise/restore, `IsoMetrics.camera_to_screen()` label placement, overlapping hitstop generation counting, and zoom scaling.
-- [`group-project/common/tests/unit_mover_contract.gd`](group-project/common/tests/unit_mover_contract.gd) verifies `CellStep` ordering and lock release on interrupted walks.
+I connected exploration choices to outcomes that persist in the dungeon. Before my world integration, the debug hooks could start Rook's dialogue or a test fight. I made an NPC's cell a normal way to start the conversation and tied each result back to the same world marker. Recruitment converts the world actor into a follower. If the conversation starts combat, the marker stays associated with the encounter through a loss and can be removed after a win. The player can leave exploration with a new party member or enter a fight over the same kind of encounter, and the world reflects the choice when control returns.
 
-##### Your Contribution
+Salen and Zimmerman's Meaningful Play reading gives me two questions to ask here: can the player tell what their choice did, and does it matter outside the immediate menu? The follower on the floor is one cue, and the changed roster carries into later fights. Choosing hostility makes the adventurer a current opponent and removes the world actor on victory. The contract verifies Rook's recruitment and Vella's hostile outcome as separate steps. That evidence demonstrates both integration paths. A matched comparison of the same NPC decision is still missing. The obvious weakness is that adding an ally can dominate fighting them if the game offers no reason to take the fight. I would check whether players can explain a reason for each choice before claiming the design creates a balanced tradeoff.
 
-`CombatManager`, `TurnQueue`, `CommandQueue`, `MoveCommand`, and `AIPort` were built by Vijit (`#16`) and Dominic (`#13`). I built `CombatView`, `GridOverlay`, `CellStep`, `HitFeedback`, `CameraRig`, and their contract suites.
+Vijit wrote the underlying dialogue and party systems, and Dominic authored the line-of-sight implementation. My evidence concerns the connection between the authored choices, the exploration actor, and the subsequent state in play. The dialogue choice and line-of-sight rule are teammate work. Codex assisted with the exploration implementation, contract, and this draft. I still need to confirm which encounter-design decisions I made personally and can defend before filing this claim.
 
-##### Supporting Evidence
+Evidence
 
-- [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd#L161-L258) and [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd)
-- [`group-project/common/scripts/cell_step.gd`](group-project/common/scripts/cell_step.gd) and [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd#L66-L140)
-- [`0d05d82`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0d05d82), [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056), [`5d58a9e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5d58a9e), [`dd92f7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dd92f7c), [`2c1c778`](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c778), [`8868c91`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8868c91)
+- [WorldEntities handles NPC click, choice outcomes, and encounter cleanup](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/levels/world_entities.gd#L222-L268)
+- [World contract verifies recruit, then hostile NPC and cleanup](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/tests/world_entities_contract.gd#L31-L76)
+- [Normal exploration handoff](https://github.com/TicTakKing/ECS179_Group_Project/commit/cb2f03c3028e9eaf4552639dba97ba5d9a37e165)
+- [Salen and Zimmerman, Rules of Play, Meaningful Play](https://sites.cc.gatech.edu/classes/AY2006/cs4455_spring/documents/sz-unit11.pdf#page=7)
 
-#### Competency Claim: Interaction Design (Mastered — draft pending `#80` playtests)
+Rubric check
 
-**Name:** Logan Hillyer  
-**GitHub Username:** `12to-the12`  
-**Competency:** Interaction Design (User Experience) — Mastered  
-**Relevant Game System(s):** `AbilityBar`, `AbilityButton`, `CombatHud`, `GameTooltip` / `TooltipText`, `GridOverlay`
+- Partly met: supplied an implementation that exposes an existing choice in normal play and gives it persistent consequences. Ownership of the original mechanic and choice is shared.
+- Partly met: the tests distinguish two outcomes across NPCs. There is no pinned, same-NPC comparison or observation that players see a tradeoff.
+- Met: explained immediate feedback and later consequences, with a concrete weakness.
+- Missing: firsthand design ownership and evidence for a substantial revision beyond integration. Do not file this as Developed until the comparison and ownership are clear.
 
-##### Claim
+Gaps before filing
 
-I designed the combat HUD, self-refreshing tooltips, and floor highlights so the UI holds no duplicate copy of combat rules (buttons grey out and report refusals directly from `CombatManager` and `TooltipText`) and keeps numeric figures off button faces so the 640x480 layout adapts cleanly to mouse, keyboard, and gamepad.
+Start twice from the same state with Rook. Recruit him once, then choose hostility from the same dialogue on the second run. Record the resulting roster and on-map actor, what happens in the next regular battle, and whether either choice imposes a meaningful cost. If recruitment simply dominates, own one small terrain or encounter change that creates a real choice and compare it against the current encounter. A line-of-sight alternative would require my own documented encounter or terrain design plus two playable outcomes, such as spending movement to open a shot versus holding position and taking another action. Dominic's rules, on their own, cannot support my claim.
 
-> **Pending (`#80`):** Two live external playtest sessions and a revision between them are required before finalizing this Mastered claim.
+Checkoff prep
 
-##### Technical Approach
+- Who made the choice and who made it reachable? Vijit's dialogue and roster own the choice. WorldEntities connects it to the normal world click and updates the actor.
+- What does the player see immediately after recruiting? Dialogue closes and the same actor becomes a follower.
+- What is missing from the current comparison? It recruits Rook and fights Vella. A controlled comparison would repeat one NPC's dialogue from the same save state.
 
-- **No duplicate rule copy:** [`AbilityButton.refresh()`](group-project/ui/hud/ability_button.gd#L51-L66) disables a button solely from `TooltipText.is_payable(ability, actor)`, matching the checks inside `AbilityCommand`. During an active turn, `TooltipText.refusal()` reads `CombatManager.why_not()` directly, and `CombatView` reads `CombatManager.reachable_cells()`.
-- **Split targeting and device-aware focus:** [`CombatHud`](group-project/ui/hud/combat_hud.gd#L12-L27) splits arming an ability on `AbilityBar` from picking a cell on the grid. On gamepad (`InputController.is_pad_driving()`), arming an ability releases focus to `CellCursor` and `cancel` returns focus to the bar; on mouse/keyboard, focus stays off the bar so `confirm` (Space/Enter) and arrow keys do not fire abilities accidentally.
-- **Static faces and self-refreshing tooltips:** Button faces show only name and `UsesPips`; dice spans, range, cost, and refusal reasons live in [`GameTooltip`](group-project/ui/tooltip/game_tooltip.gd#L26-L80) (`MAX_WIDTH = 180`, `autowrap_mode = 3`). Because Godot provides no API to dismiss an open tooltip without disturbing hover/focus, `AbilityButton._make_custom_tooltip()` attaches a `refresh` callable re-evaluated every `0.1s` (`REFRESH_SEC`).
+#### Competency claim 4: Interaction Loops (Developed)
 
-##### Development and Iteration
+I built the combat presentation cycle around the player reconsidering their next move. Hovering over a reachable cell traces a route. When the move is committed, the command sets the authoritative destination and publishes the path. CombatAnimator replays the steps visually without changing that authoritative cell again. CombatView updates the reachable floor after a move, so the player can see what is still available on a split move turn. When a new turn begins, the view tracks the next actor. The turn marker is in the combat overlay because its original home in the exploration branch disappears when the fight opens.
 
-- **Ability bar wrapping (`6d0ce57`):** Switching [`AbilityBar`](group-project/ui/hud/ability_bar.gd#L1-L13) from `HBoxContainer` to `HFlowContainer` with `grow_vertical = 0` and up/down focus neighbors kept the `Actions` panel fixed at x=320 when expanding past two abilities instead of pushing leftward into `UnitInfo`.
-- **Tooltip wrapping (`4ece7c8`):** Enabling `autowrap_mode = 3` on `Unavailable` in `game_tooltip.tscn` fixed 1066px popup stretching on long refusal text.
-- **Playtest 1 -> Revision -> Playtest 2 (`#80`):** TODO — record Playtest 1 observations (including invalid-action clicks on disabled buttons and tooltip clarity), the UI/highlight revision applied, and Playtest 2 results.
+I added the attack response to the same cycle. The animator listens for the impact cue, with a completion fallback for attacks without it. Hit feedback can flash the target, briefly stop time on damage, and show the amount above the target. The resulting position and damage amount give the player information to use on the next choice. This is the course Juice reading's layered feedback idea applied to an action the player repeats each turn. The layers answer separate questions about location, timing, and the amount of change.
 
-##### Testing and Evaluation
+The combat-view contract checks path preview, a smaller reachable set after spending movement, restoration after undo, and clearing the player preview on AI turns. The animator commit documents coverage for interruptions, cell invariants, and both impact timings. The hit-feedback contract checks overlapping hitstop cleanup and projected numbers. A tradeoff is that commands can be authoritative before the presentation finishes, so the animator must reconcile interrupted playback without rewinding the rules. My part is the presentation cycle and its response paths. Vijit and Dominic own the combat commands, turn logic, and AI. Git records Gemini CLI assistance on hit feedback, Claude assistance on the animator, and Codex help with later impact work and this evidence audit.
 
-- [`group-project/ui/tests/combat_hud_contract.gd`](group-project/ui/tests/combat_hud_contract.gd) fights the real encounter through `main.tscn`, verifying button disablement parity with `use_ability()`, zero cost spent on invalid targets, and gamepad focus handoff.
-- [`group-project/ui/tests/tooltip_contract.gd`](group-project/ui/tests/tooltip_contract.gd) verifies live figure composition, `why_not()` refusals, `MAX_WIDTH` wrapping, and `0.1s` refresh across spent costs, spent uses, and freed references.
-- [`group-project/ui/tests/layout_contract.gd`](group-project/ui/tests/layout_contract.gd) tests 3-, 4-, and 5-ability loadouts inside `Actions` at 640x480 without overlapping `UnitInfo`.
+Evidence
 
-##### Your Contribution
+- [CombatView reachable layers and path preview](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/combat/combat_view.gd#L161-L258) and [turn camera routing and refresh](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/combat/combat_view.gd#L326-L349)
+- [CombatAnimator visual movement and impact](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/combat/combat_animator.gd#L228-L359) and [animator design and regression cases](https://github.com/TicTakKing/ECS179_Group_Project/commit/4036e70b77c67d4009b7c3303c48f329b4f66234)
+- [HitFeedback flash, time, and number output](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/combat/hit_feedback.gd#L65-L145)
+- [Combat view regression for move, undo, and AI turns](https://github.com/TicTakKing/ECS179_Group_Project/blob/5ed8019e8dc406b38a4b94817a54c0bce6db4e0d/group-project/common/tests/combat_view_contract.gd#L345-L429)
+- [Hit feedback implementation and credit](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c7782656852afa6340d67a1cae51065892f15)
+- [Course Juice reading](https://github.com/dr-jam/GameplayProgramming/blob/master/Juice.md)
 
-I designed and implemented `CombatHud`, `AbilityBar`, `AbilityButton`, `UsesPips`, `GameTooltip` / `TooltipText`, `CombatView` / `GridOverlay`, `game_theme.tres`, and the UI contract tests. Vijit built `CombatManager` and `DialogueBox`/`Menus`; Macie created `combat_sheet.png` and supplied the font.
+Rubric check
 
-##### Supporting Evidence
+- Met: substantially changed the repeated player-action and game-response cycle.
+- Met: verified normal use, changed movement budget, and interruption or fallback behavior.
+- Met: distinguished presentation ownership from the underlying rules.
+- Outside this claim: the Mastery rubric calls for a boss interaction. Dominic owns boss AI and behavior.
 
-- [`group-project/ui/hud/ability_bar.gd`](group-project/ui/hud/ability_bar.gd), [`ability_button.gd`](group-project/ui/hud/ability_button.gd), and [`combat_hud.gd`](group-project/ui/hud/combat_hud.gd)
-- [`group-project/ui/tooltip/game_tooltip.gd`](group-project/ui/tooltip/game_tooltip.gd) and [`tooltip_text.gd`](group-project/ui/tooltip/tooltip_text.gd)
-- [`group-project/ui/tests/combat_hud_contract.gd`](group-project/ui/tests/combat_hud_contract.gd), [`tooltip_contract.gd`](group-project/ui/tests/tooltip_contract.gd), [`layout_contract.gd`](group-project/ui/tests/layout_contract.gd)
-- [`6d0ce57`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6d0ce57), [`4ece7c8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4ece7c8), [`e51c806`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806)
+Gaps before filing
 
-#### Competency Claim: Game Design Reasoning (Developed — draft pending `#74` LoS agreement and implementation)
+No missing implementation for Developed. A short capture of move, attack feedback, remaining movement, and the turn handoff would complement the contracts. Keep the capture on the pinned branch and confirm the instructor can access the links.
 
-**Name:** Logan Hillyer  
-**GitHub Username:** `12to-the12`  
-**Competency:** Game Design Reasoning (Game Design) — Developed  
-**Relevant Game System(s):** `AbilityData.needs_clear_line`, `PathGrid` / `GridModel`, `CombatManager`, `CombatView` / `GridOverlay`, `TooltipText`
+Checkoff prep
 
-##### Claim
+- What is authoritative during the move animation? The command's destination cell. The animation replays position without spending movement twice.
+- When does the overlay change after a move? CombatView reads the reachable set again on combat_state_changed.
+- How can an animation emit no impact cue and still finish the interaction? The animator uses its completion fallback and clears interrupted playback.
 
-> **Pending (`#74`):** Enforcing `AbilityData.needs_clear_line` requires team agreement (`DommyMM` / `vijitdua`) and implementation across `PathGrid` / `CombatManager` and `CombatView`'s attack-range overlay (`PRIORITY_ATTACK`) before this claim is finalized.
+#### Evidence overlap and access
 
-Today, [`AbilityData.needs_clear_line`](group-project/common/scripts/ability_data.gd#L20) is enabled on `bow.tres`, `zap.tres`, and `fireball.tres` and displayed in [`TooltipText._figures()`](group-project/ui/tooltip/tooltip_text.gd#L83-L84) as `"Needs a clear line"`, but combat targeting checks only Manhattan distance ([`AbilityData.in_range()`](group-project/common/scripts/ability_data.gd#L44-L46)). Because walls do not block shots, ranged characters (`Rook`: range 10, `Mira`: range 8) never face a tradeoff between spending `moves_left` to step into a firing lane and attacking from behind cover.
+The Interaction Design claim owns HUD availability, tooltips, focus, and the player-study evidence. Engine Usage owns input lock semantics and the renderer's projection boundary. Interaction Loops owns spatial previews, combat animation, impact feedback, and turn framing. Game Design Reasoning uses only exploration consequences and WorldEntities. Where one system calls another, its evidence is used once for the competency it supports. These claims do not use the previous camera exercise, Aegis exercise, Rust ray tracer, jam game, or hydro simulator evidence. Interaction Design is a proposed upgrade of a previously verified competency using a separate project and code.
 
-##### Technical Approach
-
-Enforcing `needs_clear_line` connects three systems without duplicating wall checks:
-
-1. **Grid LoS query (`GridModel` / `PathGrid`):** TODO — once `#74` settles the line-stepping rule, link the shared check against wall cells (units do not block sight per `AbilityData.gd:19`).
-2. **Rules and AI (`CombatManager` / `AbilityCommand` / `AIController`):** TODO — link LoS enforcement in `AbilityCommand`, `CombatManager.why_not()`, and AI action scoring.
-3. **Attack-range highlight (`CombatView` + `GridOverlay`):** [`CombatView.PRIORITY_ATTACK`](group-project/combat/combat_view.gd#L22) is reserved between `PRIORITY_REACH` and `PRIORITY_PATH` so the board highlight can render valid target cells directly from the agreed rule once `#74` lands.
-
-##### Development and Iteration
-
-- Prior state: `TooltipText` displayed `"Needs a clear line"` while `CombatView` deliberately omitted an attack-range overlay (`#64`) because drawing an unoccluded Manhattan diamond would disagree with the tooltip's LoS claim.
-- Tradeoff once enforced: Combined with split movement (`MoveCommand` spending `moves_left` before and after acting), wall-blocked LoS forces low-armor ranged characters (`Rook`, `Mira`) to spend movement stepping around pillars to open a shot and retreating afterward instead of firing safely through walls.
-- TODO — record the `#74` team agreement (corner rule, splash behavior) and any resulting code or balance changes.
-
-##### Testing and Evaluation
-
-- TODO — link tests in `test_rules.gd`, `test_ai.gd`, `tooltip_contract.gd`, and `combat_view_contract.gd` verifying wall-blocked vs. clear-line shots and attack-range highlight parity.
-
-##### Your Contribution
-
-- Documented the mismatch between `AbilityData.needs_clear_line` / `TooltipText` and combat rules (`#64`, `#74`) and reserved `CombatView.PRIORITY_ATTACK` (`combat_view.gd:22`).
-- TODO — record the final split between Logan (`CombatView` highlight / `TooltipText`) and Vijit / Dominic (`CombatManager` / `PathGrid` / `AIController`) once `#74` lands.
-
-##### Supporting Evidence
-
-- [`group-project/common/scripts/ability_data.gd`](group-project/common/scripts/ability_data.gd#L17-L46) (`needs_clear_line`, `in_range`)
-- [`group-project/ui/tooltip/tooltip_text.gd`](group-project/ui/tooltip/tooltip_text.gd#L83-L84) (`"Needs a clear line"`)
-- [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd#L22) (`PRIORITY_ATTACK`)
-- TODO — add links to `#74` resolution commits and tests once implemented
+Code evidence is pinned to 5ed8019e on origin/Logan. This project is private. GitHub's authenticated API can resolve the pinned files on origin/Logan. A grader without repository access cannot open any of the project permalinks. I could verify the public course repository and cited readings. The claims-policy Google Doc could not be fetched in this session, so I used the copy supplied in the assignment prompt. The syllabus recommends one claim from each major domain and one specialization for the final project. This set has three domains and two UX claims, so confirm the proposed four-claim mix with the instructor. Confirm any unrecorded teammate, tutorial, or AI assistance before filing.
 
 ## Coen King
 
