@@ -485,10 +485,8 @@ func _add_side_label(actor: Character) -> void:
 	var label := Label.new()
 	label.text = TurnOrderBar.side_name(actor.is_player_side)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.theme_type_variation = &"CombatSideLabel"
 	label.add_theme_color_override(&"font_color", TurnOrderBar.side_color(actor.is_player_side))
-	label.add_theme_color_override(&"font_outline_color", Color(0.08, 0.06, 0.10))
-	label.add_theme_font_size_override(&"font_size", 12)
-	label.add_theme_constant_override(&"outline_size", 4)
 	label.hide()
 	add_child(label)
 	_side_labels[actor] = label

@@ -236,7 +236,7 @@ flowchart TB
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
   CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
   CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
-  CQ -->|"fighter_moved(path)<br/>ability_resolving / ability_used"| EB
+  CQ -->|"fighter_moved(path)<br/>ability_resolving / ability_used / ability_resolved"| EB
   CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
   HIT --> HF
   HIT --> CVS
@@ -282,7 +282,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `579a102` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `de73e46` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

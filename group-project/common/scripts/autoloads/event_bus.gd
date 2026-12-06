@@ -34,6 +34,8 @@ signal fighter_moved(actor: Node, path: Array[Vector2i])
 signal ability_resolving(actor: Node, target: Node)
 ## Combat: actor used ability on target, amount being the damage after armor or the HP actually healed
 signal ability_used(actor: Node, target: Node, ability: Resource, amount: int)
+## After ability_used listeners finish. Presentation can close its HP snapshot.
+signal ability_resolved(actor: Node, target: Node)
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)

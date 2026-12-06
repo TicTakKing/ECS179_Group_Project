@@ -51,12 +51,17 @@ static func slime_default() -> EncounterData:
 	)
 
 
+## A mixed encounter balanced for a solo hero.
+static func spitter_pack() -> EncounterData:
+	return pack(&"spitter_pack", [SLIME_CHARACTER, SPITTER_CHARACTER])
+
+
 ## The ordinary fights an encounter cell can start, easiest first by how much HP they cost a lone Hero
 static func regular_pool() -> Array[EncounterData]:
 	return [
 		slime_default(),
 		pack(&"monster_pair", [SLIME_CHARACTER, SLIME_CHARACTER]),
-		pack(&"spitter_pack", [SLIME_CHARACTER, SPITTER_CHARACTER]),
+		spitter_pack(),
 		pack(&"mixed_pack", [SLIME_CHARACTER, SPITTER_CHARACTER, SHAMAN_CHARACTER]),
 		# The one a lone Hero can lose, 3 of 20 AI fights, since the Shaman keeps mending the Monsters
 		pack(&"shaman_pack", [SLIME_CHARACTER, SLIME_CHARACTER, SHAMAN_CHARACTER]),

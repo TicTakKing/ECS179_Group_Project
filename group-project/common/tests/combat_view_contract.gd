@@ -263,6 +263,10 @@ func _check_combat_sides() -> void:
 			and queue._tooltip_lines(entry.get_instance_id()).figures.has(expected),
 			"the %s's queue entry carries its side in text" % expected
 		)
+		_expect(label != null and label.theme_type_variation == &"CombatSideLabel"
+			and not label.has_theme_font_size_override(&"font_size")
+			and label.get_theme_constant(&"outline_size") == 4,
+			"the %s label inherits its size and outline from the theme" % expected)
 		sides.append(expected)
 	_expect(sides.has("Ally") and sides.has("Enemy"), "the test exercises both sides")
 

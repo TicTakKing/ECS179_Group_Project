@@ -8,6 +8,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | DialogueRunner | Combat | fight outcome → `encounter_started` |
 | CombatManager | UI / Audio | `combat_ended(won)` |
 | Combat commands | UI / VFX / Audio | `EventBus.fighter_moved(actor, path)` after each move, `ability_used(actor, target, ability, amount)` after each ability, for walks, hits and damage numbers |
+| AbilityCommand | CombatAnimator | `ability_resolving(actor, target)` opens a presentation HP snapshot before the command applies its effects. `ability_resolved(actor, target)` closes it after all `ability_used` listeners finish. |
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
 | Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — wraps `PathGrid` over the world `GridModel` |

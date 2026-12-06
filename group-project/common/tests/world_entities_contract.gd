@@ -32,6 +32,19 @@ func run() -> void:
 
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	_expect(world_entities._encounters.size() == 2, "the authored floor has two regular encounters")
+	var mixed := EncounterData.spitter_pack()
+	var solo_pool := EncounterData.regular_pool().slice(0, 3)
+	_expect(mixed.id == &"spitter_pack" and mixed.enemies.size() == 2
+		and mixed.enemies.any(func(enemy: Dictionary) -> bool:
+			return enemy.get("character") == EncounterData.SPITTER_CHARACTER)
+		and solo_pool.any(func(encounter: EncounterData) -> bool: return encounter.id == mixed.id),
+		"the named fallback adds a Spitter and is eligible for a solo hero")
+	var marker := world_entities._encounters.values()[0] as Billboard
+	var marker_label := world_entities._labels[marker] as Label
+	_expect(marker_label.theme_type_variation == &"WorldLabel"
+		and not marker_label.has_theme_font_size_override(&"font_size")
+		and marker_label.get_theme_constant(&"outline_size") == 3,
+		"world markers inherit their font size and outline from the theme")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "preview Rook opens dialogue")
 	dialogue.choose_recruit()

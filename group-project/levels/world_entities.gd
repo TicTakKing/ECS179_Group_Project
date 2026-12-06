@@ -197,8 +197,7 @@ func _label_body(body: Billboard, label: StringName) -> void:
 	var title := Label.new()
 	title.text = String(label).capitalize()
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title.add_theme_font_size_override(&"font_size", 13)
-	title.add_theme_constant_override(&"outline_size", 3)
+	title.theme_type_variation = &"WorldLabel"
 	title.hide()
 	add_child(title)
 	_labels[body] = title
@@ -265,8 +264,7 @@ func _next_regular_encounter() -> EncounterData:
 			_needs_enemy_variety = false
 			return encounter
 	if _encounters.size() == 1:
-		# The third pool entry is the first mixed encounter and is eligible for a solo hero.
-		return EncounterData.regular_pool()[2]
+		return EncounterData.spitter_pack()
 	return encounter
 
 

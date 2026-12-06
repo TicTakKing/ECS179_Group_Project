@@ -418,8 +418,19 @@ func _check_command_feedback_at_impact() -> void:
 	attacker.start_turn()
 	var hp_before := target.data.hp
 
+	EventBus.ability_resolving.emit(attacker, target)
+	target.data.hp -= 1
+	EventBus.ability_resolving.emit(attacker, target)
+	_expect(target.ability_impact_hp_before == hp_before - 1, "nested resolution saves its own HP")
+	EventBus.ability_resolved.emit(attacker, target)
+	_expect(target.ability_impact_hp_before == hp_before, "closing nested resolution restores outer HP")
+	EventBus.ability_resolved.emit(attacker, target)
+	_expect(target.ability_impact_hp_before == -1, "closing outer resolution clears its snapshot")
+	target.data.hp = hp_before
+
 	AbilityCommandScript.new(attacker, target, SWORD).execute()
 	var damage := hp_before - target.data.hp
+	_expect(target.ability_impact_hp_before == -1, "the command closes its presentation snapshot")
 	_expect(damage > 0 and not target.is_knocked_out(), "damage resolves during command execution")
 	_expect(attacker.visuals.state == &"attack", "archer starts the swing")
 	_expect(target.visuals.state == &"idle", "target waits for impact before playing hurt")

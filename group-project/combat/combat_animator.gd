@@ -18,6 +18,7 @@ var _active_tween: Tween = null
 var _active_actor: Node = null
 var _active_move_dest: Vector2i = Vector2i.ZERO
 var _has_active_move_dest: bool = false
+var _ability_hp_snapshots: Dictionary[Character, Array] = {}
 
 
 class _WaitGate extends RefCounted:
@@ -33,6 +34,10 @@ func _enter_tree() -> void:
 
 func _exit_tree() -> void:
 	_disconnect_bus()
+	for target in _ability_hp_snapshots:
+		if is_instance_valid(target):
+			target.ability_impact_hp_before = _ability_hp_snapshots[target].front()
+	_ability_hp_snapshots.clear()
 	_abort_playback()
 
 
@@ -51,6 +56,8 @@ func _connect_bus() -> void:
 		EventBus.ability_resolving.connect(_on_ability_resolving)
 	if not EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.connect(_on_ability_used)
+	if not EventBus.ability_resolved.is_connected(_on_ability_resolved):
+		EventBus.ability_resolved.connect(_on_ability_resolved)
 	if not EventBus.combat_ended.is_connected(_on_combat_ended):
 		EventBus.combat_ended.connect(_on_combat_ended)
 	if not EventBus.state_changed.is_connected(_on_state_changed):
@@ -66,6 +73,8 @@ func _disconnect_bus() -> void:
 		EventBus.ability_resolving.disconnect(_on_ability_resolving)
 	if EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.disconnect(_on_ability_used)
+	if EventBus.ability_resolved.is_connected(_on_ability_resolved):
+		EventBus.ability_resolved.disconnect(_on_ability_resolved)
 	if EventBus.combat_ended.is_connected(_on_combat_ended):
 		EventBus.combat_ended.disconnect(_on_combat_ended)
 	if EventBus.state_changed.is_connected(_on_state_changed):
@@ -101,7 +110,22 @@ func _on_ability_resolving(actor: Node, target: Node) -> void:
 		return
 	var character := target as Character
 	if character != null and character.data != null:
+		var snapshots: Array = _ability_hp_snapshots.get_or_add(character, [])
+		snapshots.push_back(character.ability_impact_hp_before)
 		character.ability_impact_hp_before = character.data.hp
+
+
+func _on_ability_resolved(actor: Node, target: Node) -> void:
+	# An ability_used listener may already have queued its actor for removal.
+	if not is_instance_valid(fighters) or not is_instance_valid(actor) or not fighters.is_ancestor_of(actor):
+		return
+	var character := target as Character
+	if not _ability_hp_snapshots.has(character):
+		return
+	var snapshots: Array = _ability_hp_snapshots[character]
+	character.ability_impact_hp_before = snapshots.pop_back()
+	if snapshots.is_empty():
+		_ability_hp_snapshots.erase(character)
 
 
 func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int) -> void:
