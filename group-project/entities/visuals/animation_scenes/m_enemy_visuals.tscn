@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://cd3u7rlbsine8"]
 
-[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/animation_scenes/character_visuals.tscn" id="1_plnxj"]
+[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_plnxj"]
 [ext_resource type="Texture2D" uid="uid://dsltgwsnw00vn" path="res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_idle.png" id="2_xmupk"]
 [ext_resource type="Texture2D" uid="uid://cjrtsc31bk6lr" path="res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_attack.png" id="3_n8dpj"]
 [ext_resource type="Texture2D" uid="uid://qb0sbvrm35n6" path="res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_bigattack.png" id="4_bl6s2"]
@@ -1452,7 +1452,7 @@ _data = {
 [node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_plnxj")]
 
 [node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
-frame = 22
+frame = 0
 
 [node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
 libraries/m_enemy_visuals = SubResource("AnimationLibrary_coheh")
