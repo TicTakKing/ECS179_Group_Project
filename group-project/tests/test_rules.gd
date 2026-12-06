@@ -277,5 +277,6 @@ func _test_combat_loop_still_runs() -> void:
 	bus.encounter_started.connect(func(encounter: Dictionary) -> void: fought.append(encounter))
 	runner.request_talk(&"mira")
 	runner.choose_fight()
-	_check(fought.size() == 1 and fought[0].enemies[0].stats == MAGE, "a hostile NPC fights with the archetype it would join as")
+	_check(fought.size() == 1 and fought[0].enemies[0].stats == CharacterDefinition.find(&"mira").stats,
+			"a hostile NPC fights with the class it would join as")
 	main.queue_free()

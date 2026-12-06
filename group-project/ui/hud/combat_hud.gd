@@ -74,6 +74,7 @@ func _ready() -> void:
 	EventBus.turn_started.connect(_on_turn_started)
 	EventBus.combat_state_changed.connect(_on_combat_state_changed)
 	EventBus.combat_ended.connect(_on_combat_ended)
+	EventBus.fighters_joined.connect(_on_fighters_joined)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.cell_hovered.connect(_on_cell_hovered)
 	EventBus.cell_hover_cleared.connect(_on_cell_hover_cleared)
@@ -91,6 +92,25 @@ func hover_text() -> String:
 	if _hover_panel == null or not _hover_panel.visible or _hover_label == null:
 		return ""
 	return _hover_label.text
+
+
+## Fighters joining partway through, such as a boss's adds, take their places on a bar built when the fight began
+func _on_fighters_joined(fighters: Array) -> void:
+	var combat := _live_combat()
+	if combat == null or _turn_order.is_empty():
+		return
+	var joined: Array[Character] = []
+	for raw: Variant in fighters:
+		var fighter: Character = raw as Character if is_instance_valid(raw) else null
+		if fighter != null:
+			joined.append(fighter)
+	# All are already queued, so inserting earliest first makes each position count only fighters on the bar
+	joined.sort_custom(func(a: Character, b: Character) -> bool:
+		return combat.turn_position(a) < combat.turn_position(b)
+	)
+	for fighter in joined:
+		_turn_order.add_combatant(fighter, combat.turn_position(fighter))
+	_turn_order.mark_current(_live_actor())
 
 
 func _live_combat() -> Node:

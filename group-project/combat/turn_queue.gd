@@ -44,8 +44,11 @@ func next_actor() -> Character:
 		return null
 	var checked := 0
 	while checked < _order.size():
+		# Wrapped on the way in, not right after a pick, so one slotted in behind the round's last still acts this round
+		if _index >= _order.size():
+			_index = 0
 		var actor: Character = _order[_index]
-		_index = (_index + 1) % _order.size()
+		_index += 1
 		checked += 1
 		if actor != null and is_instance_valid(actor) and not actor.is_knocked_out():
 			return actor
