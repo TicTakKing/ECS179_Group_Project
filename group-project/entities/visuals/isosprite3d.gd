@@ -19,9 +19,12 @@ const FLASH_SHADER := preload("res://entities/visuals/combat_sprite.gdshader")
 @export var region_rect: Rect2
 
 var artwork: Sprite2D
+var _shadow: ActorShadow
 
 
 func _ready() -> void:
+	_shadow = ActorShadow.new()
+	add_child(_shadow)
 	# Project after the camera and animation have updated.
 	process_priority = 10
 	artwork = Sprite2D.new()
@@ -42,6 +45,7 @@ func _process(_delta: float) -> void:
 
 func _update_artwork() -> void:
 	var camera := get_viewport().get_camera_3d()
+	_shadow.visible = texture != null
 	artwork.visible = texture != null and is_visible_in_tree() and camera != null \
 			and not camera.is_position_behind(global_position)
 	if not artwork.visible:

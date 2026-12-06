@@ -38,6 +38,9 @@ func _ready() -> void:
 	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
 	_input = get_parent().get_node_or_null(^"../InputController") as InputController
 	_world_grid = tiles.model
+	for child in tiles.characters.get_children():
+		if child is ExplorationCharacter:
+			child.add_child(ActorShadow.new())
 	_label_body(hero, &"Hero", TurnOrderBar.ALLY_COLOR)
 	EventBus.grid_ready.connect(_on_grid_ready)
 	EventBus.cell_clicked.connect(_on_cell_clicked)
@@ -290,6 +293,7 @@ func _spawn_body(label: StringName, cell: Vector2i,
 		body.artwork_scale = 1.25
 	body.cell = cell
 	tiles.characters.add_child(body)
+	body.add_child(ActorShadow.new())
 	if label == &"Encounter" or label == &"Boss":
 		_label_body(body, &"Fight" if label == &"Encounter" else label, TurnOrderBar.ENEMY_COLOR)
 	else:

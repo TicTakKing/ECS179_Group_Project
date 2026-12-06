@@ -243,6 +243,27 @@ func _check_scene_wiring() -> void:
 	var world := WORLD_SCENE.instantiate()
 	add_child(world)
 	await get_tree().process_frame
+	var hero := world.get_node(^"Characters/Hero") as ExplorationCharacter
+	var hero_shadow := hero.get_node_or_null(^"ActorShadow") as ActorShadow
+	var visuals := preload("res://entities/visuals/hero_visuals.tscn").instantiate()
+	add_child(visuals)
+	var combat_anchor := visuals.get_node(^"IsoSprite3D") as IsoSprite3D
+	var combat_shadow := combat_anchor.get_node_or_null(^"ActorShadow") as ActorShadow
+	_expect(hero_shadow != null and combat_shadow != null, "world Hero and combat artwork mount contact shadows")
+	if hero_shadow != null and combat_shadow != null:
+		_expect(hero_shadow.mesh == combat_shadow.mesh and hero_shadow.material_override == combat_shadow.material_override,
+			"actors share the contact shadow mesh and material")
+		var delta := Vector3(0.25, 0.0, -0.25)
+		var world_start := hero_shadow.global_position
+		var combat_start := combat_shadow.global_position
+		hero.position += delta
+		combat_anchor.position += delta
+		_expect(hero_shadow.global_position.is_equal_approx(world_start + delta)
+			and combat_shadow.global_position.is_equal_approx(combat_start + delta),
+			"ground shadows follow both actors through fractional movements")
+		hero.position -= delta
+	remove_child(visuals)
+	visuals.queue_free()
 
 	var world_renderer := world.get_node(^"GridRenderer") as GridRenderer
 	var world_mat := world_renderer.material_override as ShaderMaterial
