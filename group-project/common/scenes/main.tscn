@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3 uid="uid://dccuhqxjdda4f"]
+[gd_scene load_steps=13 format=3 uid="uid://dccuhqxjdda4f"]
 
 [ext_resource type="Script" path="res://common/scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" uid="uid://b018wjslgodn2" path="res://levels/world.tscn" id="1_o2jl6"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://ui/menus.tscn" id="7_menus"]
 [ext_resource type="Script" path="res://ui/dialogue/dialogue_box.gd" id="8_dialogue_box"]
 [ext_resource type="PackedScene" path="res://ui/party/party_hud.tscn" id="10_party_hud"]
+[ext_resource type="Script" path="res://common/scripts/day_night_cycle.gd" id="11_day_night"]
 
 [node name="Main" type="Node" unique_id=415875837]
 script = ExtResource("1_main")
@@ -23,6 +24,13 @@ script = ExtResource("3_dialogue")
 [node name="World" parent="." unique_id=653338918 instance=ExtResource("1_o2jl6")]
 
 [node name="Combat" parent="." unique_id=2143352177 instance=ExtResource("2_gym3o")]
+
+[node name="DayNightCycle" type="Node" parent="." node_paths=PackedStringArray("world_light", "combat_light", "world_environment", "combat_environment")]
+script = ExtResource("11_day_night")
+world_light = NodePath("../World/SunLight")
+combat_light = NodePath("../Combat/SunLight")
+world_environment = NodePath("../World/WorldLighting")
+combat_environment = NodePath("../Combat/CombatLighting")
 
 [node name="InputController" type="Node" parent="." unique_id=1088709613]
 script = ExtResource("4_input")
