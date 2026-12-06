@@ -54,6 +54,9 @@ a floor cell to walk there. Click Rook, Mira, or Vella to talk and recruit them.
 onto the encounter or boss cell to start a fight. Victory clears the encounter and Retry
 restores the fight after a defeat.
 
+The dungeon loader runs WFC in the background. A disconnected result leaves the authored
+floor available. The current seed 1 at 48×48 takes that fallback.
+
 | Key | What it does |
 |---|---|
 | F1 | The default encounter: your Hero against one slime |
@@ -153,6 +156,7 @@ flowchart TB
       UM["UnitMover<br/>click a unit, click a cell"]
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
+      DL["DungeonLoader / WFCProcessor<br/>generates and validates walkable terrain"]
       CHS["Characters"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
@@ -191,6 +195,7 @@ flowchart TB
   EB -->|"transition_requested"| TR
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   CM -->|"waits until the animation queue drains"| CA
+  DL -->|"load_dungeon(data) after validation"| GM
 ```
 
 ## The path a click takes
@@ -246,7 +251,7 @@ group-project/
   levels/                     camera_rig.gd, unit_mover.gd, party_follow.gd, world_entities.gd, world.tscn
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
   common/scripts/cell_step.gd the one per-cell step: UnitMover and Character share it
-  levels/dungeon/             stub for Alex's generator; fills DungeonData
+  levels/dungeon/             WFC generation, validation, DungeonData handoff
   combat/                     CombatManager, CombatView, CombatAnimator, HitFeedback, Battlefield, TurnQueue, CommandQueue, commands/, ai/
   combat/abilities/*.tres     one resource per ability: cost, dice, stat, range
   entities/                   Character, Billboard, CharacterDefinition, visuals/ (CharacterVisuals, IsoSprite3D)
@@ -265,7 +270,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `5ed8019` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `ad05fdc` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

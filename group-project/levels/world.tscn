@@ -10,6 +10,10 @@
 [ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/sprite_sheets/archer_frames.tres" id="4_archer"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
 [ext_resource type="Script" path="res://levels/world_entities.gd" id="10_entities"]
+[ext_resource type="Script" path="res://levels/dungeon/dungeon_loader.gd" id="11_dungeon"]
+[ext_resource type="Script" path="res://levels/dungeon/wfc_processor.gd" id="12_wfc"]
+[ext_resource type="Image" path="res://levels/dungeon/generation_template.exr" id="13_template"]
+[ext_resource type="Image" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
 
 [node name="World" type="Node3D" unique_id=653338918]
 
@@ -86,3 +90,14 @@ script = ExtResource("8_follow")
 mover = NodePath("../UnitMover")
 leader = NodePath("../Characters/Hero")
 followers = [NodePath("../Characters/Follower")]
+
+[node name="DungeonLoader" type="Node" parent="."]
+script = ExtResource("11_dungeon")
+template = ExtResource("13_template")
+color_palette = ExtResource("14_palette")
+generation_seed = 1
+map_width = 48
+map_height = 48
+
+[node name="WFCProcessor" type="Node" parent="DungeonLoader"]
+script = ExtResource("12_wfc")

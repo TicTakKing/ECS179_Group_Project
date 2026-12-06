@@ -98,8 +98,8 @@ func _check_hud_comes_up() -> void:
 		_fail("the battle loop is still set to play the party itself")
 	_input.debug_requested.emit(&"debug_encounter")
 	# Real seconds rather than frames, since a monster ahead in initiative plays its turn out before the party's comes up
-	var start := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - start < 10000:
+	var started_at := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - started_at < 10000:
 		await get_tree().process_frame
 		if combat != null and combat.current_actor != null and combat.current_actor.is_player_side:
 			break
