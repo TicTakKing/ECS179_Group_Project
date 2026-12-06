@@ -4,12 +4,14 @@ extends Control
 ## three lines of text, a divider, then the choices with a sword selector on the picked one.
 ## Shows while the game is in DIALOGUE and draws whatever DialogueRunner sends on
 ## EventBus.dialogue_line (see dialogue_runner.gd for queueing lines). Every rect is a pixel position on the 640x480 sheet / screen.
+## The art sits where the sheet's mockup puts it.
+## The text, divider and choices stack down one column inside the panel, spaced by GUTTER and ROW_GAP.
+## Their font comes from the DialogueText variation in the project Theme.
 ##
 ## Controls: hover or Left/Right picks a choice, click or Enter/Space confirms. A line with no
 ## choices shows a single "Continue".
 
 const SHEET := preload("res://ui/assets/dialogue_sheet.png")
-const FONT := preload("res://ui/assets/fonts/simplified_gothic.otf")
 
 ## The box with its corner ornaments, and where it sits on screen (as in the mockup).
 const BOX_REGION := Rect2(16, 16, 590, 158)
@@ -19,21 +21,27 @@ const FRAME_REGION := Rect2(16, 192, 130, 139)
 const FRAME_AT := Vector2(31, 293)
 ## The see-through window in the frame, on screen.
 const PORTRAIT_RECT := Rect2(33, 316, 126, 114)
+## The inside of the frame's name plate, on screen. The name is centred on it.
 const NAME_RECT := Rect2(40, 294, 112, 19)
-const TEXT_RECT := Rect2(187, 326, 400, 66)
+## The panel's inside right of the portrait frame, on screen, which the text, divider and choices are laid out in
+const PANEL_INSIDE := Rect2(161, 321, 445, 126)
+## Room between the text column and the frame on its left, and between it and the panel's edge on its right
+const GUTTER := 24
+## Room between the rows stacked down the column: the panel's top, the text, the divider and the choices
+const ROW_GAP := 9
+## Lines a message wraps to before the rest is cut
+const TEXT_LINES := 3
 const DIVIDER_REGION := Rect2(160, 194, 403, 6)
-const DIVIDER_AT := Vector2(180, 398)
 const SELECTOR_REGION := Rect2(160, 224, 43, 17)
-## Choice text x positions and the row they sit on. The selector sits just left of the picked one.
-const CHOICE_X: Array[int] = [230, 405]
-const CHOICE_Y := 413
-const CHOICE_HEIGHT := 20
-const SELECTOR_GAP := 49
+## Room between the sword and the choice it points at
+const SELECTOR_TEXT_GAP := 10
+## How far the sword sits below its choice's row, so it lines up with the letters
 const SELECTOR_DY := 3
+## Choices side by side, each taking half the column
+const CHOICE_SLOTS := 2
+const CHOICE_HEIGHT := 20
 
-const TEXT_COLOR := Color.WHITE
 const UNSELECTED_COLOR := Color8(163, 187, 236)
-const FONT_SIZE := 16
 const CONTINUE_LABEL := "Continue"
 
 ## Set by Main; null in tests, where the box is driven through show_line()/confirm().
@@ -45,6 +53,9 @@ var _text: Label
 var _divider: TextureRect
 var _selector: TextureRect
 var _choice_labels: Array[Label] = []
+## Where each choice's text starts and the row they share, worked out in _build()
+var _choice_x: Array[float] = []
+var _choice_y := 0.0
 var _choices: Array[String] = []
 var _selected := 0
 
@@ -91,8 +102,13 @@ func _select(index: int) -> void:
 	var count := maxi(_choices.size(), 1)
 	_selected = clampi(index, 0, count - 1)
 	for i in _choice_labels.size():
-		_choice_labels[i].add_theme_color_override(&"font_color", TEXT_COLOR if i == _selected else UNSELECTED_COLOR)
-	_selector.position = Vector2(CHOICE_X[_selected] - SELECTOR_GAP, CHOICE_Y + SELECTOR_DY)
+		# The picked one keeps the Theme's white, the rest dim
+		if i == _selected:
+			_choice_labels[i].remove_theme_color_override(&"font_color")
+		else:
+			_choice_labels[i].add_theme_color_override(&"font_color", UNSELECTED_COLOR)
+	var selector_x := _choice_x[_selected] - SELECTOR_TEXT_GAP - SELECTOR_REGION.size.x
+	_selector.position = Vector2(selector_x, _choice_y + SELECTOR_DY)
 
 
 func _on_state_changed(state: int) -> void:
@@ -147,20 +163,34 @@ func _build() -> void:
 	add_child(frame)
 
 	_name = _label(NAME_RECT)
-	_text = _label(TEXT_RECT)
+	_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	var column_x := PANEL_INSIDE.position.x + GUTTER
+	var column_width := PANEL_INSIDE.size.x - 2 * GUTTER
+	_text = _label(Rect2(column_x, PANEL_INSIDE.position.y + ROW_GAP, column_width, 0))
 	_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text.max_lines_visible = 3
-	_text.add_theme_constant_override(&"line_spacing", 4)
+	_text.max_lines_visible = TEXT_LINES
+	# Sized from the font, since a box even a pixel short of every line drops the last one without a word
+	var font := _text.get_theme_font(&"font")
+	var line_height := font.get_height(_text.get_theme_font_size(&"font_size"))
+	_text.size.y = TEXT_LINES * line_height + (TEXT_LINES - 1) * _text.get_theme_constant(&"line_spacing")
 
 	_divider = _sprite(DIVIDER_REGION)
-	_divider.position = DIVIDER_AT
+	# The art is a few pixels wider than the column, so it centres on it
+	var divider_x := column_x + (column_width - DIVIDER_REGION.size.x) / 2.0
+	_divider.position = Vector2(divider_x, _text.position.y + _text.size.y + ROW_GAP)
 	add_child(_divider)
 	_selector = _sprite(SELECTOR_REGION)
 	add_child(_selector)
 
-	for i in CHOICE_X.size():
-		var label := _label(Rect2(CHOICE_X[i], CHOICE_Y, 170, CHOICE_HEIGHT))
+	_choice_y = _divider.position.y + DIVIDER_REGION.size.y + ROW_GAP
+	var slot_width := floorf(column_width / CHOICE_SLOTS)
+	var selector_room := SELECTOR_REGION.size.x + SELECTOR_TEXT_GAP
+	for i in CHOICE_SLOTS:
+		var x := column_x + slot_width * i + selector_room
+		_choice_x.append(x)
+		var label := _label(Rect2(x, _choice_y, slot_width - selector_room, CHOICE_HEIGHT))
 		label.mouse_filter = Control.MOUSE_FILTER_STOP
 		label.mouse_entered.connect(_select.bind(i))
 		label.gui_input.connect(_on_choice_input.bind(i))
@@ -180,13 +210,11 @@ func _sprite(region: Rect2) -> TextureRect:
 
 func _label(rect: Rect2) -> Label:
 	var label := Label.new()
+	label.theme_type_variation = &"DialogueText"
 	label.position = rect.position
 	label.size = rect.size
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.clip_text = true
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_override(&"font", FONT)
-	label.add_theme_font_size_override(&"font_size", FONT_SIZE)
-	label.add_theme_color_override(&"font_color", TEXT_COLOR)
 	add_child(label)
 	return label
