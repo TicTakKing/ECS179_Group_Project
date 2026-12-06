@@ -12,19 +12,36 @@
 ## Deliberately not `@tool`: `mesh` and `material_override` are stored properties, so
 ## building them in the editor would serialize the generated mesh, material and textures
 ## into `world.tscn`.
+##
+## Lighting: `common/shaders/tile.gdshader`, `billboard_sprite.gdshader`, and
+## `iso_mesh.gdshader` share `common/shaders/lighting.gdshaderinc` for shaped `N.L` +
+## `LIGHT_COLOR` diffuse accumulation, subtle specular/rim highlights, and raymarched
+## warm torches using an `R8` occlusion mask from `GridModel.build_occluder_image()`.
+## `ShaderLighting` tracks the active grid for `Billboard`s, while each `GridRenderer`
+## builds and pushes its own grid's occlusion mask and torches onto its `material_override`
+## so entering/leaving combat never leaves stale combat uniforms on the world renderer.
+##
+## `common/scenes/game_environment.tres` pairs this with warm low ambient (`0.22`) and
+## warm closer depth fog (`32.0..44.0`, density `0.16`).
+##
+## The `.tres` cannot explain itself: `scene_contract` rejects an unquoted `#` in a `.tscn`
+## or `.tres`, because Godot's parser silently swallows the property after a comment (#66).
 class_name GridRenderer
 extends MeshInstance3D
-
-## Swap the real tileset for `FakeArt`'s generated art, which has a 1px lighter border on
-## every cell so `common/tests/camera_contract.gd` can measure tile pitch off a screenshot.
-## Set this before the node enters the tree; the contract test does.
-@export var measurable_art: bool = false
 
 ## The grid being drawn. Setting it redraws.
 var model: GridModel:
 	set = set_model
 
 var _rebuild_queued: bool = false
+var _occluder_tex: ImageTexture = null
+var _torches: Dictionary = {}
+
+
+func _enter_tree() -> void:
+	ShaderLighting.subscribe(_on_lighting_changed)
+	if material_override != null:
+		_refresh_lighting_uniforms(true)
 
 
 func _ready() -> void:
@@ -32,10 +49,15 @@ func _ready() -> void:
 	rebuild()
 
 
+func _exit_tree() -> void:
+	ShaderLighting.unsubscribe(_on_lighting_changed)
+
+
 func set_model(value: GridModel) -> void:
 	if model != null and model.cell_changed.is_connected(_queue_rebuild):
 		model.cell_changed.disconnect(_queue_rebuild)
 	model = value
+	_torches = {}
 	if model != null:
 		model.cell_changed.connect(_queue_rebuild)
 	if is_inside_tree():
@@ -45,6 +67,41 @@ func set_model(value: GridModel) -> void:
 func rebuild() -> void:
 	_rebuild_queued = false
 	mesh = build_mesh(model) if model != null else null
+	_refresh_lighting_uniforms(true)
+
+
+func _on_lighting_changed() -> void:
+	_refresh_lighting_uniforms(false)
+
+
+func _refresh_lighting_uniforms(rebuild_grid_data: bool) -> void:
+	var mat := material_override as ShaderMaterial
+	if mat == null:
+		return
+	if model == null:
+		ShaderLighting.apply_uniforms(
+			mat,
+			_occluder_tex,
+			Rect2i(),
+			{},
+			ShaderLighting.get_march_quality(),
+			ShaderLighting.get_fog_torch_boost()
+		)
+		return
+	if rebuild_grid_data or _torches.is_empty():
+		_occluder_tex = ShaderLighting.update_occluder_texture(_occluder_tex, model)
+		_torches = ShaderLighting.default_torches_for(model)
+	if model == ShaderLighting.active_grid() and ShaderLighting.has_custom_torches():
+		ShaderLighting.apply_to(mat)
+		return
+	ShaderLighting.apply_uniforms(
+		mat,
+		_occluder_tex,
+		model.rect,
+		_torches,
+		ShaderLighting.get_march_quality(),
+		ShaderLighting.get_fog_torch_boost()
+	)
 
 
 ## Many cells often change at once (a door row opening, a whole map swapping in), so one
@@ -59,8 +116,7 @@ func _queue_rebuild(_cell: Vector2i) -> void:
 func _build_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://common/shaders/tile.gdshader")
-	var atlas: Texture2D = FakeArt.tile_atlas() if measurable_art else TileAtlas.build()
-	material.set_shader_parameter(&"atlas", atlas)
+	material.set_shader_parameter(&"atlas", TileAtlas.build())
 	return material
 
 

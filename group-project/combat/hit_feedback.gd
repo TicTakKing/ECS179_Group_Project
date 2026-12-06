@@ -9,6 +9,9 @@ const DEFAULT_HITSTOP_TIME_SCALE := 0.05
 const DEFAULT_FLOAT_SEC := 0.65
 const DEFAULT_FLOAT_DISTANCE_PX := 22.0
 const DEFAULT_WORLD_OFFSET := Vector3(0.0, 1.0, 0.0)
+## Floor at 0.5x so a 16px pixel-font label stays legible when CameraRig zooms out to 0.25x.
+const MIN_ZOOM_SCALE := 0.5
+const MAX_ZOOM_SCALE := CameraRig.ZOOM_MAX
 
 ## Node whose `Character` children are watched for `hp_changed`.
 @export var fighters: Node:
@@ -125,16 +128,19 @@ func spawn_text(world_pos: Vector3, text: String, color: Color) -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_canvas_layer.add_child(label)
 
+	var zoom_scale := _resolve_zoom_scale()
 	var screen_pos := project_to_screen(world_pos)
 	var text_size := label.get_combined_minimum_size()
 	var start_pos := screen_pos - text_size * 0.5
 	label.size = text_size
+	label.pivot_offset = text_size * 0.5
+	label.scale = Vector2.ONE * zoom_scale
 	label.position = start_pos
 
 	var tween := label.create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(
-		label, "position:y", start_pos.y - float_distance_px, float_sec
+		label, "position:y", start_pos.y - float_distance_px * zoom_scale, float_sec
 	).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tween.tween_property(
 		label, "self_modulate:a", 0.0, float_sec * 0.65
@@ -196,6 +202,28 @@ func _resolve_camera() -> Camera3D:
 			return child_cam
 	var viewport := get_viewport()
 	return viewport.get_camera_3d() if viewport != null else null
+
+
+func _resolve_zoom_scale() -> float:
+	var raw_zoom: float = 1.0
+	var resolved := false
+	if camera_rig != null and is_instance_valid(camera_rig):
+		var rig_zoom: Variant = camera_rig.get("zoom")
+		if rig_zoom is float or rig_zoom is int:
+			var numeric_zoom := float(rig_zoom)
+			if is_finite(numeric_zoom) and numeric_zoom > 0.0:
+				raw_zoom = numeric_zoom
+				resolved = true
+	if not resolved:
+		var cam := _resolve_camera()
+		if (
+			cam != null
+			and is_instance_valid(cam)
+			and cam.projection == Camera3D.PROJECTION_ORTHOGONAL
+			and cam.size > 0.0
+		):
+			raw_zoom = IsoMetrics.ORTHO_WIDTH / cam.size
+	return clampf(raw_zoom, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE)
 
 
 func _bind_fighters() -> void:

@@ -1,0 +1,654 @@
+## Checks the world lighting contract (#103):
+## 1) `tile.gdshader`, `iso_mesh.gdshader`, and `billboard_sprite.gdshader` compile cleanly,
+##    expose `shape`, `gain`, `torch_count`, `march_quality`, `occluder_tex`, and `grid_rect`,
+##    and do not declare `specular_disabled`.
+## 2) `GridModel.build_occluder_image()` produces an `Image.FORMAT_R8` image of `rect.size`
+##    (`255` on `WALL`, `0` on `FLOOR`/`VOID`, and 1x1 `0` when empty).
+## 3) `ShaderLighting` generates bounded (`<= 8`) torches for `TileController.placeholder_layout()`
+##    and open battlefields, applies uniforms onto `ShaderMaterial`, and propagates `march_quality`
+##    changes to subscribers.
+## 4) `world.tscn` and `combat.tscn` `GridRenderer` / `Billboard` materials receive valid
+##    `occluder_tex` and torch uniforms, and combat does not overwrite `world` GridRenderer's
+##    own occluder.
+## 5) When running windowed (non-headless), renders SubViewport frames verifying `NORMAL` and
+##    `LIGHT_COLOR` shading, multi-light diffuse clamping, and R8 wall-raymarch occlusion
+##    (`march_quality > 0` vs `march_quality == 0`).
+##
+## Run from the project root:
+##     godot --headless --path . common/tests/lighting_contract.tscn
+## Or windowed for rendered frame checks:
+##     godot --path . common/tests/lighting_contract.tscn
+extends Node
+
+const SHADER_PATHS: Array[String] = [
+	"res://common/shaders/tile.gdshader",
+	"res://common/shaders/iso_mesh.gdshader",
+	"res://common/shaders/billboard_sprite.gdshader",
+]
+const REQUIRED_UNIFORMS: Array[String] = [
+	"shape",
+	"gain",
+	"torch_count",
+	"march_quality",
+	"occluder_tex",
+	"grid_rect",
+]
+const WORLD_SCENE := preload("res://levels/world.tscn")
+const COMBAT_SCENE := preload("res://combat/combat.tscn")
+
+var _failures: int = 0
+
+
+func _ready() -> void:
+	await get_tree().process_frame
+	_check_shaders()
+	_check_occluder_image()
+	_check_shader_lighting_api()
+	await _check_scene_wiring()
+
+	if DisplayServer.get_name() == "headless":
+		print("-- rendered lighting checks: SKIPPED (headless display cannot draw into a viewport)")
+	else:
+		await _check_rendered_lighting()
+
+	if _failures == 0:
+		print("lighting contract: all checks passed")
+	else:
+		printerr("lighting contract: %d check(s) FAILED" % _failures)
+	get_tree().quit(1 if _failures > 0 else 0)
+
+
+func _fail(message: String) -> void:
+	_failures += 1
+	printerr("  FAIL: %s" % message)
+
+
+func _expect(condition: bool, message: String) -> void:
+	if condition:
+		print("  ok: %s" % message)
+	else:
+		_fail(message)
+
+
+func _check_shaders() -> void:
+	print("-- shader compilation, uniforms, and render_mode")
+	for path: String in SHADER_PATHS:
+		var shader := load(path) as Shader
+		_expect(shader != null, "%s loads as Shader" % path)
+		if shader == null:
+			continue
+		var code := shader.code
+		_expect(
+			not code.contains("specular_disabled"),
+			"%s does not declare specular_disabled" % path
+		)
+		var uniform_names: Array[String] = []
+		for info: Dictionary in shader.get_shader_uniform_list():
+			uniform_names.append(String(info.get("name", "")))
+		for wanted: String in REQUIRED_UNIFORMS:
+			_expect(
+				uniform_names.has(wanted),
+				"%s exposes uniform %s" % [path, wanted]
+			)
+
+
+func _check_occluder_image() -> void:
+	print("-- GridModel.build_occluder_image()")
+	var empty := GridModel.new(Rect2i(), TileType.Id.VOID)
+	var empty_img := empty.build_occluder_image()
+	_expect(
+		empty_img.get_format() == Image.FORMAT_R8 and empty_img.get_size() == Vector2i(1, 1),
+		"empty grid builds a 1x1 FORMAT_R8 occluder image"
+	)
+	_expect(
+		empty_img.get_pixel(0, 0).r < 0.01,
+		"empty grid occluder pixel is 0"
+	)
+
+	var grid := GridModel.new(Rect2i(-2, -1, 4, 3), TileType.Id.FLOOR)
+	grid.set_terrain(Vector2i(-1, 0), TileType.Id.WALL)
+	grid.set_terrain(Vector2i(1, 1), TileType.Id.VOID)
+	var img := grid.build_occluder_image()
+	_expect(
+		img.get_format() == Image.FORMAT_R8 and img.get_size() == Vector2i(4, 3),
+		"non-empty grid builds FORMAT_R8 image matching rect.size (%s)" % img.get_size()
+	)
+	_expect(
+		roundi(img.get_pixel(1, 1).r * 255.0) == 255,
+		"WALL cell (-1, 0) maps to 255 at pixel (1, 1)"
+	)
+	_expect(
+		roundi(img.get_pixel(0, 0).r * 255.0) == 0,
+		"FLOOR cell (-2, -1) maps to 0 at pixel (0, 0)"
+	)
+	_expect(
+		roundi(img.get_pixel(3, 2).r * 255.0) == 0,
+		"VOID cell (1, 1) maps to 0 at pixel (3, 2)"
+	)
+
+
+func _check_shader_lighting_api() -> void:
+	print("-- ShaderLighting API, torch bounds, and march_quality updates")
+	var saved_grid := ShaderLighting.active_grid()
+	var saved_quality := ShaderLighting.get_march_quality()
+	var saved_fog_boost := ShaderLighting.get_fog_torch_boost()
+
+	var layout := TileController.placeholder_layout()
+	var torches := ShaderLighting.default_torches_for(layout)
+	var count := int(torches.get("count", -1))
+	_expect(
+		count > 0 and count <= ShaderLighting.MAX_TORCHES,
+		"placeholder_layout generates %d torches (1..%d)" % [count, ShaderLighting.MAX_TORCHES]
+	)
+
+	var combat_board := Battlefield.board_for([Vector2i(0, 0), Vector2i(0, 3)] as Array[Vector2i])
+	var combat_torches := ShaderLighting.default_torches_for(combat_board)
+	var combat_count := int(combat_torches.get("count", -1))
+	_expect(
+		combat_count > 0 and combat_count <= ShaderLighting.MAX_TORCHES,
+		"open combat board generates %d torches (1..%d)" % [combat_count, ShaderLighting.MAX_TORCHES]
+	)
+
+	ShaderLighting.set_grid(layout)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://common/shaders/tile.gdshader")
+	ShaderLighting.apply_to(mat)
+
+	_expect(
+		int(mat.get_shader_parameter(&"torch_count")) == ShaderLighting.get_torch_count(),
+		"apply_to pushes torch_count onto ShaderMaterial"
+	)
+	_expect(
+		mat.get_shader_parameter(&"occluder_tex") is Texture2D,
+		"apply_to pushes occluder_tex onto ShaderMaterial"
+	)
+	var expected_rect := Vector4(
+		float(layout.rect.position.x) * IsoMetrics.CELL,
+		float(layout.rect.position.y) * IsoMetrics.CELL,
+		float(layout.rect.size.x) * IsoMetrics.CELL,
+		float(layout.rect.size.y) * IsoMetrics.CELL
+	)
+	_expect(
+		(mat.get_shader_parameter(&"grid_rect") as Vector4).is_equal_approx(expected_rect),
+		"apply_to pushes grid_rect matching layout.rect"
+	)
+
+	# Untyped [Vector4(...)] array literals must convert safely in apply_uniforms and set_torches.
+	ShaderLighting.apply_uniforms(
+		mat,
+		null,
+		layout.rect,
+		{
+			"count": 1,
+			"pos_radius": [Vector4(2.5, 0.8, 2.5, 5.0)],
+			"color_energy": [Vector4(1.0, 0.5, 0.2, 0.9)],
+		},
+		1,
+		0.4
+	)
+	_expect(
+		int(mat.get_shader_parameter(&"torch_count")) == 1
+		and int(mat.get_shader_parameter(&"march_quality")) == 1
+		and is_equal_approx(float(mat.get_shader_parameter(&"fog_torch_boost")), 0.4),
+		"apply_uniforms accepts untyped [Vector4(...)] literals and applies quality/fog_torch_boost"
+	)
+
+	var notified := [0]
+	var cb := func() -> void:
+		notified[0] += 1
+		ShaderLighting.apply_to(mat)
+	ShaderLighting.subscribe(cb)
+	ShaderLighting.set_march_quality(1)
+	_expect(
+		notified[0] == 1 and int(mat.get_shader_parameter(&"march_quality")) == 1,
+		"set_march_quality notifies subscriber and updates ShaderMaterial"
+	)
+	ShaderLighting.set_fog_torch_boost(0.55)
+	_expect(
+		notified[0] == 2 and is_equal_approx(float(mat.get_shader_parameter(&"fog_torch_boost")), 0.55),
+		"set_fog_torch_boost notifies subscriber and updates ShaderMaterial"
+	)
+
+	# set_torches + clear_custom_torches + clearing on set_grid switch.
+	var default_count := ShaderLighting.get_torch_count()
+	ShaderLighting.set_torches([Vector4(1.0, 1.0, 1.0, 4.0)], [Vector4(1.0, 0.2, 0.1, 1.0)])
+	_expect(
+		ShaderLighting.has_custom_torches() and ShaderLighting.get_torch_count() == 1
+		and int(mat.get_shader_parameter(&"torch_count")) == 1,
+		"set_torches overrides active torch list and notifies subscribers"
+	)
+	ShaderLighting.clear_custom_torches()
+	_expect(
+		not ShaderLighting.has_custom_torches() and ShaderLighting.get_torch_count() == default_count,
+		"clear_custom_torches restores default torches for active grid"
+	)
+	ShaderLighting.set_torches([Vector4(1.0, 1.0, 1.0, 4.0)], [Vector4(1.0, 0.2, 0.1, 1.0)])
+	ShaderLighting.set_grid(combat_board)
+	_expect(
+		not ShaderLighting.has_custom_torches()
+		and ShaderLighting.get_torch_count() == combat_count,
+		"switching active grid via set_grid clears custom torches for the new grid"
+	)
+
+	ShaderLighting.unsubscribe(cb)
+	ShaderLighting.set_march_quality(saved_quality)
+	ShaderLighting.set_fog_torch_boost(saved_fog_boost)
+	ShaderLighting.set_grid(saved_grid)
+
+
+func _check_scene_wiring() -> void:
+	print("-- world.tscn and combat.tscn material wiring and isolation")
+	var saved_grid := Pathfinder.get_grid()
+
+	var world := WORLD_SCENE.instantiate()
+	add_child(world)
+	await get_tree().process_frame
+
+	var world_renderer := world.get_node(^"GridRenderer") as GridRenderer
+	var world_mat := world_renderer.material_override as ShaderMaterial
+	var hero := world.get_node(^"Characters/Hero") as Billboard
+	var hero_mat := hero.material_override as ShaderMaterial
+
+	_expect(
+		world_mat != null and world_mat.get_shader_parameter(&"occluder_tex") is ImageTexture,
+		"world GridRenderer material receives ImageTexture occluder_tex"
+	)
+	var world_tex := world_mat.get_shader_parameter(&"occluder_tex") as ImageTexture
+	_expect(
+		world_tex != null and Vector2i(world_tex.get_size()) == IsoMetrics.VIEW_TILES,
+		"world occluder_tex size matches VIEW_TILES (%s)" % [world_tex.get_size() if world_tex != null else Vector2.ZERO]
+	)
+	_expect(
+		int(world_mat.get_shader_parameter(&"torch_count")) > 0,
+		"world GridRenderer receives non-zero torch_count"
+	)
+	_expect(
+		hero_mat != null and hero_mat.get_shader_parameter(&"occluder_tex") is ImageTexture
+		and int(hero_mat.get_shader_parameter(&"torch_count")) > 0,
+		"world Hero Billboard receives active occluder_tex and torches"
+	)
+
+	# Instantiate combat alongside world and take a larger board; world's GridRenderer must keep
+	# its own occluder_tex size/contents instead of adopting combat's board.
+	var host := Node.new()
+	var dummy_input := InputController.new()
+	dummy_input.name = &"InputController"
+	host.add_child(dummy_input)
+	var combat := COMBAT_SCENE.instantiate()
+	host.add_child(combat)
+	add_child(host)
+	await get_tree().process_frame
+
+	var battlefield := combat.get_node(^"Battlefield") as Battlefield
+	var combat_renderer := combat.get_node(^"GridRenderer") as GridRenderer
+	battlefield.take_board([Vector2i(-5, -5), Vector2i(22, 18)] as Array[Vector2i])
+	await get_tree().process_frame
+
+	var combat_mat := combat_renderer.material_override as ShaderMaterial
+	var combat_tex := combat_mat.get_shader_parameter(&"occluder_tex") as ImageTexture if combat_mat != null else null
+	var world_tex_after := world_mat.get_shader_parameter(&"occluder_tex") as ImageTexture
+	_expect(
+		combat_tex != null and Vector2i(combat_tex.get_size()) == battlefield.model.rect.size,
+		"combat GridRenderer occluder_tex matches combat board size (%s)" % [combat_tex.get_size() if combat_tex != null else Vector2.ZERO]
+	)
+	_expect(
+		world_tex_after != null and Vector2i(world_tex_after.get_size()) == IsoMetrics.VIEW_TILES,
+		"world GridRenderer retains its own occluder_tex while combat is active"
+	)
+	_expect(
+		hero_mat.get_shader_parameter(&"occluder_tex") == ShaderLighting.get_occluder_texture(),
+		"Billboard tracks active ShaderLighting occluder_tex"
+	)
+
+	# Leaving combat restores world grid; test cell_changed occluder update while custom torches
+	# are active so clear_custom_torches restores post-edit occluder/torches rather than stale ones.
+	remove_child(host)
+	host.queue_free()
+	await get_tree().process_frame
+
+	var tiles := world.get_node(^"TileController") as TileController
+	var probe_cell := Vector2i(2, 2)
+	var had_wall := tiles.model.terrain_at(probe_cell) == TileType.Id.WALL
+	ShaderLighting.set_grid(tiles.model)
+	ShaderLighting.set_torches([Vector4(1.0, 0.85, 1.0, 5.0)], [Vector4(1.0, 0.5, 0.2, 1.0)])
+	tiles.model.set_terrain(probe_cell, TileType.Id.FLOOR if had_wall else TileType.Id.WALL)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var updated_world_tex := (world_mat.get_shader_parameter(&"occluder_tex") as ImageTexture).get_image()
+	_expect(
+		roundi(updated_world_tex.get_pixel(probe_cell.x, probe_cell.y).r * 255.0) == (0 if had_wall else 255),
+		"GridModel.cell_changed updates active occluder_tex even while custom torches are set"
+	)
+	ShaderLighting.clear_custom_torches()
+	var after_clear_tex := (world_mat.get_shader_parameter(&"occluder_tex") as ImageTexture).get_image()
+	_expect(
+		roundi(after_clear_tex.get_pixel(probe_cell.x, probe_cell.y).r * 255.0) == (0 if had_wall else 255),
+		"GridRenderer retains post-edit occluder_tex after clear_custom_torches()"
+	)
+
+	remove_child(world)
+	world.queue_free()
+	await get_tree().process_frame
+	if Pathfinder.get_grid() != saved_grid:
+		EventBus.grid_ready.emit(saved_grid)
+	ShaderLighting.set_grid(saved_grid)
+
+
+func _check_rendered_lighting() -> void:
+	print("-- rendered lighting checks (NORMAL, LIGHT_COLOR, clamping, R8 occlusion, billboard)")
+	await _check_normal_and_light_color()
+	await _check_multi_light_clamp()
+	await _check_torch_wall_occlusion()
+	await _check_billboard_lighting()
+
+
+func _make_test_viewport(ambient_off: bool = true) -> Dictionary:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(128, 128)
+	vp.own_world_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+
+	var world := World3D.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED if ambient_off else Environment.AMBIENT_SOURCE_COLOR
+	world.environment = env
+	vp.world_3d = world
+	add_child(vp)
+
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.keep_aspect = Camera3D.KEEP_WIDTH
+	cam.size = 4.0
+	cam.near = 0.05
+	cam.far = 100.0
+	cam.position = Vector3(2.0, 10.0, 12.0)
+	cam.rotation = Vector3(deg_to_rad(-45.0), 0.0, 0.0)
+	vp.add_child(cam)
+	return {"vp": vp, "cam": cam}
+
+
+func _solid_tex(color: Color) -> ImageTexture:
+	var img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	img.fill(color)
+	return ImageTexture.create_from_image(img)
+
+
+func _settle_viewport() -> void:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+
+
+func _check_normal_and_light_color() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://common/shaders/iso_mesh.gdshader")
+	mat.set_shader_parameter(&"albedo", _solid_tex(Color.WHITE))
+	mat.set_shader_parameter(&"albedo_color", Color.WHITE)
+	mat.set_shader_parameter(&"shape", 1.0)
+	mat.set_shader_parameter(&"specular_strength", 0.0)
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = quad
+	mesh.material_override = mat
+	mesh.position = Vector3(2.0, 0.0, 2.0)
+	mesh.rotation = Vector3(deg_to_rad(-90.0), 0.0, 0.0)
+	vp.add_child(mesh)
+
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.0, 0.0)
+	sun.light_energy = 1.0
+	sun.shadow_enabled = false
+	sun.rotation = Vector3(deg_to_rad(-90.0), 0.0, 0.0)
+	vp.add_child(sun)
+
+	await _settle_viewport()
+	var red_img := vp.get_texture().get_image()
+	var red_px := red_img.get_pixel(64, 64)
+	_expect(
+		red_px.r > 0.7 and red_px.b < 0.05,
+		"red DirectionalLight3D illuminates white surface red (%s)" % red_px
+	)
+
+	sun.light_color = Color(0.0, 0.0, 1.0)
+	await _settle_viewport()
+	var blue_px := vp.get_texture().get_image().get_pixel(64, 64)
+	_expect(
+		blue_px.b > 0.7 and blue_px.r < 0.05,
+		"blue DirectionalLight3D illuminates white surface blue (%s)" % blue_px
+	)
+
+	sun.light_color = Color.WHITE
+	sun.light_energy = 0.75
+	sun.rotation = Vector3(deg_to_rad(-90.0), 0.0, 0.0)
+	await _settle_viewport()
+	var straight_px := vp.get_texture().get_image().get_pixel(64, 64)
+
+	sun.rotation = Vector3(deg_to_rad(-20.0), 0.0, 0.0)
+	await _settle_viewport()
+	var grazing_px := vp.get_texture().get_image().get_pixel(64, 64)
+	_expect(
+		straight_px.r > grazing_px.r + 0.15,
+		"straight-on face (%.3f) renders brighter than grazing face (%.3f)" % [straight_px.r, grazing_px.r]
+	)
+
+	vp.queue_free()
+	await get_tree().process_frame
+
+
+func _check_multi_light_clamp() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://common/shaders/iso_mesh.gdshader")
+	mat.set_shader_parameter(&"albedo", _solid_tex(Color(0.5, 0.5, 0.5)))
+	mat.set_shader_parameter(&"albedo_color", Color.WHITE)
+	mat.set_shader_parameter(&"shape", 1.0)
+	mat.set_shader_parameter(&"specular_strength", 0.0)
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = quad
+	mesh.material_override = mat
+	mesh.position = Vector3(2.0, 0.0, 2.0)
+	mesh.rotation = Vector3(deg_to_rad(-90.0), 0.0, 0.0)
+	vp.add_child(mesh)
+
+	var sun_a := DirectionalLight3D.new()
+	sun_a.light_color = Color.WHITE
+	sun_a.light_energy = 1.0
+	sun_a.shadow_enabled = false
+	sun_a.rotation = Vector3(deg_to_rad(-90.0), 0.0, 0.0)
+	vp.add_child(sun_a)
+
+	await _settle_viewport()
+	var one_light_px := vp.get_texture().get_image().get_pixel(64, 64)
+
+	var sun_b := DirectionalLight3D.new()
+	sun_b.light_color = Color.WHITE
+	sun_b.light_energy = 1.0
+	sun_b.shadow_enabled = false
+	sun_b.rotation = Vector3(deg_to_rad(-90.0), 0.0, 0.0)
+	vp.add_child(sun_b)
+
+	await _settle_viewport()
+	var two_light_px := vp.get_texture().get_image().get_pixel(64, 64)
+	_expect(
+		two_light_px.r <= one_light_px.r * 1.2 + 0.02 and two_light_px.r < 0.72,
+		"overlapping unit lights stay softly clamped instead of doubling (1 light=%.3f, 2 lights=%.3f)"
+		% [one_light_px.r, two_light_px.r]
+	)
+
+	vp.queue_free()
+	await get_tree().process_frame
+
+
+func _check_torch_wall_occlusion() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+	var cam := rig["cam"] as Camera3D
+	cam.size = 6.0
+	cam.position = Vector3(2.5, 10.0, 12.5)
+
+	# 5x5 floor with a single wall at (2, 2); torch at (1, 2) lights left of wall,
+	# while floor cell (3, 2) sits directly behind the wall.
+	var grid := GridModel.new(Rect2i(0, 0, 5, 5), TileType.Id.FLOOR)
+	grid.set_terrain(Vector2i(2, 2), TileType.Id.WALL)
+	var mesh_data := GridRenderer.build_mesh(grid)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://common/shaders/tile.gdshader")
+	mat.set_shader_parameter(&"atlas", _solid_tex(Color(0.5, 0.5, 0.5)))
+
+	var occluder := ImageTexture.create_from_image(grid.build_occluder_image())
+	var torch_pos := IsoMetrics.cell_to_world(Vector2i(1, 2)) + Vector3(0.0, 0.85, 0.0)
+	var torches := {
+		"count": 1,
+		"pos_radius": [Vector4(torch_pos.x, torch_pos.y, torch_pos.z, 6.0)] as Array[Vector4],
+		"color_energy": [Vector4(1.0, 0.6, 0.2, 1.0)] as Array[Vector4],
+	}
+	ShaderLighting.apply_uniforms(mat, occluder, grid.rect, torches, 2, 0.0)
+
+	var grid_mesh := MeshInstance3D.new()
+	grid_mesh.mesh = mesh_data
+	grid_mesh.material_override = mat
+	vp.add_child(grid_mesh)
+
+	await _settle_viewport()
+	var unlit_screen := IsoMetrics.camera_to_screen(
+		cam.unproject_position(IsoMetrics.cell_to_world(Vector2i(3, 2))),
+		Vector2(vp.size)
+	)
+	var lit_screen := IsoMetrics.camera_to_screen(
+		cam.unproject_position(IsoMetrics.cell_to_world(Vector2i(1, 2))),
+		Vector2(vp.size)
+	)
+	var occluded_img := vp.get_texture().get_image()
+	var lit_px := occluded_img.get_pixel(roundi(lit_screen.x), roundi(lit_screen.y))
+	var shadow_px := occluded_img.get_pixel(roundi(unlit_screen.x), roundi(unlit_screen.y))
+	_expect(
+		lit_px.r > 0.25 and shadow_px.r < 0.03,
+		"march_quality=2 lights torch side (%.3f) and occludes behind wall (%.3f)"
+		% [lit_px.r, shadow_px.r]
+	)
+
+	ShaderLighting.apply_uniforms(mat, occluder, grid.rect, torches, 1, 0.0)
+	await _settle_viewport()
+	var q1_img := vp.get_texture().get_image()
+	var q1_shadow_px := q1_img.get_pixel(roundi(unlit_screen.x), roundi(unlit_screen.y))
+	_expect(
+		q1_shadow_px.r < 0.03,
+		"march_quality=1 (6 steps) also occludes behind wall (%.3f)" % q1_shadow_px.r
+	)
+
+	ShaderLighting.apply_uniforms(mat, occluder, grid.rect, torches, 0, 0.0)
+	await _settle_viewport()
+	var unoccluded_img := vp.get_texture().get_image()
+	var unoccluded_px := unoccluded_img.get_pixel(roundi(unlit_screen.x), roundi(unlit_screen.y))
+	_expect(
+		unoccluded_px.r > 0.10 and unoccluded_px.r > shadow_px.r + 0.08,
+		"march_quality=0 turns wall occlusion off (%.3f vs occluded %.3f)"
+		% [unoccluded_px.r, shadow_px.r]
+	)
+
+	vp.queue_free()
+	await get_tree().process_frame
+
+
+func _check_billboard_lighting() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+	var cam := rig["cam"] as Camera3D
+	cam.size = 3.0
+	cam.position = Vector3(0.0, 10.5, 10.0)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://common/shaders/billboard_sprite.gdshader")
+	mat.set_shader_parameter(&"albedo", _solid_tex(Color(0.6, 0.6, 0.6)))
+	mat.set_shader_parameter(&"camera_right", Vector3.RIGHT)
+	mat.set_shader_parameter(&"shape", 1.0)
+	mat.set_shader_parameter(&"rim_strength", 0.0)
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	quad.center_offset = Vector3(0.0, 0.5, 0.0)
+	var sprite := MeshInstance3D.new()
+	sprite.mesh = quad
+	sprite.material_override = mat
+	vp.add_child(sprite)
+
+	# Side directional light from +X: right side of billboard card tilts toward +X, left side
+	# tilts away toward -X via procedural normal.
+	var side_sun := DirectionalLight3D.new()
+	side_sun.light_color = Color.WHITE
+	side_sun.light_energy = 1.0
+	side_sun.shadow_enabled = false
+	side_sun.rotation = Vector3(0.0, deg_to_rad(90.0), 0.0)
+	vp.add_child(side_sun)
+
+	await _settle_viewport()
+	var side_img := vp.get_texture().get_image()
+	var left_px := side_img.get_pixel(48, 64)
+	var right_px := side_img.get_pixel(80, 64)
+	_expect(
+		right_px.r > left_px.r + 0.08,
+		"billboard procedural normal makes +X side brighter (%.3f) than -X side (%.3f)"
+		% [right_px.r, left_px.r]
+	)
+
+	# Turn directional light to blue and check LIGHT_COLOR tinting on billboard.
+	side_sun.light_color = Color(0.2, 0.3, 1.0)
+	side_sun.rotation = Vector3(deg_to_rad(-20.0), 0.0, 0.0)
+	await _settle_viewport()
+	var blue_px := vp.get_texture().get_image().get_pixel(64, 64)
+	_expect(
+		blue_px.b > blue_px.r + 0.15,
+		"billboard responds to LIGHT_COLOR (%s)" % blue_px
+	)
+
+	# Disable sun and verify warm torch lighting illuminates the billboard.
+	side_sun.light_energy = 0.0
+	var empty_grid := GridModel.new(Rect2i(0, 0, 3, 3), TileType.Id.FLOOR)
+	var empty_occ := ImageTexture.create_from_image(empty_grid.build_occluder_image())
+	ShaderLighting.apply_uniforms(
+		mat,
+		empty_occ,
+		empty_grid.rect,
+		{
+			"count": 1,
+			"pos_radius": [Vector4(0.0, 0.6, 1.0, 5.0)],
+			"color_energy": [Vector4(1.0, 0.45, 0.1, 1.0)],
+		},
+		2,
+		0.0
+	)
+	await _settle_viewport()
+	var torch_px := vp.get_texture().get_image().get_pixel(64, 64)
+	_expect(
+		torch_px.r > 0.25 and torch_px.r > torch_px.b + 0.15,
+		"billboard receives warm torch illumination (%s)" % torch_px
+	)
+
+	# hit_flash = 1.0 must override emission to flash_color cleanly.
+	mat.set_shader_parameter(&"flash_color", Color(0.2, 1.0, 0.3))
+	mat.set_shader_parameter(&"hit_flash", 1.0)
+	await _settle_viewport()
+	var flash_px := vp.get_texture().get_image().get_pixel(64, 64)
+	_expect(
+		flash_px.g > 0.85 and flash_px.r < 0.35,
+		"billboard hit_flash overrides torch emission with flash_color (%s)" % flash_px
+	)
+
+	vp.queue_free()
+	await get_tree().process_frame

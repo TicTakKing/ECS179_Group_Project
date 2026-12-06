@@ -7,16 +7,20 @@
 ##    `EventBus.transition_finished(kind)`, and return cleanly to idle.
 ## 5) Interrupting an active transition kills the old tween cleanly without emitting stale
 ##    completion or leaving the overlay stuck visible.
+## 6) Instantiating `main.tscn` wires `Transition` on layer 100, blocks pointer clicks on
+##    underlying UI controls while active, and stays unblocked across PAUSE/interruption.
 ##
 ## Run from the project root:
 ##     godot --headless --path . common/tests/transition_contract.tscn
 extends Node
 
 const TransitionControllerScript := preload("res://common/scripts/transition_controller.gd")
+const MAIN_SCENE := preload("res://common/scenes/main.tscn")
 const SHADER_PATH := "res://common/shaders/transition.gdshader"
 
 var _failures: int = 0
 var _finished_kinds: Array[StringName] = []
+var _probe_clicks: int = 0
 
 
 func _ready() -> void:
@@ -24,6 +28,7 @@ func _ready() -> void:
 	EventBus.transition_finished.connect(_on_transition_finished)
 	_check_shader()
 	await _check_controller()
+	await _check_main_scene_integration()
 	EventBus.transition_finished.disconnect(_on_transition_finished)
 	if _failures == 0:
 		print("transition contract: all checks passed")
@@ -248,3 +253,164 @@ func _wait_until_idle(controller: CanvasLayer) -> void:
 	while controller.is_playing() and guard < 120:
 		await get_tree().process_frame
 		guard += 1
+
+
+func _check_main_scene_integration() -> void:
+	print("-- main.tscn integration")
+	var main := MAIN_SCENE.instantiate()
+	add_child(main)
+	await get_tree().process_frame
+
+	var transition := main.get_node_or_null(^"Transition") as CanvasLayer
+	_expect(transition != null, "main.tscn contains Transition node")
+	_expect(
+		transition != null and transition.get_script() == TransitionControllerScript,
+		"main.tscn Transition uses transition_controller.gd"
+	)
+	if transition == null:
+		main.queue_free()
+		await get_tree().process_frame
+		return
+
+	_expect(transition.layer == 100, "main.tscn Transition renders on layer 100")
+	var overlay: ColorRect = transition.get_overlay()
+	_expect(overlay != null, "main.tscn Transition creates its ColorRect overlay")
+	if overlay == null:
+		main.queue_free()
+		await get_tree().process_frame
+		return
+
+	var ui_layer := main.get_node_or_null(^"UI") as CanvasLayer
+	_expect(ui_layer != null, "main.tscn contains UI CanvasLayer")
+	if ui_layer == null:
+		main.queue_free()
+		await get_tree().process_frame
+		return
+
+	# Place a probe Button on main.tscn's UI layer to verify real pointer hit-testing.
+	var probe := Button.new()
+	probe.name = "TransitionClickProbe"
+	probe.text = "Probe"
+	probe.position = Vector2(260.0, 200.0)
+	probe.size = Vector2(120.0, 40.0)
+	_probe_clicks = 0
+	probe.pressed.connect(_on_probe_pressed)
+	ui_layer.add_child(probe)
+	await get_tree().process_frame
+
+	var click_pos := probe.get_global_rect().get_center()
+	_click_at(click_pos)
+	await get_tree().process_frame
+	_expect(_probe_clicks == 1, "underlying UI control receives pointer clicks while Transition is idle")
+
+	_probe_clicks = 0
+	transition.duration_sec = 0.06
+	_finished_kinds.clear()
+	EventBus.transition_requested.emit(&"wipe")
+	_expect(transition.is_playing(), "main.tscn Transition starts playing on wipe request")
+	_expect(overlay.visible, "main.tscn Transition overlay becomes visible during wipe")
+	_expect(
+		overlay.mouse_filter == Control.MOUSE_FILTER_STOP,
+		"main.tscn Transition overlay sets MOUSE_FILTER_STOP during wipe"
+	)
+
+	_click_at(click_pos)
+	await get_tree().process_frame
+	_expect(
+		_probe_clicks == 0,
+		"active Transition overlay blocks pointer clicks on underlying UI controls"
+	)
+
+	await _wait_until_idle(transition)
+	_expect(
+		_finished_kinds == [&"wipe"],
+		"main.tscn Transition emits EventBus.transition_finished(&\"wipe\")"
+	)
+	_expect(not overlay.visible, "main.tscn Transition hides overlay after wipe completes")
+	_expect(
+		overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"main.tscn Transition restores MOUSE_FILTER_IGNORE after wipe completes"
+	)
+
+	_click_at(click_pos)
+	await get_tree().process_frame
+	_expect(
+		_probe_clicks == 1,
+		"underlying UI control receives pointer clicks again after wipe completes"
+	)
+
+	# Interrupting with PAUSE / resume_from_pause keeps Transition advancing and settles cleanly.
+	transition.duration_sec = 0.08
+	_finished_kinds.clear()
+	EventBus.transition_requested.emit(&"wipe")
+	await get_tree().process_frame
+	_expect(transition.is_playing(), "wipe is active before PAUSE interruption")
+	_expect(
+		GameManager.change_state(GameManager.State.PAUSE),
+		"GameManager enters PAUSE during active transition"
+	)
+	await get_tree().process_frame
+	_expect(
+		GameManager.resume_from_pause(),
+		"GameManager resumes from PAUSE cleanly"
+	)
+	await _wait_until_idle(transition)
+	_expect(
+		_finished_kinds == [&"wipe"]
+		and not overlay.visible
+		and overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and not transition.is_playing(),
+		"PAUSE / resume_from_pause settles active transition cleanly to idle"
+	)
+
+	# Interrupting an active transition with a second transition_requested while paused settles cleanly.
+	transition.duration_sec = 0.25
+	_finished_kinds.clear()
+	EventBus.transition_requested.emit(&"fade")
+	await get_tree().process_frame
+	_expect(GameManager.change_state(GameManager.State.PAUSE), "enters PAUSE before second transition")
+	transition.duration_sec = 0.06
+	EventBus.transition_requested.emit(&"wipe")
+	_expect(GameManager.resume_from_pause(), "resumes from PAUSE after interrupting transition")
+	await _wait_until_idle(transition)
+	_expect(
+		_finished_kinds == [&"wipe"]
+		and not overlay.visible
+		and overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and not transition.is_playing(),
+		"interrupting transition across PAUSE emits only the new completion and clears overlay"
+	)
+
+	_probe_clicks = 0
+	_click_at(click_pos)
+	await get_tree().process_frame
+	_expect(
+		_probe_clicks == 1,
+		"underlying UI control remains clickable after pause/interruption checks"
+	)
+
+	probe.queue_free()
+	main.queue_free()
+	await get_tree().process_frame
+
+
+func _on_probe_pressed() -> void:
+	_probe_clicks += 1
+
+
+func _click_at(pos: Vector2) -> void:
+	var viewport := get_viewport()
+	if viewport == null:
+		return
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = pos
+	down.global_position = pos
+	viewport.push_input(down)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = pos
+	up.global_position = pos
+	viewport.push_input(up)

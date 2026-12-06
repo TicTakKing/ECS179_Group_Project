@@ -71,14 +71,14 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -228.0
-offset_top = -62.0
+offset_left = -320.0
+offset_top = -55.0
 offset_right = -6.0
 offset_bottom = -6.0
 grow_horizontal = 0
 grow_vertical = 0
 
-[node name="Bar" type="HBoxContainer" parent="Actions"]
+[node name="Bar" type="HFlowContainer" parent="Actions"]
 layout_mode = 2
 alignment = 2
 script = ExtResource("4_ability_bar")

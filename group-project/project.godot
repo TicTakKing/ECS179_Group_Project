@@ -38,6 +38,11 @@ theme/custom="res://ui/theme/game_theme.tres"
 
 [importer_defaults]
 
+; Every pixel-art texture in the project, set once rather than per file. A single sheet
+; imported with filtering on, or reimported VRAM-compressed once it reaches a 3D scene,
+; visibly smears against everything else -- which already happened to the 150 old-prison
+; sheets and had to be patched by hand. `detect_3d/compress_to=0` is the part that is not
+; the Godot default and the part that bites.
 texture={
 "compress/mode": 0,
 "compress/normal_map": 0,
@@ -45,6 +50,8 @@ texture={
 "mipmaps/generate": false,
 "process/fix_alpha_border": true
 }
+; A pixel font has exactly one correct size and whole multiples of it. Antialiasing,
+; hinting and subpixel positioning each put it between pixels; MSDF rebuilds it as curves.
 font_data_dynamic={
 "antialiasing": 0,
 "generate_mipmaps": false,
@@ -138,6 +145,13 @@ camera_zoom_out={
 , Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":5,"axis_value":1.0,"script":null)
 ]
 }
+
+; Test hooks, not gameplay. A normal run has no way into COMBAT yet -- the dialogue box
+; that would start a fight is in PR #33, the boss cell needs the generator (#10), and the
+; debug harness ships disabled. These four give a tester the entry points by hand. They
+; are actions rather than raw keycodes so they stay rebindable and so `InputController`
+; remains the only thing reading input (SHARED_INTERFACES). Delete them, and
+; `InputController.DEBUG_ACTIONS`, once something in the game starts a fight on its own.
 debug_encounter={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":4194332,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)

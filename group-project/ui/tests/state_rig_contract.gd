@@ -31,6 +31,7 @@ func _ready() -> void:
 	_check_no_route_to_self()
 	_check_regions_come_from_the_theme()
 	_check_sheets_resolve()
+	_check_notes_are_current()
 	if _failures.is_empty():
 		print("state rig contract: OK")
 		get_tree().quit(0)
@@ -140,8 +141,7 @@ func _check_regions_come_from_the_theme() -> void:
 
 
 ## Each sheet resolves to a path that exists, or to "" -- never to a path that does not
-## load. The dialogue and pause sheets are vijit's and arrive with PR #33, so a missing
-## one is reported, not failed.
+## load.
 func _check_sheets_resolve() -> void:
 	var found := 0
 	for sheet in StateRigScript.SHEETS:
@@ -157,3 +157,41 @@ func _check_sheets_resolve() -> void:
 			_fail("%s sheet at %s resolved but will not load" % [sheet[&"label"], path])
 	if found == 0:
 		_fail("no sheet resolved; the rig's Sheets tab would be empty")
+
+
+## Every state in `GameManager.State` has a non-empty note, and neither `STATE_NOTES` nor
+## `SHEETS` still claims that landed surfaces (menus, dialogue box, pause party panel,
+## combat camera) are missing.
+func _check_notes_are_current() -> void:
+	const STALE_CLAIMS: Array[String] = [
+		"pr #33",
+		"no camera",
+		"no panel",
+		"no surface of its own",
+		"nothing on this branch",
+		"not built here",
+		"lands with",
+	]
+	for state in GameManager.State.values():
+		var name := StateRigScript.state_name(state)
+		if not StateRigScript.STATE_NOTES.has(state):
+			_fail("STATE_NOTES is missing %s" % name)
+			continue
+		var note := String(StateRigScript.STATE_NOTES[state]).strip_edges()
+		if note.is_empty():
+			_fail("STATE_NOTES[%s] is empty" % name)
+			continue
+		var lower := note.to_lower()
+		for stale in STALE_CLAIMS:
+			if lower.contains(stale):
+				_fail("STATE_NOTES[%s] contains stale claim '%s'" % [name, stale])
+	for sheet in StateRigScript.SHEETS:
+		var label := String(sheet.get(&"label", "?"))
+		var note := String(sheet.get(&"note", "")).strip_edges()
+		if note.is_empty():
+			_fail("SHEETS[%s] note is empty" % label)
+			continue
+		var lower := note.to_lower()
+		for stale in STALE_CLAIMS:
+			if lower.contains(stale):
+				_fail("SHEETS[%s] note contains stale claim '%s'" % [label, stale])

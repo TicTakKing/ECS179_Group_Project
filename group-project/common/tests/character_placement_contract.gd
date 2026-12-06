@@ -8,7 +8,9 @@
 ##  - a stepped move animates: the cell leads and the transform catches up, so the grid's
 ##    occupancy registry is right at every step rather than only at the end;
 ##  - facing follows the step direction, and a character with no visual attached faces
-##    nowhere rather than failing.
+##    nowhere rather than failing;
+##  - `Character.tscn` itself draws nothing, so the child scene mounted at runtime is the
+##    one path a fighter's artwork reaches the screen by (#75).
 ##
 ##     godot --headless --path . common/tests/character_placement_contract.tscn
 ##
@@ -17,6 +19,7 @@
 extends Node
 
 const CharacterScript := preload("res://entities/character.gd")
+const CHARACTER_SCENE := preload("res://entities/Character.tscn")
 
 var _failures: PackedStringArray = []
 var _grid: GridModel = null
@@ -33,6 +36,7 @@ func _ready() -> void:
 	await _check_facing_follows_the_step()
 	_check_the_step_speed_is_shared()
 	await _check_a_write_mid_step_wins()
+	_check_the_scene_draws_nothing()
 	if _failures.is_empty():
 		print("character placement contract: OK")
 		get_tree().quit(0)
@@ -227,6 +231,34 @@ func _check_facing_follows_the_step() -> void:
 	if visual.directions != [Vector2i(0, 1), Vector2i(-1, 0)]:
 		_fail("the visual was faced %s, not down then left" % [visual.directions])
 	unit.queue_free()
+
+
+## A sprite saved into `Character.tscn` is a second way of drawing the same 32x32 sheets,
+## and the `Sprite` node in there draws nothing only because nothing ever assigns it frames
+## (#75). So rather than name that node, this holds the line at inert: whatever
+## `Character.tscn` carries, none of it may arrive with artwork of its own.
+func _check_the_scene_draws_nothing() -> void:
+	var unit: Node = CHARACTER_SCENE.instantiate()
+	for node: Node in _descendants(unit):
+		var carries := ""
+		if node is AnimatedSprite3D and (node as AnimatedSprite3D).sprite_frames != null:
+			carries = "sprite_frames"
+		elif node is Sprite3D and (node as Sprite3D).texture != null:
+			carries = "a texture"
+		elif node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+			carries = "a mesh"
+		if carries != "":
+			_fail("Character.tscn's %s arrives with %s; drawing the fighter is the mounted visual's job"
+					% [node.name, carries])
+	unit.free()
+
+
+func _descendants(root: Node) -> Array[Node]:
+	var found: Array[Node] = []
+	for child: Node in root.get_children():
+		found.append(child)
+		found.append_array(_descendants(child))
+	return found
 
 
 ## Stands in for `CharacterVisuals`, which has the same one-argument `face()` and is on the

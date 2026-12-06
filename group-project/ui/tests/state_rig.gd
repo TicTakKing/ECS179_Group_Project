@@ -35,19 +35,28 @@ const SHEETS := [
 		&"key": &"combat",
 		&"label": "Combat",
 		&"paths": ["res://ui/assets/combat_sheet.png"],
-		&"note": "Shipping. Theme styleboxes and the turn markers are cut from here.",
+		&"note": (
+			"Shipping. Theme styleboxes, menu panels/buttons, and TurnOrderBar "
+			+ "markers are cut from here."
+		),
 	},
 	{
 		&"key": &"dialogue",
 		&"label": "Dialogue",
 		&"paths": ["res://ui/assets/dialogue_sheet.png"],
-		&"note": "vijit's dialogue box (PR #33). Nothing on this branch names a region in it.",
+		&"note": (
+			"Shipping in DialogueBox (ui/dialogue/dialogue_box.gd); regions are "
+			+ "cut on the node rather than in Theme."
+		),
 	},
 	{
 		&"key": &"pause",
 		&"label": "Pause",
 		&"paths": ["res://ui/assets/pause_sheet.png"],
-		&"note": "vijit's pause party screen (PR #33). Nothing on this branch names a region in it.",
+		&"note": (
+			"Shipping in PartyPanel (ui/pause/party_panel.gd); regions are cut "
+			+ "on the node rather than in Theme."
+		),
 	},
 ]
 
@@ -56,33 +65,31 @@ const CHECKER_SIZE := 8
 const CHECKER_A := Color(0.14, 0.15, 0.18)
 const CHECKER_B := Color(0.10, 0.11, 0.14)
 
-## What a tester should be looking at in each state, and what is still missing there. Every
-## state in `GameManager.State` has an entry -- a state with nothing to show is a finding,
-## not a gap in this list, and saying so is the point of the line.
+## What a tester should be looking at in each state. Every state in `GameManager.State` has
+## an entry so the rig's drawer describes the live surfaces for that state.
 const STATE_NOTES := {
 	GameManager.State.MAIN_MENU: (
-		"World hidden, no panel. `ui/menus.tscn` has pause / game over / victory and no "
-		+ "main menu; that is vijit's menus item, not built here."
+		"World hidden; Menus/MainMenu panel shown with title and Start button."
 	),
 	GameManager.State.EXPLORATION: (
-		"The world, the grid and three archers. Click an archer to select it, click a "
-		+ "floor cell to walk it there (#36)."
+		"World, grid, PartyHud (top-left roster), and PartyFollow follower line. "
+		+ "Click an archer to select it, then click a floor cell to walk."
 	),
 	GameManager.State.DIALOGUE: (
-		"World visible, nobody speaking. The dialogue box is vijit's and lands with "
-		+ "PR #33; until then this state has no surface of its own."
+		"World visible with DialogueBox on screen (portrait, speaker, text, choices). "
+		+ "Entering DIALOGUE alone leaves it blank; use Preview dialogue to talk to Rook."
 	),
 	GameManager.State.COMBAT: (
-		"The combat HUD: turn order bar, unit panel, ability bar with uses pips, End "
-		+ "turn. Empty behind it -- combat has no camera yet. Use Start encounter; "
-		+ "entering the state alone starts no battle."
+		"Combat scene with CombatView camera, GridOverlay highlights, and CombatHud "
+		+ "(turn order bar, unit panel, ability bar, End turn). Use Start encounter; "
+		+ "entering COMBAT alone starts no battle."
 	),
 	GameManager.State.PAUSE: (
-		"Pause menu over whatever was underneath, tree paused. The party panel for this "
-		+ "screen is vijit's and lands with PR #33."
+		"PauseMenu (Resume, Restart Game) and PartyPanel bottom strip over the "
+		+ "underlying view; tree paused. Hover a filled PartyPanel slot to slide up its stats."
 	),
-	GameManager.State.GAME_OVER: "Game over menu: Retry and Restart, both live.",
-	GameManager.State.VICTORY: "Victory menu: Play again.",
+	GameManager.State.GAME_OVER: "GameOverMenu: Retry Battle and Restart Game.",
+	GameManager.State.VICTORY: "VictoryMenu: Play Again.",
 }
 
 enum Mode { STATES, SHEETS, SURFACES }
@@ -343,14 +350,21 @@ func _build_states_panel() -> VBoxContainer:
 	boss.pressed.connect(_start_encounter.bind(true))
 	box.add_child(boss)
 
+	var preview_dialogue := Button.new()
+	preview_dialogue.text = "Preview dialogue"
+	preview_dialogue.tooltip_text = (
+		"Routes to exploration if needed and runs DialogueRunner.request_talk(&\"rook\") "
+		+ "so DialogueBox shows live lines, choices, and portrait."
+	)
+	preview_dialogue.pressed.connect(_preview_dialogue)
+	box.add_child(preview_dialogue)
+
 	var drive := CheckButton.new()
 	drive.text = "Player turns"
 	drive.button_pressed = true
 	drive.tooltip_text = (
-		"On: the HUD takes the party's turns off the AI and a player turn waits, which is "
-		+ "what holds the combat panels still to be looked at. Combat has no camera yet, "
-		+ "so the only move available on that turn is ending it. Off: the AI plays both "
-		+ "sides and the fight runs itself."
+		"On: CombatHud takes the party's turns off the AI so a player turn waits for "
+		+ "grid clicks or End turn. Off: the AI plays both sides and the fight runs itself."
 	)
 	drive.toggled.connect(_set_drive_player_turns)
 	box.add_child(drive)
@@ -420,6 +434,27 @@ func _start_encounter(is_boss: bool) -> void:
 		GameManager.start_boss_encounter()
 	else:
 		EventBus.encounter_started.emit({})
+	_refresh()
+
+
+## Routes to EXPLORATION if needed, clears any prior interrupted talk, and starts Rook's
+## sample conversation through DialogueRunner so DialogueBox renders live content.
+func _preview_dialogue() -> void:
+	if _walking:
+		return
+	var runner := _main.get_node_or_null(^"DialogueRunner") if _main != null else null
+	if runner == null or not runner.has_method(&"request_talk"):
+		return
+	if not GameManager.is_state(GameManager.State.EXPLORATION):
+		var hops := route(GameManager.current_state, GameManager.State.EXPLORATION)
+		if hops.is_empty():
+			return
+		await _walk(hops)
+		if not GameManager.is_state(GameManager.State.EXPLORATION):
+			return
+	if runner.has_method(&"_end"):
+		runner._end()
+	runner.request_talk(&"rook")
 	_refresh()
 
 
@@ -530,9 +565,8 @@ func _show_surface(key: StringName) -> void:
 			_surface_host.add_child(_build_dice_demo())
 		&"menus":
 			_surface_note.text = (
-				"Pause, game over and victory are states, so the States tab is where "
-				+ "they live. Routing to PAUSE now. There is no main menu panel: that "
-				+ "is vijit's menus item."
+				"Main menu, pause, game over and victory are states in ui/menus.tscn, "
+				+ "so the States tab is where they live. Routing to PAUSE now."
 			)
 			await _go_to(GameManager.State.PAUSE)
 	_switching_surface = false

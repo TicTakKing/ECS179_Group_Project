@@ -1,6 +1,11 @@
 class_name Character
 extends Node3D
 ## Scene actor for a fighter. Stats live on PartyMemberData; this node presents/syncs them.
+##
+## It draws nothing itself. `Character.tscn` is this script on a bare `Node3D`: the artwork
+## is a child scene attached at runtime, which `face()` reaches by asking the children for a
+## `face` method rather than by naming its class. Saving a sprite into `Character.tscn` would
+## create a second rendering path alongside the mounted visual (#75).
 
 signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out

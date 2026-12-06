@@ -2,13 +2,15 @@
 ## 1) `billboard_sprite.gdshader` compiles and exposes `hit_flash` and `flash_color`.
 ## 2) `combat.tscn` wires `HitFeedback` to the combat root and `CameraRig`.
 ## 3) `Character.setup()` initial `hp_changed` does NOT spawn a label or trigger hitstop.
-## 4) Damage spawns a `UiDesign.DANGER` floating `Label`, flashes both `Billboard`
-##    (`hit_flash`) and `Character` `AnimatedSprite3D` (`modulate`), triggers
+## 4) Damage spawns a `UiDesign.DANGER` floating `Label`, flashes mounted visuals
+##    (`Billboard` shader `hit_flash` and `SpriteBase3D` `modulate`), triggers
 ##    `Engine.time_scale < 1.0`, and cleanly restores `Engine.time_scale == 1.0`
 ##    (including across overlapping hits and `_exit_tree()`).
 ## 5) Healing spawns a `+N` `UiDesign.GOOD` floating `Label` without leaving hitstop stuck.
 ## 6) Floating numbers project `world_pos + Vector3(0, 1, 0)` through `IsoMetrics.camera_to_screen()`.
-## 7) Zero `theme_override_*` properties are set anywhere.
+## 7) Floating number `scale`, `pivot_offset`, and float distance scale with `CameraRig.zoom`
+##    (and fall back to orthogonal `Camera3D.size` when `camera_rig` is a bare `Camera3D`).
+## 8) Zero `theme_override_*` properties are set anywhere.
 ##
 ## Run from the project root:
 ##     godot --headless --path . common/tests/hit_feedback_contract.tscn
@@ -31,8 +33,10 @@ func _ready() -> void:
 	_check_combat_scene_wiring()
 	await _check_spawn_vs_damage_and_heal()
 	await _check_billboard_flash_and_projection()
+	await _check_mounted_sprite_flash()
 	await _check_hitstop_overlap_and_exit_cleanup()
 	await _check_state_change_cleanup_and_reentry()
+	await _check_zoom_scaling_and_fallback()
 	_check_missing_camera_fallback()
 	_finish()
 
@@ -290,6 +294,44 @@ func _check_billboard_flash_and_projection() -> void:
 	await get_tree().process_frame
 
 
+func _check_mounted_sprite_flash() -> void:
+	print("-- mounted SpriteBase3D modulate flash and restore")
+	var fighters_root := Node3D.new()
+	add_child(fighters_root)
+
+	var feedback := HitFeedback.new()
+	feedback.fighters = fighters_root
+	feedback.hitstop_enabled = false
+	feedback.flash_sec = 0.08
+	feedback.float_sec = 0.20
+	add_child(feedback)
+	await get_tree().process_frame
+
+	var hero := CHARACTER_SCENE.instantiate() as Character
+	fighters_root.add_child(hero)
+	var sprite := AnimatedSprite3D.new()
+	hero.add_child(sprite)
+	hero.setup(PartyMemberData.new(&"hero", "Hero", FIGHTER_STATS), Vector2i(1, 1), true)
+
+	var base_modulate: Color = sprite.modulate
+	var dealt := hero.take_hit(6)
+	_expect(dealt > 0, "mounted-sprite take_hit(6) deals %d damage" % dealt)
+	_expect(
+		not sprite.modulate.is_equal_approx(base_modulate),
+		"damage flashes mounted SpriteBase3D child modulate"
+	)
+
+	await get_tree().create_timer(0.14, true, false, true).timeout
+	_expect(
+		sprite.modulate.is_equal_approx(base_modulate),
+		"mounted SpriteBase3D modulate restores cleanly after flash"
+	)
+
+	feedback.queue_free()
+	fighters_root.queue_free()
+	await get_tree().process_frame
+
+
 func _check_hitstop_overlap_and_exit_cleanup() -> void:
 	print("-- overlapping hitstop generation counter and _exit_tree() reset")
 	var feedback := HitFeedback.new()
@@ -408,6 +450,127 @@ func _check_state_change_cleanup_and_reentry() -> void:
 	feedback.queue_free()
 	billboard.queue_free()
 	fighters_root.queue_free()
+	await get_tree().process_frame
+
+
+func _check_zoom_scaling_and_fallback() -> void:
+	print("-- zoom scaling with CameraRig.zoom and bare Camera3D fallback")
+	var rig := CameraRig.new()
+	var cam := Camera3D.new()
+	cam.name = &"Camera3D"
+	rig.add_child(cam)
+	add_child(rig)
+	rig.focus_on_cell(Vector2i(5, 5))
+	cam.make_current()
+
+	var feedback := HitFeedback.new()
+	feedback.camera_rig = rig
+	feedback.hitstop_enabled = false
+	feedback.float_sec = 0.40
+	add_child(feedback)
+	await get_tree().process_frame
+
+	var probe_world := IsoMetrics.cell_to_world(Vector2i(7, 3))
+	var viewport_size := get_viewport().get_visible_rect().size
+	var zoom_cases: Array[Dictionary] = [
+		{"zoom": 1.0, "expected_scale": 1.0},
+		{"zoom": 2.0, "expected_scale": 2.0},
+		{"zoom": 0.5, "expected_scale": 0.5},
+		{"zoom": 0.25, "expected_scale": HitFeedback.MIN_ZOOM_SCALE},
+	]
+	var start_ys: Dictionary = {}
+	var tracked_labels: Dictionary = {}
+
+	for entry: Dictionary in zoom_cases:
+		var z: float = float(entry["zoom"])
+		var expected_scale: float = float(entry["expected_scale"])
+		rig.zoom = z
+		await get_tree().process_frame
+
+		var raw_projected := cam.unproject_position(probe_world + feedback.world_offset)
+		var expected_screen := IsoMetrics.camera_to_screen(raw_projected, viewport_size)
+		var resolved_screen := feedback.project_to_screen(probe_world)
+		_expect(
+			resolved_screen.distance_to(expected_screen) < 1.0,
+			"project_to_screen matches IsoMetrics.camera_to_screen at zoom %.2f" % z
+		)
+
+		var label := feedback.spawn_text(probe_world, "-10", UiDesign.DANGER)
+		_expect(label != null, "spawn_text returns Label at zoom %.2f" % z)
+		if label != null:
+			_expect(
+				label.scale.is_equal_approx(Vector2.ONE * expected_scale),
+				"label.scale equals %.2f at CameraRig.zoom %.2f (got %v)" % [expected_scale, z, label.scale]
+			)
+			_expect(
+				label.pivot_offset.is_equal_approx(label.size * 0.5),
+				"label.pivot_offset centers on text_size * 0.5 at zoom %.2f" % z
+			)
+			var visual_center := label.get_transform() * (label.size * 0.5)
+			_expect(
+				visual_center.distance_to(expected_screen) < 1.5,
+				"scaled label remains centered on screen_pos at zoom %.2f" % z
+			)
+			_expect(
+				_has_no_label_overrides(label),
+				"zoomed label has zero theme overrides at zoom %.2f" % z
+			)
+			if is_equal_approx(z, 1.0) or is_equal_approx(z, 2.0) or is_equal_approx(z, 0.5):
+				start_ys[z] = label.position.y
+				tracked_labels[z] = label
+
+	# Confirm float_distance_px scales with zoom during the tween.
+	await get_tree().create_timer(0.14, true, false, true).timeout
+	var l1 := tracked_labels.get(1.0) as Label
+	var l2 := tracked_labels.get(2.0) as Label
+	var l05 := tracked_labels.get(0.5) as Label
+	if is_instance_valid(l1) and is_instance_valid(l2) and is_instance_valid(l05):
+		var dy1: float = float(start_ys[1.0]) - l1.position.y
+		var dy2: float = float(start_ys[2.0]) - l2.position.y
+		var dy05: float = float(start_ys[0.5]) - l05.position.y
+		_expect(
+			dy2 > dy1 and dy1 > dy05 and dy05 > 0.0,
+			"float distance scales with zoom (dy2=%.2f > dy1=%.2f > dy0.5=%.2f)" % [dy2, dy1, dy05]
+		)
+	else:
+		_fail("tracked zoom labels remained alive mid-float to check float distance")
+
+	# Bare Camera3D fallback (no `zoom` property): derive scale from IsoMetrics.ORTHO_WIDTH / cam.size.
+	feedback.clear_floating_labels()
+	var bare_cam := Camera3D.new()
+	bare_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	bare_cam.keep_aspect = Camera3D.KEEP_WIDTH
+	bare_cam.size = IsoMetrics.ORTHO_WIDTH / 2.0
+	add_child(bare_cam)
+	bare_cam.make_current()
+	feedback.camera_rig = bare_cam
+	await get_tree().process_frame
+
+	var bare_2x := feedback.spawn_text(probe_world, "+7", UiDesign.GOOD)
+	_expect(
+		bare_2x != null and bare_2x.scale.is_equal_approx(Vector2(2.0, 2.0)),
+		"bare orthogonal Camera3D at half ORTHO_WIDTH scales label to 2.0x"
+	)
+	_expect(
+		bare_2x != null and _has_no_label_overrides(bare_2x),
+		"bare Camera3D 2.0x label has zero theme overrides"
+	)
+
+	bare_cam.size = IsoMetrics.ORTHO_WIDTH / 0.5
+	await get_tree().process_frame
+	var bare_half := feedback.spawn_text(probe_world, "-4", UiDesign.DANGER)
+	_expect(
+		bare_half != null and bare_half.scale.is_equal_approx(Vector2(0.5, 0.5)),
+		"bare orthogonal Camera3D at double ORTHO_WIDTH scales label to 0.5x"
+	)
+	_expect(
+		bare_half != null and _has_no_label_overrides(bare_half),
+		"bare Camera3D 0.5x label has zero theme overrides"
+	)
+
+	feedback.queue_free()
+	bare_cam.queue_free()
+	rig.queue_free()
 	await get_tree().process_frame
 
 

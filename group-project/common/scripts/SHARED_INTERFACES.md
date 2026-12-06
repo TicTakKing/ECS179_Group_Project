@@ -58,6 +58,17 @@ a shader's `sampler2D` binds its whole sheet and silently drops the region, whic
 `billboard_sprite.gdshader` takes the frame's window as a separate `region` uniform. Any
 other 3D shader that wants to draw one frame off a sheet needs the same treatment.
 
+Renderer: the project is `gl_compatibility`, on desktop and mobile both, and that is
+deliberate rather than left over — the submission needs a Web build on itch.io (#47), and
+WebGL2 is what that means. Anything a shader or an effect wants has to exist there. Available:
+glow, omni and spot shadows, depth and height fog, two reflection probes per mesh, and a
+simplified SSAO since 4.6. Not available on any renderer in WebGL2: volumetric fog,
+screen-space reflections, decals, SDFGI, VoxelGI, SSIL, PCSS soft shadows, compute shaders
+and ray tracing. So the lighting model shapes `N.L` in the shaders by hand rather than
+reaching for a global-illumination feature, and derives sprite normals from the UV and the
+billboard basis instead of sampling normal maps, of which the project has none. Check this
+list before planning an effect; switching to Forward+ would cost the Web build.
+
 Grid (`levels/grid/`): `GridModel` is the single source of truth for each cell's terrain
 (`TileType`: void / floor / wall) and who stands on it. Read it, never keep a copy.
 - **Generation** only fills `DungeonData` and calls `GameManager.load_dungeon(data)`.
@@ -92,9 +103,21 @@ Pixel art: set `detect_3d/compress_to=0` on any texture that will appear in the 
 Left at its default, Godot reimports it VRAM-compressed on first 3D use and the art comes
 out smeared.
 
-Text scenes (`.tscn` / `.tres`): never put `#` comments in `.tscn` or `.tres` files.
-Godot's text parser does not treat `#` as a comment — a `#` line silently swallows the
-next property (or the next `[node]` section) with no error or warning, or fails to parse
-before a section header (`Parse Error` / `Invalid color code: #`), and the editor strips
-comments on save anyway. Put scene explanations in the owning `.gd` script instead.
-Covered by `common/tests/scene_contract.tscn`.
+Text scenes (`.tscn` / `.tres`): never put a `#` comment in one. Godot's text parser does
+not treat `#` as a comment. A `#` line silently swallows whatever is on the line after it
+— a property, or a `[node]` header and everything under it — and nothing is printed: no
+error, no warning, and the scene still loads. Above a section header it fails louder, and
+differently: the parser reads the `#` as the start of a hex colour, so the load dies with
+`Invalid color code: #`.
+
+The quiet case is the one that cost us. `world.tscn`'s `SunLight` carried a comment
+explaining why its shadows use a single split, and the comment ate the
+`directional_shadow_mode = 0` under it, so the light loaded at the engine default of 2 and
+every shadow in the game rendered in the four-split PSSM mode the comment said had been
+rejected. A scene that loads clean and behaves wrong is the worst failure shape this
+project has hit, because nothing surfaces it. Moving the comment below the property it
+explains is not a fix: it then eats the next line, which is somebody else's property. So
+the rule is no `#` at all. Explain a scene in the `.gd` that owns it, which the editor
+forces anyway by stripping comments on save. `common/tests/scene_contract.tscn` scans
+every `.tscn` and `.tres` in the project for an unquoted `#`, standalone or trailing, and
+exits non-zero on one.

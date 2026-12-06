@@ -1,26 +1,11 @@
 // The drop-on material for any MeshInstance3D in the 3D world: an albedo texture times a
-// colour, with alpha, lit the flat way the floor and the sprites are lit.
-//
-// It exists because of a trap. The camera is orthographic and pitched 45 degrees down,
-// which squashes everything vertically by cos(45) = 0.707, and the engine does not undo
-// that anywhere -- each world material cancels it itself, by calling `iso_clip()` from
-// iso_stretch.gdshaderinc (see that file for why the fix lives in clip space). A
-// StandardMaterial3D has no way to call it, so a mesh wearing one renders 0.707 as tall
-// as the floor it stands on: squat enough to pass for a modelling mistake, which is how
-// it goes unnoticed.
-//
-// To avoid it: set `material_override` on the MeshInstance3D to
-// `res://common/shaders/iso_mesh.tres`, and keep StandardMaterial3D out of the 3D world.
-// For your own look, duplicate the .tres and change the uniforms rather than reaching for
-// a stock material. CanvasItem/2D nodes and everything under the UI CanvasLayer are
-// unaffected -- the stretch is a 3D camera problem only.
-//
-// `common/tests/iso_mesh_contract.tscn` measures this against tile.gdshader and against a
-// StandardMaterial3D off a real frame, and says what each one is.
+// colour, with alpha, lit with the same shaped N.L, subtle specular, and torch lighting as
+// tile.gdshader, and stretched via iso_clip().
 shader_type spatial;
-render_mode cull_back, depth_draw_opaque, specular_disabled;
+render_mode cull_back, depth_draw_opaque;
 
 #include "res://common/shaders/iso_stretch.gdshaderinc"
+#include "res://common/shaders/lighting.gdshaderinc"
 
 // Left unassigned the texture reads white, so `albedo_color` alone tints an untextured
 // mesh. filter_nearest to match the tile and sprite art.
@@ -29,9 +14,17 @@ uniform vec4 albedo_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 // Above zero, a texel below this alpha is discarded instead of blended -- what cut-out
 // artwork with hard edges wants. At zero nothing is discarded and alpha blends.
 uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.0;
+uniform float specular_strength : hint_range(0.0, 1.0) = 0.10;
+uniform float shininess : hint_range(1.0, 128.0) = 24.0;
+
+varying vec3 world_pos;
+varying vec3 world_normal;
 
 void vertex() {
-	POSITION = iso_clip(VIEW_MATRIX, PROJECTION_MATRIX, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	vec3 w_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_pos = w_pos;
+	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	POSITION = iso_clip(VIEW_MATRIX, PROJECTION_MATRIX, w_pos, IN_SHADOW_PASS);
 }
 
 void fragment() {
@@ -39,11 +32,17 @@ void fragment() {
 	ALBEDO = tex.rgb;
 	ALPHA = tex.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
+	vec3 torch_diff;
+	vec3 torch_fog;
+	lighting_eval_torches(world_pos, normalize(world_normal), shape, TIME, torch_diff, torch_fog);
+	EMISSION = tex.rgb * torch_diff + torch_fog;
 }
 
-// Flat lighting, the same as tile.gdshader and billboard_sprite.gdshader: a fully lit
-// texel is its own colour plus the environment's ambient term, and only a texel actually
-// in shadow darkens toward ambient-only.
 void light() {
-	DIFFUSE_LIGHT += ALBEDO * ATTENUATION;
+	DIFFUSE_LIGHT = lighting_accumulate_diffuse(
+		DIFFUSE_LIGHT, NORMAL, LIGHT, LIGHT_COLOR, ATTENUATION, shape, gain
+	);
+	SPECULAR_LIGHT += lighting_blinn_specular(
+		NORMAL, VIEW, LIGHT, LIGHT_COLOR, ATTENUATION, specular_strength, shininess, gain
+	);
 }

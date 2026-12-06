@@ -28,6 +28,9 @@ const MATERIAL_PATH := "res://common/shaders/iso_mesh.tres"
 const SHADER_PATH := "res://common/shaders/iso_mesh.gdshader"
 const TILE_SHADER_PATH := "res://common/shaders/tile.gdshader"
 const INCLUDE_PATH := "res://common/shaders/iso_stretch.gdshaderinc"
+## Every world shader lives here, so the shadow-pass guard below can audit all of them
+## rather than only the one this contract measures.
+const SHADER_DIR := "res://common/shaders/"
 
 ## Cells the three quads sit on. Six cells apart, so their 32px footprints cannot touch.
 const REFERENCE_CELL := Vector2i(3, 10)
@@ -48,6 +51,7 @@ var _failures: int = 0
 
 func _ready() -> void:
 	_check_resources()
+	_check_shadow_pass_guard()
 
 	if DisplayServer.get_name() == "headless":
 		print("rendered frame: SKIPPED (headless display cannot draw into a viewport)")
@@ -114,6 +118,56 @@ func _check_resources() -> void:
 		_assert(names.has(wanted),
 			"uniform %s is exposed" % wanted,
 			"uniform %s is missing (uniforms found: %s)" % [wanted, ", ".join(names)])
+
+
+## Every `iso_clip()` call in every world shader has to hand it `IN_SHADOW_PASS`, because
+## the stretch belongs to the camera's framing and the sun's shadow map is not framed for
+## the player. A call that passes a literal `false`, or an older three-argument call, puts
+## the caster into the shadow map stretched while receivers look it up unstretched, and the
+## shadows slide out from under their casters (#101).
+##
+## Text, not behaviour: nothing fails at load if a shader gets this wrong, and the symptom
+## is a soft visual one that went unnoticed on `dev` for as long as the lighting was dark
+## enough to hide it. So it is checked the same way `scene_contract` checks for the include
+## at all -- by reading the source.
+func _check_shadow_pass_guard() -> void:
+	print("iso_clip() shadow-pass guard")
+	var dir := DirAccess.open(SHADER_DIR)
+	if dir == null:
+		_failures += 1
+		printerr("  FAIL cannot open %s" % SHADER_DIR)
+		return
+	var checked: int = 0
+	var calls: int = 0
+	for file: String in dir.get_files():
+		# `.gdshaderinc` included: the include defines iso_clip and must not call it unguarded.
+		if not (file.ends_with(".gdshader") or file.ends_with(".gdshaderinc")):
+			continue
+		var text := FileAccess.get_file_as_string(SHADER_DIR + file)
+		if text.is_empty() or not text.contains("iso_clip("):
+			continue
+		checked += 1
+		var line_no: int = 0
+		for line: String in text.split("\n"):
+			line_no += 1
+			var trimmed := line.strip_edges()
+			# Prose mentions iso_clip() constantly; only real call sites matter. The
+			# definition in the include is a declaration, not a call.
+			if trimmed.begins_with("//") or not trimmed.contains("iso_clip("):
+				continue
+			if trimmed.begins_with("vec4 iso_clip("):
+				_assert(trimmed.contains("bool shadow_pass"),
+					"  %s:%d declares iso_clip with a shadow_pass flag" % [file, line_no],
+					"  %s:%d declares iso_clip without a shadow_pass flag" % [file, line_no])
+				continue
+			calls += 1
+			_assert(trimmed.contains("IN_SHADOW_PASS"),
+				"  %s:%d passes IN_SHADOW_PASS" % [file, line_no],
+				"  %s:%d calls iso_clip() without IN_SHADOW_PASS, so its shadows will be offset (#101)"
+					% [file, line_no])
+	_assert(calls > 0,
+		"%d call site(s) across %d shader file(s)" % [calls, checked],
+		"found no iso_clip() call sites at all, so this check is measuring nothing")
 
 
 ## Builds the three quads, a light and an orthographic 45-degree camera into a SubViewport

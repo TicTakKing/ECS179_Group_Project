@@ -51,11 +51,9 @@ static func top_row(terrain: int) -> int:
 	return TOP_ROW.get(terrain, ROW_GROUND)
 
 
-## Which variant column a cell draws. A checkerboard, as the placeholder floor always was:
-## `FakeArt`'s two ground variants are told apart by colour, and the camera contract finds
-## cell edges by that alternation, so neighbouring cells must never share a variant. Any
-## richer pick (random, autotiled on `GridModel` neighbours) belongs here and keeps that
-## rule for the measurable art.
+## Which variant column a cell draws. Alternates in a checkerboard across the floor so
+## neighbouring tiles break up repetition; any richer pick (random, autotiled on `GridModel`
+## neighbours) belongs here.
 static func variant(cell: Vector2i) -> int:
 	return posmod(cell.x + cell.y, COLUMNS)
 

@@ -29,6 +29,7 @@ func _ready() -> void:
 	_check_refusals()
 	_check_freed_instances()
 	await _check_layout()
+	await _check_button_live_tooltip()
 	if _failures == 0:
 		print("tooltip contract: all checks passed")
 	else:
@@ -350,3 +351,108 @@ func _check_layout() -> void:
 		(live.get_node("Figures") as Label).text.contains("0 of 1 left"),
 		"and shows the new value, not the one it was built with"
 	)
+	live.free()
+	prose_only.free()
+	tooltip.free()
+
+	# Very long prose and a long refusal line must wrap inside MAX_WIDTH instead of
+	# widening the popup across the viewport.
+	var long_lines := TooltipText.Lines.new()
+	long_lines.name = "Long Ability"
+	long_lines.figures = PackedStringArray(["Damage  1d8  (1-8)", "Cost  Action"])
+	long_lines.unavailable = (
+		"Cannot use this ability right now because the actor has already spent both "
+		+ "their action and bonus action and has no remaining targets inside range."
+	)
+	long_lines.description = (
+		"Strikes an enemy from afar with a very long description that ought to wrap cleanly "
+		+ "across several lines inside the 180-pixel tooltip column rather than stretching it."
+	)
+	var long_tooltip := GameTooltip.build(long_lines)
+	add_child(long_tooltip)
+	await get_tree().process_frame
+	var desc_label := long_tooltip.get_node("Description") as Label
+	var unavail_label := long_tooltip.get_node("Unavailable") as Label
+	_expect(
+		desc_label.get_line_count() > 1,
+		"long prose wraps onto multiple lines instead of forcing a wide tooltip"
+	)
+	_expect(
+		unavail_label.get_line_count() > 1,
+		"long unavailable refusal wraps onto multiple lines instead of forcing a wide tooltip"
+	)
+	_expect(
+		long_tooltip.size.x <= GameTooltip.MAX_WIDTH + 1.0,
+		"tooltip width stays within GameTooltip.MAX_WIDTH (got %.1f)" % long_tooltip.size.x
+	)
+	long_tooltip.free()
+
+
+func _check_button_live_tooltip() -> void:
+	print("-- AbilityButton._make_custom_tooltip() live refresh and freed references")
+	var actor := _actor(ARCHER)
+	var combat_stub := CombatStub.new()
+	combat_stub.current_actor = actor
+	combat_stub.reason = ""
+	add_child(combat_stub)
+
+	var button := AbilityButton.new()
+	add_child(button)
+	button.setup(POTION, actor)
+
+	var custom: Object = button._make_custom_tooltip(" ")
+	_expect(custom is GameTooltip, "_make_custom_tooltip(\" \") returns a GameTooltip")
+	var tooltip := custom as GameTooltip
+	_expect(tooltip.refresh.is_valid(), "button tooltip carries a valid refresh callable")
+	add_child(tooltip)
+	await get_tree().process_frame
+
+	var figures_before := (tooltip.get_node("Figures") as Label).text
+	var unavail_before := (tooltip.get_node("Unavailable") as Label).text
+	_expect(
+		figures_before.contains("1 of 1 left") and unavail_before == "",
+		"button tooltip starts with live uses and no refusal"
+	)
+
+	# Pay the cost first, then spend the use; the open tooltip must follow both changes.
+	actor.pay(POTION.cost)
+	await get_tree().create_timer(GameTooltip.REFRESH_SEC * 2.0).timeout
+	_expect(
+		(tooltip.get_node("Unavailable") as Label).text == "Bonus action already spent",
+		"open button tooltip reflects spent cost after GameTooltip.REFRESH_SEC"
+	)
+
+	actor.data.spend_use(POTION)
+	await get_tree().create_timer(GameTooltip.REFRESH_SEC * 2.0).timeout
+	var figures_after := (tooltip.get_node("Figures") as Label).text
+	var unavail_after := (tooltip.get_node("Unavailable") as Label).text
+	_expect(
+		figures_after.contains("0 of 1 left"),
+		"open button tooltip reflects spent uses after GameTooltip.REFRESH_SEC"
+	)
+	_expect(
+		unavail_after == "No uses left",
+		"open button tooltip updates refusal to 'No uses left' after GameTooltip.REFRESH_SEC (got '%s')" % unavail_after
+	)
+
+	# Wire combat_stub and verify live delegation to why_not(), then free both mid-hover.
+	button.combat = combat_stub
+	combat_stub.reason = "No target in range"
+	await get_tree().create_timer(GameTooltip.REFRESH_SEC * 2.0).timeout
+	_expect(
+		(tooltip.get_node("Unavailable") as Label).text == "No target in range",
+		"open button tooltip reflects live CombatStub.why_not() after GameTooltip.REFRESH_SEC"
+	)
+
+	# Freeing actor and combat while the tooltip is still open (and refreshing) must not crash.
+	actor.free()
+	combat_stub.free()
+	await get_tree().create_timer(GameTooltip.REFRESH_SEC * 2.0).timeout
+	var refreshed := tooltip.refresh.call() as TooltipText.Lines
+	_expect(
+		refreshed != null and refreshed.name == POTION.display_name and refreshed.unavailable == "",
+		"button tooltip refresh handles freed actor and combat without crashing"
+	)
+
+	tooltip.free()
+	button.free()

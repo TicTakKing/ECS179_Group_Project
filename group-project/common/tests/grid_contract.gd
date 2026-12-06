@@ -20,6 +20,7 @@ func _ready() -> void:
 	_check_overlay()
 	await _check_world()
 	await _check_cursor_state_gate()
+	await _check_cursor_state_isolation()
 	Pathfinder.set_grid(null)
 	if _failures == 0:
 		print("grid contract: all checks passed")
@@ -319,4 +320,173 @@ func _check_cursor_state_gate() -> void:
 	input.queue_free()
 	cursor.queue_free()
 	tiles.queue_free()
+	await get_tree().process_frame
+
+
+func _check_cursor_state_isolation() -> void:
+	print("-- cursor active_state isolation")
+	var initial_state := GameManager.current_state
+	if GameManager.current_state != GameManager.State.EXPLORATION:
+		GameManager.change_state(GameManager.State.EXPLORATION)
+
+	var input := InputController.new()
+	var exp_tiles := TileController.new()
+	var combat_tiles := TileController.new()
+	var exp_cursor := CellCursor.new()
+	var combat_cursor := CellCursor.new()
+	var exp_marker := Node.new()
+	var combat_marker := Node.new()
+
+	exp_cursor.tile_controller = exp_tiles
+	exp_cursor.log_clicks = false
+	exp_cursor.active_state = GameManager.State.EXPLORATION
+	combat_cursor.tile_controller = combat_tiles
+	combat_cursor.log_clicks = false
+	combat_cursor.active_state = GameManager.State.COMBAT
+
+	add_child(exp_tiles)
+	add_child(combat_tiles)
+	add_child(exp_cursor)
+	add_child(combat_cursor)
+	add_child(input)
+	add_child(exp_marker)
+	add_child(combat_marker)
+
+	var exp_grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	var combat_grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	exp_tiles.set_model(exp_grid)
+	combat_tiles.set_model(combat_grid)
+	exp_grid.move_occupant(exp_marker, Vector2i(1, 1))
+	combat_grid.move_occupant(combat_marker, Vector2i(1, 1))
+	exp_cursor.bind_input(input)
+	combat_cursor.bind_input(input)
+
+	var hovered: Array[Dictionary] = []
+	var cleared := [0]
+	var clicked: Array[Dictionary] = []
+	var on_hover := func(cell: Vector2i, info: Dictionary) -> void:
+		hovered.append({"cell": cell, "info": info})
+	var on_clear := func() -> void:
+		cleared[0] += 1
+	var on_click := func(cell: Vector2i, info: Dictionary) -> void:
+		clicked.append({"cell": cell, "info": info})
+	EventBus.cell_hovered.connect(on_hover)
+	EventBus.cell_hover_cleared.connect(on_clear)
+	EventBus.cell_clicked.connect(on_click)
+
+	# In EXPLORATION, only the exploration cursor emits hover and click.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(
+		hovered.size() == 1
+		and hovered[0]["cell"] == Vector2i(1, 1)
+		and hovered[0]["info"]["occupants"].has(exp_marker)
+		and not hovered[0]["info"]["occupants"].has(combat_marker),
+		"in EXPLORATION, hover emits only from the exploration cursor"
+	)
+	_expect(
+		clicked.size() == 1
+		and clicked[0]["cell"] == Vector2i(1, 1)
+		and clicked[0]["info"]["occupants"].has(exp_marker)
+		and not clicked[0]["info"]["occupants"].has(combat_marker),
+		"in EXPLORATION, click emits only from the exploration cursor"
+	)
+
+	# Transitioning EXPLORATION -> COMBAT while hovering clears exploration hover once;
+	# subsequent hovers/clicks in COMBAT emit only from the combat cursor.
+	hovered.clear()
+	clicked.clear()
+	cleared[0] = 0
+	GameManager.change_state(GameManager.State.COMBAT)
+	_expect(cleared[0] == 1, "transitioning EXPLORATION -> COMBAT while hovering emits cell_hover_cleared once")
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(
+		hovered.size() == 1
+		and hovered[0]["cell"] == Vector2i(1, 1)
+		and hovered[0]["info"]["occupants"].has(combat_marker)
+		and not hovered[0]["info"]["occupants"].has(exp_marker),
+		"in COMBAT, hover emits only from the combat cursor"
+	)
+	_expect(
+		clicked.size() == 1
+		and clicked[0]["cell"] == Vector2i(1, 1)
+		and clicked[0]["info"]["occupants"].has(combat_marker)
+		and not clicked[0]["info"]["occupants"].has(exp_marker),
+		"in COMBAT, click emits only from the combat cursor"
+	)
+	_expect(cleared[0] == 1, "COMBAT hover/click emits no extra hover_cleared")
+
+	# Transitioning to PAUSE clears combat cursor hover and keeps both cursors silent while paused.
+	hovered.clear()
+	clicked.clear()
+	cleared[0] = 0
+	GameManager.change_state(GameManager.State.PAUSE)
+	_expect(cleared[0] == 1, "transitioning to PAUSE clears hover on the combat cursor once")
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(
+		hovered.is_empty() and clicked.is_empty() and cleared[0] == 1,
+		"both state-gated cursors stay silent while paused"
+	)
+
+	# Unpause and free the state-gated cursors before checking default active_state = -1.
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	exp_cursor.queue_free()
+	combat_cursor.queue_free()
+	exp_tiles.queue_free()
+	combat_tiles.queue_free()
+	exp_marker.queue_free()
+	combat_marker.queue_free()
+	await get_tree().process_frame
+
+	var any_tiles := TileController.new()
+	var any_cursor := CellCursor.new()
+	var any_marker := Node.new()
+	_expect(any_cursor.active_state == -1, "CellCursor defaults active_state to -1")
+	any_cursor.tile_controller = any_tiles
+	any_cursor.log_clicks = false
+	add_child(any_tiles)
+	add_child(any_cursor)
+	add_child(any_marker)
+	var any_grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	any_tiles.set_model(any_grid)
+	any_grid.move_occupant(any_marker, Vector2i(2, 2))
+	any_cursor.bind_input(input)
+
+	hovered.clear()
+	clicked.clear()
+	cleared[0] = 0
+	input.cell_hovered.emit(Vector2i(2, 2))
+	input.cell_selected.emit(Vector2i(2, 2))
+	GameManager.change_state(GameManager.State.COMBAT)
+	input.cell_hovered.emit(Vector2i(2, 2))
+	input.cell_selected.emit(Vector2i(2, 2))
+	GameManager.change_state(GameManager.State.PAUSE)
+	input.cell_hovered.emit(Vector2i(2, 2))
+	input.cell_selected.emit(Vector2i(2, 2))
+	input.hover_cleared.emit()
+	_expect(
+		hovered.size() == 3
+		and clicked.size() == 3
+		and cleared[0] == 1
+		and hovered.all(func(e: Dictionary) -> bool: return e["info"]["occupants"].has(any_marker))
+		and clicked.all(func(e: Dictionary) -> bool: return e["info"]["occupants"].has(any_marker)),
+		"default active_state = -1 stays active across EXPLORATION, COMBAT, and PAUSE"
+	)
+
+	if GameManager.current_state != initial_state:
+		if GameManager.current_state == GameManager.State.PAUSE and not GameManager.can_change_to(initial_state):
+			GameManager.change_state(GameManager.State.EXPLORATION)
+		if GameManager.current_state != initial_state:
+			GameManager.change_state(initial_state)
+
+	EventBus.cell_hovered.disconnect(on_hover)
+	EventBus.cell_hover_cleared.disconnect(on_clear)
+	EventBus.cell_clicked.disconnect(on_click)
+	input.queue_free()
+	any_cursor.queue_free()
+	any_tiles.queue_free()
+	any_marker.queue_free()
 	await get_tree().process_frame

@@ -23,6 +23,8 @@ const PATIENCE_SEC := 10.0
 ## Where the mutation check moves the fight to: far enough from the first board that the old
 ## framing cannot still cover it.
 const FAR_AWAY := Vector2i(40, 40)
+## Slack around the sampled sky/background colour for sRGB write rounding.
+const BACKGROUND_TOLERANCE := 0.015
 
 var _failures: int = 0
 var _main: Node = null
@@ -690,17 +692,26 @@ func _check_damped_follow_tracks_walking_fighter() -> void:
 	actor.moves_left = 12
 	var move_dest := Vector2i(21, 0)
 	_battlefield.ensure_covers(IsoMetrics.cell_to_world(move_dest), rig.visible_tiles())
+	var animator := _combat.get_node_or_null(^"CombatAnimator") as CombatAnimator
+	var saved_anim_step: float = animator.step_seconds if animator != null else 0.0
+	if animator != null:
+		animator.step_seconds = 0.02
 	var focus_before_move: float = rig.focus.x
 	var moved_ok: bool = _combat.move_current(move_dest)
-	await get_tree().process_frame
+	var move_target_x: float = IsoMetrics.cell_to_world(move_dest).x
+	deadline = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline and rig.focus.x <= focus_before_move + 0.01:
+		await get_tree().process_frame
 	_expect(
 		moved_ok and rig.focus.x > focus_before_move + 0.01
-		and rig.focus.x < IsoMetrics.cell_to_world(move_dest).x - 0.5,
+		and rig.focus.x < move_target_x - 0.5,
 		"CombatManager.move_current past safe edge damps smoothly (%.2f)" % rig.focus.x
 	)
 	deadline = Time.get_ticks_msec() + 3000
-	while Time.get_ticks_msec() < deadline and (rig.is_panning() or not _on_screen(move_dest)):
+	while Time.get_ticks_msec() < deadline and ((animator != null and animator.is_playing()) or rig.is_panning() or not _on_screen(move_dest)):
 		await get_tree().process_frame
+	if animator != null:
+		animator.step_seconds = saved_anim_step
 	_expect(_on_screen(move_dest), "move_current destination %s settles on screen" % move_dest)
 	actor.moves_left = saved_moves
 
@@ -908,15 +919,24 @@ func _check_pause_and_terrain_preservation() -> void:
 	# `moves_left`, and a refused move would pass this check for the wrong reason.
 	actor.moves_left = roundi(actor.cell.distance_to(far_step)) + 4
 	_battlefield.ensure_covers(IsoMetrics.cell_to_world(far_step), rig.visible_tiles())
+	var animator := _combat.get_node_or_null(^"CombatAnimator") as CombatAnimator
+	var saved_anim_step: float = animator.step_seconds if animator != null else 0.0
+	if animator != null:
+		animator.step_seconds = 0.02
 	var walked: bool = _combat.move_current(far_step)
-	await get_tree().process_frame
+	var deadline := Time.get_ticks_msec() + 2000
+	while Time.get_ticks_msec() < deadline and not rig.is_panning():
+		await get_tree().process_frame
 	_expect(
 		walked and rig.is_panning() and is_equal_approx(rig.zoom, 1.25),
 		"active actor tracking and zoom still work after unpausing"
 	)
+	if animator != null:
+		animator.step_seconds = saved_anim_step
 	actor.moves_left = saved_moves
 	actor.cell = Vector2i(0, 1)
 	enemy.cell = Vector2i(0, 3)
+	EventBus.combat_state_changed.emit()
 	_view.frame_cells(_view.fighter_cells())
 	EventBus.turn_started.emit(actor)
 	await get_tree().process_frame
@@ -989,22 +1009,48 @@ func _check_the_frame_is_all_floor() -> void:
 	# `FakeArt`'s tiles carry a 1px border per cell, so the floor is measurable rather than
 	# flat stone. For the screenshot only -- the shipped scene uses `TileAtlas`.
 	material.set_shader_parameter(&"atlas", FakeArt.tile_atlas())
-	await RenderingServer.frame_post_draw
-	await get_tree().process_frame
-	await RenderingServer.frame_post_draw
+	await _settle_frame()
 
 	var image: Image = get_viewport().get_texture().get_image()
-	var background := Color(0.03, 0.035, 0.03)
-	var void_pixels := 0
-	for y: int in image.get_height():
-		for x: int in image.get_width():
-			if image.get_pixel(x, y).is_equal_approx(background):
-				void_pixels += 1
-	_expect(
-		void_pixels == 0,
-		"floor under every pixel of the view, no background showing (%d pixels)" % void_pixels
-	)
+	if image == null or image.is_empty():
+		_fail("viewport returned an empty image")
+		material.set_shader_parameter(&"atlas", shipped)
+		return
+
 	var reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	var probe_cell: Variant = _find_clear_floor_cell(reach)
+	if probe_cell == null:
+		_fail("found no clear on-screen floor cell to sample the void background colour")
+	else:
+		var sample_cell: Vector2i = probe_cell
+		var saved_terrain := _battlefield.model.terrain_at(sample_cell)
+		# Sample the true rendered background off a temporarily punched void cell instead of
+		# hardcoding a clear colour: fog and tonemapping shift the sky pass away from the
+		# raw Environment literal.
+		_battlefield.model.set_terrain(sample_cell, TileType.Id.VOID)
+		await _settle_frame()
+		var probe_image: Image = get_viewport().get_texture().get_image()
+		var sample_pos := _screen_position(sample_cell)
+		var background := _pixel_at(probe_image, sample_pos)
+		var floor_px := _pixel_at(image, sample_pos)
+		_battlefield.model.set_terrain(sample_cell, saved_terrain)
+		await _settle_frame()
+
+		_expect(
+			not _is_background(floor_px, background),
+			"floor at %s renders distinct from sampled void background (%s vs %s)"
+			% [sample_cell, floor_px, background]
+		)
+		var void_pixels := 0
+		for y: int in image.get_height():
+			for x: int in image.get_width():
+				if _is_background(image.get_pixel(x, y), background):
+					void_pixels += 1
+		_expect(
+			void_pixels == 0,
+			"floor under every pixel of the view, no background showing (%d pixels)" % void_pixels
+		)
+
 	if not reach.is_empty():
 		var reach_cell: Variant = null
 		for candidate_reach: Vector2i in reach:
@@ -1015,20 +1061,7 @@ func _check_the_frame_is_all_floor() -> void:
 		if reach_cell != null:
 			var chosen: Vector2i = reach_cell
 			var parity := posmod(chosen.x + chosen.y, 2)
-			var far_cell: Variant = null
-			var board_rect := _battlefield.model.rect
-			for y: int in range(board_rect.position.y, board_rect.end.y):
-				for x: int in range(board_rect.position.x, board_rect.end.x):
-					var candidate := Vector2i(x, y)
-					if reach.has(candidate) or _hud.occupant_of(candidate) != null:
-						continue
-					if posmod(candidate.x + candidate.y, 2) != parity:
-						continue
-					if _on_screen(candidate) and _screen_position(candidate).y > 80.0 and _screen_position(candidate).y < 360.0:
-						far_cell = candidate
-						break
-				if far_cell != null:
-					break
+			var far_cell: Variant = _find_clear_floor_cell(reach, parity)
 			if far_cell != null:
 				var reach_px := _pixel_at(image, _screen_position(chosen))
 				var far_px := _pixel_at(image, _screen_position(far_cell))
@@ -1040,6 +1073,44 @@ func _check_the_frame_is_all_floor() -> void:
 	image.save_png(OUT_PATH)
 	print("  frame saved to ", ProjectSettings.globalize_path(OUT_PATH))
 	material.set_shader_parameter(&"atlas", shipped)
+
+
+func _settle_frame() -> void:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+
+
+func _find_clear_floor_cell(reach: Dictionary[Vector2i, int], required_parity: int = -1) -> Variant:
+	var actor := _combat.current_actor as Character
+	var hover_cells := _view.overlay.layer_cells(CombatView.LAYER_HOVER)
+	var path_cells := _view.overlay.layer_cells(CombatView.LAYER_PATH)
+	var board_rect := _battlefield.model.rect
+	for y: int in range(board_rect.position.y, board_rect.end.y):
+		for x: int in range(board_rect.position.x, board_rect.end.x):
+			var candidate := Vector2i(x, y)
+			if reach.has(candidate) or _hud.occupant_of(candidate) != null:
+				continue
+			if actor != null and candidate == actor.cell:
+				continue
+			if _battlefield.model.terrain_at(candidate) != TileType.Id.FLOOR:
+				continue
+			if hover_cells.has(candidate) or path_cells.has(candidate):
+				continue
+			if required_parity >= 0 and posmod(candidate.x + candidate.y, 2) != required_parity:
+				continue
+			if _on_screen(candidate):
+				var pos := _screen_position(candidate)
+				if pos.y > 80.0 and pos.y < 360.0:
+					return candidate
+	return null
+
+
+static func _is_background(color: Color, background: Color) -> bool:
+	return (absf(color.r - background.r) <= BACKGROUND_TOLERANCE
+			and absf(color.g - background.g) <= BACKGROUND_TOLERANCE
+			and absf(color.b - background.b) <= BACKGROUND_TOLERANCE)
 
 
 static func _pixel_at(image: Image, screen: Vector2) -> Color:
