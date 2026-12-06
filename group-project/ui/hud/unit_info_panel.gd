@@ -15,6 +15,49 @@ extends VBoxContainer
 var _actor: Character = null
 
 
+func _get_tooltip(at_position: Vector2) -> String:
+	for row: Label in [_hp, _resources, _status]:
+		if row.visible and row.get_rect().has_point(at_position):
+			return String(row.name)
+	return ""
+
+
+func _make_custom_tooltip(field: String) -> Object:
+	var compose := _tooltip_lines.bind(field)
+	var tooltip := GameTooltip.build(compose.call())
+	tooltip.refresh = compose
+	return tooltip
+
+
+func _tooltip_lines(field: String) -> TooltipText.Lines:
+	var lines := TooltipText.Lines.new()
+	if not is_instance_valid(_actor) or _actor.data == null:
+		return lines
+	match field:
+		"Hp":
+			lines.name = "Health"
+			lines.figures = ["%d / %d HP" % [_actor.data.hp, _actor.data.max_hp]]
+		"Resources":
+			lines.name = "Turn resources"
+			lines.figures = [
+				"Action available" if _actor.has_action else "Action spent",
+				"Bonus action available" if _actor.has_bonus_action else "Bonus action spent",
+				"%d / %d movement left" % [_actor.moves_left, _actor.data.move_range],
+			]
+		"Status":
+			lines.name = "Status effects"
+			for effect in _actor.status_effects:
+				var title := String(effect.display_name)
+				if title.is_empty():
+					title = String(effect.id).capitalize()
+				lines.figures.append(
+					"%s (%d turn%s left)" % [
+						title, effect.duration_turns, "" if effect.duration_turns == 1 else "s",
+					]
+				)
+	return lines
+
+
 ## Follows `actor` until the next call. Reconnects `hp_changed` so a hit lands on the panel
 ## without anything polling.
 func show_actor(actor: Character) -> void:

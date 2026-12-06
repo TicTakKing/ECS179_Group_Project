@@ -169,6 +169,15 @@ func _check_turn_order() -> void:
 			marked += 1
 	_expect(marked == 0, "with nobody acting, no entry is marked as acting")
 	bar.mark_current(_hero())
+	var active_entry := bar.get_child(combatants.find(_hero())) as Control
+	var turn_tooltip := bar._make_custom_tooltip(str(active_entry.get_instance_id())) as GameTooltip
+	var turn_lines: TooltipText.Lines = turn_tooltip.refresh.call()
+	_expect(
+		turn_lines.name == (active_entry.get_node("Name") as Label).text
+		and turn_lines.description == "Current turn",
+		"the turn marker tooltip names the actor and explains the marker"
+	)
+	turn_tooltip.free()
 	# The queue is a round robin, so a combatant's place in it is also its progress through
 	# the round. The markers have to say so, or the bar shows an order without a position.
 	var current := -1
@@ -241,6 +250,9 @@ func _check_unit_info() -> void:
 	print("-- the panel reads the actor, not a copy of it")
 	var hero := _hero()
 	var hp := _hud.get_node("UnitInfo/Fields/Hp") as Label
+	var fields := hp.get_parent() as UnitInfoPanel
+	var health_tooltip := fields._make_custom_tooltip("Hp") as GameTooltip
+	_expect(fields.get_tooltip(hp.get_rect().get_center()) == "Hp", "hovering HP selects its tooltip")
 	_expect(
 		hp.text == "HP %d/%d" % [hero.data.hp, hero.data.max_hp],
 		"HP is whatever the fighter's own data says (%s)" % hp.text
@@ -256,6 +268,12 @@ func _check_unit_info() -> void:
 		hp.text == "HP %d/%d" % [hero.data.hp, hero.data.max_hp],
 		"damage lands on the panel through hp_changed, not a poll"
 	)
+	var health_lines: TooltipText.Lines = health_tooltip.refresh.call()
+	_expect(
+		health_lines.figures_text() == "%d / %d HP" % [hero.data.hp, hero.data.max_hp],
+		"the open health tooltip reads the fighter after damage"
+	)
+	health_tooltip.free()
 
 
 func _check_bar_reflects_the_rules() -> void:

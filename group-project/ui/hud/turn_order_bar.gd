@@ -32,6 +32,44 @@ var _actors: Array[Character] = []
 var _current: int = -1
 
 
+func _get_tooltip(at_position: Vector2) -> String:
+	for entry in _entries:
+		if entry.get_rect().has_point(at_position):
+			return str(entry.get_instance_id())
+	return ""
+
+
+func _make_custom_tooltip(entry_id: String) -> Object:
+	var compose := _tooltip_lines.bind(int(entry_id))
+	var tooltip := GameTooltip.build(compose.call())
+	tooltip.refresh = compose
+	return tooltip
+
+
+func _tooltip_lines(entry_id: int) -> TooltipText.Lines:
+	var lines := TooltipText.Lines.new()
+	var entry := instance_from_id(entry_id) as Control
+	var index := _entries.find(entry)
+	if index < 0:
+		return lines
+	var raw: Variant = _actors[index]
+	if not is_instance_valid(raw):
+		return lines
+	var actor := raw as Character
+	var marker := entry.get_node("Marker") as TextureRect
+	lines.name = (entry.get_node("Name") as Label).text
+	var region := (marker.texture as AtlasTexture).region
+	if actor.is_knocked_out():
+		lines.description = "Knocked out"
+	elif region == CURRENT_REGION:
+		lines.description = "Current turn"
+	elif region == DONE_REGION:
+		lines.description = "Turn complete"
+	else:
+		lines.description = "Waiting to act"
+	return lines
+
+
 ## Accepts `combatants` in turn order and draws one entry each. Call once per battle.
 func set_combatants(combatants: Array[Character]) -> void:
 	for entry in _entries:
@@ -126,8 +164,10 @@ func _region_for(index: int, current: int) -> Rect2:
 
 func _build_entry(actor: Variant) -> Control:
 	var entry := HBoxContainer.new()
+	entry.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var icon := UiDesign.sprite(SHEET, WAITING_REGION)
 	icon.name = "Marker"
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var label := Label.new()
 	label.name = "Name"
 	# The archetype's own name, not the node name: a Character built without one shows up

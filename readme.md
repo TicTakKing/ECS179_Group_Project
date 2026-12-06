@@ -71,19 +71,14 @@ covered by the test suite, and four debug keys are the only way into them.
 | F3 | Rook's conversation, whose choices either recruit him or turn him hostile |
 | F4 | Hands the party's turns to the AI, or takes them back |
 
-The party's turns start with the HUD, so F1 on its own holds the fight on a player turn
-with the combat UI up. F4 gives both sides to the AI, which is how to watch a fight play
-itself; a one-on-one then resolves inside a single frame. Mira, the third party character,
-has a conversation written for her in `dialogue/mira.json` but no key bound to it, so only
-Rook can be recruited by hand.
+F1 starts the encounter with the party under player control. F4 lets the AI take the
+party's turns. Mira has a conversation in `dialogue/mira.json`, but the debug controls
+only open Rook's conversation.
 
-Two things to know before pressing F1. The fighters draw nothing:
-`entities/Character.tscn`'s `AnimatedSprite3D` has no `SpriteFrames` assigned and no
-character definition carries a combat visual yet, so a fight is the floor, the move and
-target highlights, the damage numbers and the HUD, with invisible combatants standing on
-the cells. And ranged attacks ignore walls: `AbilityData.needs_clear_line` is set on the
-bow, zap and fireball and is shown in their tooltips, but no rule reads it, so line of
-sight turns up in the tooltip without existing in the rules.
+The Hero and Rook have animated combat sprites. The default encounter's slime currently
+has no sprite, so use the turn bar and targeting feedback to locate it. Ranged attacks
+currently ignore walls. The bow, zap and fireball tooltips show the line-of-sight
+property, which still needs to be enforced in combat rules.
 
 ### Controls
 
@@ -129,18 +124,12 @@ The three party characters, from
 |---|---|---|---|---|---|
 | Hero (Fighter) | 24 | 4 | 5 | Sword, 2d6+STR, adjacent only | Health Potion, 2d6 on himself, twice per dungeon |
 | Rook (Archer) | 16 | 2 | 6 | Bow, 2d4+DEX, out to 10 cells | Health Potion, once per dungeon |
-| Mira (Mage) | 12 | 0 | 4 | Zap, 1d10+INT, out to 8 cells | Fireball, 8d6+INT over a 3x3, once per dungeon |
+| Mira (mage stats) | 12 | 0 | 4 | Zap, 1d10+INT, out to 8 cells | Fireball, 8d6+INT over a 3x3, once per dungeon |
 
-The strategy those numbers imply: the Hero is the only one who can absorb anything, with 24
-HP behind armor 4, so he is the one who closes the distance. Rook and Mira have no armor
-worth the name and should spend their movement holding the far end of their range, which on
-a 20x15 board is most of it. Fireball is the one swing that ends a fight — 8d6+INT averages
-31 before armor, against a slime's 10 HP — and there is exactly one of it per dungeon, so
-it is worth holding until two or three enemies are standing close enough for the 3x3 to
-catch them all. Both potions are bonus actions, which means healing never costs you the
-attack you were going to make. Limited abilities have a number of uses per dungeon and
-`PartyManager` refills them when a dungeon loads, which in the current build never
-happens, so what you start a session with is all you get.
+Use the Hero's armor to close into melee while Rook and Mira attack from farther back.
+Save the single use of Fireball for a cluster of enemies. Health Potion uses a bonus
+action, so the Hero and Rook can still attack on a turn when they heal. Limited ability
+uses refill when `PartyManager` loads a dungeon.
 
 
 **Add it here if you did work that should be factored into your grade but does not fit easily into the proscribed roles! Please include links to resources and descriptions of game-related material that does not fit into roles here.**
@@ -290,21 +279,15 @@ If you used tutorials or other intellectual guidance to create aspects of your p
 
 ## External art
 
-Every art file in the tree came from CraftPix and was paid for. The initial plan budgeted
-for CC0 assets; the project went the other way. Coen King paid for both packs, and Macie
-Gard picked the character art.
+Coen King purchased the character and environment packs. Macie Gard picked the
+character art. The CraftPix licence files point to the publisher's terms at
+<https://craftpix.net/file-licenses/>.
 
-Each pack ships a `LICENSE.txt`, and every one of them contains a single line: the URL
-<https://craftpix.net/file-licenses/>. The terms are on that page and are **not** in this
-repository, so what the licence permits still has to be read off it and confirmed with
-Coen, who holds the purchases. Nothing here restates them.
-
-- Character art: the CraftPix 32x32 four-direction character pack, under
-  [`group-project/common/assets/characters/`](group-project/common/assets/characters/).
-  Only the level 7 archer is in the tree — six animation sheets, an arrow, and the
-  `archer_frames.tres` built from them; the level 8 and 9 upgrade tiers are still in the
-  team Drive. Licence:
-  [`characters/archer/LICENSE.txt`](group-project/common/assets/characters/archer/LICENSE.txt)
+- Character art: CraftPix sprite sheets for the
+  [archer](group-project/common/assets/characters/archer/sprite_sheets/LICENSE.txt),
+  [hero](group-project/common/assets/characters/hero/sprite_sheets/License.txt),
+  [healer](group-project/common/assets/characters/healer/sprite_sheets/License.txt), and
+  [mage](group-project/common/assets/characters/mage/sprite_sheets/License.txt).
 - Environment art: the CraftPix Epic RPG World Old Prison tileset, under
   [`group-project/common/assets/environment/old_prison/`](group-project/common/assets/environment/old_prison/).
   150 PNGs mirrored out of the team Drive, with the artist's own two notes files kept as
