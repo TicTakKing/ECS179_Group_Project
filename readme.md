@@ -71,8 +71,9 @@ available if generation fails.
 
 F1 starts the encounter with the party under player control. F4 lets the AI take the
 party's turns. The slime uses the melee enemy sprite. The boss uses the archer sprite
-as a stand-in. Walls block
-abilities that require line of sight. The hover readout explains when a wall blocks a target.
+as a stand-in. Ally and Enemy labels identify fighters on the board, and A/E badges
+mark the turn order. Arm an ability, then click the fighter you want to target. The
+hover readout explains when a wall or another targeting rule blocks the attack.
 
 ### Controls
 
@@ -174,7 +175,7 @@ flowchart TB
       AIP["AIPort → ai_controller"]
       BF["Battlefield<br/>owns terrain-only GridModel"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
-      CV["CombatView<br/>camera + highlights"]
+      CV["CombatView<br/>camera, highlights, side labels"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
@@ -183,7 +184,7 @@ flowchart TB
     end
 
     subgraph hudlayer["UI: CanvasLayer"]
-      HUD["CombatHud<br/>turn order, unit, abilities, hover"]
+      HUD["CombatHud<br/>turn order with A/E badges, unit, abilities, hover"]
       PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu / pause / game over / victory"]
       DB["DialogueBox"]
@@ -216,6 +217,7 @@ flowchart TB
   MOUSE["mouse / keyboard / gamepad"] --> IN["InputController"]
   IN -->|"cell_selected / cell_hovered"| CUR
   IN -->|"cell_selected(cell)"| HUD["CombatHud<br/>in COMBAT (+ hover readout)"]
+  IN -.->|"armed mouse targeting: fighter body before floor"| HUD
   CUR["CellCursor<br/>drops off-map cells, attaches cell info"]
   CUR -->|"EventBus.cell_clicked(cell, info)"| UM["UnitMover<br/>in EXPLORATION"]
   CUR -->|"EventBus.cell_clicked(cell, info)"| WE["WorldEntities"]
@@ -276,7 +278,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `dbf11bc` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `d7ebf48` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

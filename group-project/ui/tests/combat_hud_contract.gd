@@ -580,6 +580,10 @@ func _check_targeting() -> void:
 	_expect(enemy.data.hp == before_hp, "an out-of-reach swing lands nothing")
 	_expect(hero.has_action, "and spends nothing")
 	_expect(_bar().armed == SWORD, "and leaves the ability armed, since nothing was decided")
+	_expect(_hud.hover_text() == "Sword: out of range", "and the rejection explains the range limit")
+	_hud._on_cell_selected(hero.cell)
+	_expect(_hud.hover_text() == "Sword: choose an enemy" and _bar().armed == SWORD,
+		"an ally click explains the required side without disarming")
 
 	# Walk into reach. Nothing armed would have moved; with something armed, a move needs
 	# the ability dropped first, which is what cancel is for.
@@ -598,7 +602,28 @@ func _check_targeting() -> void:
 	# Make the last blow deterministic. The prior move still has animation work queued.
 	enemy.data.hp = 1
 	sword_button.emit_signal("pressed")
-	_hud._on_cell_selected(enemy.cell)
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	var input := _main.get_node("InputController") as InputController
+	var sprite := enemy.visuals.sprite
+	var body_top := sprite.global_position + Vector3.UP * (
+		IsoMetrics.sprite_size(sprite.footprint_px()).y * 0.85
+	)
+	var pointer := IsoMetrics.camera_to_screen(
+		camera.unproject_position(body_top), viewport.get_visible_rect().size,
+	)
+	_expect(input._cell_at_screen(pointer) != enemy.cell,
+		"the enemy's upper body appears over a different floor cell")
+	var motion := InputEventMouseMotion.new()
+	motion.position = pointer
+	viewport.push_input(motion, true)
+	_expect(_hud.hover_text().begins_with("Sword -> "),
+		"hovering the visible body previews the enemy despite its projected floor cell")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = pointer
+	click.pressed = true
+	viewport.push_input(click, true)
 	_expect(enemy.is_knocked_out(), "in reach, the swing defeats the last enemy")
 	_expect(not hero.has_action, "and the action is spent")
 	_expect(_bar().armed == null, "a landed ability disarms")

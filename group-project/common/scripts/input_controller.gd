@@ -123,6 +123,7 @@ var _cursor_seed: Vector2i = Vector2i.ZERO
 ## or a camera rotation is not the player changing their mind about which cell they want.
 var _cursor_resumes: bool = false
 var _using_pad: bool = false
+var combat_pointer_picker: Callable
 
 
 func _ready() -> void:
@@ -385,7 +386,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# a cell by stepping the cursor onto it and pressing `confirm`, which is handled
 		# above. A second binding on the pad's confirm button would be dead code, since
 		# `confirm` consumes the press first.
-		var cell = _cell_at_screen(event.position)
+		var cell = _pointer_cell_at_screen(event.position)
 		if cell == null:
 			return
 		cell_selected.emit(cell)
@@ -467,7 +468,7 @@ func _accepts_world_input() -> bool:
 
 
 func _update_hover(screen: Vector2) -> void:
-	var cell = _cell_at_screen(screen)
+	var cell = _pointer_cell_at_screen(screen)
 	if cell == null:
 		_clear_hover()
 		return
@@ -519,6 +520,16 @@ func _move_cursor(cell: Vector2i) -> void:
 	_hovered_cell = cell
 	_has_hover = true
 	cell_hovered.emit(cell)
+
+
+## An armed combat ability can pick a visible fighter above the floor. Gamepad selection
+## still follows the stepped grid cursor.
+func _pointer_cell_at_screen(screen: Vector2) -> Variant:
+	if context == Context.COMBAT and combat_pointer_picker.is_valid():
+		var fighter_cell: Variant = combat_pointer_picker.call(screen)
+		if fighter_cell is Vector2i:
+			return fighter_cell
+	return _cell_at_screen(screen)
 
 
 ## Screen position -> the grid cell under it, or `null` when there is no camera or the ray

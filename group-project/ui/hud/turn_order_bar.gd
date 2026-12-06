@@ -15,6 +15,8 @@ const WAITING_REGION := Rect2(168, 8, 16, 16)
 
 ## Faded, for a combatant who is out of the fight.
 const KNOCKED_OUT_ALPHA := 0.35
+const ALLY_COLOR := Color(0.67, 0.87, 1.0)
+const ENEMY_COLOR := Color(1.0, 0.71, 0.58)
 
 ## Matches `CombatManager.TurnStatus` (`NOT_STARTED = 0, IN_PROGRESS = 1, DONE = 2`).
 const STATUS_NOT_STARTED := 0
@@ -58,6 +60,7 @@ func _tooltip_lines(entry_id: int) -> TooltipText.Lines:
 	var actor := raw as Character
 	var marker := entry.get_node("Marker") as TextureRect
 	lines.name = (entry.get_node("Name") as Label).text
+	lines.figures = [side_name(actor.is_player_side)]
 	var region := (marker.texture as AtlasTexture).region
 	if actor.is_knocked_out():
 		lines.description = "Knocked out"
@@ -68,6 +71,14 @@ func _tooltip_lines(entry_id: int) -> TooltipText.Lines:
 	else:
 		lines.description = "Waiting to act"
 	return lines
+
+
+static func side_name(is_ally: bool) -> String:
+	return "Ally" if is_ally else "Enemy"
+
+
+static func side_color(is_ally: bool) -> Color:
+	return ALLY_COLOR if is_ally else ENEMY_COLOR
 
 
 ## Accepts `combatants` in turn order and draws one entry each. Call once per battle.
@@ -170,10 +181,17 @@ func _build_entry(actor: Variant) -> Control:
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var label := Label.new()
 	label.name = "Name"
+	var side := Label.new()
+	side.name = "Side"
+	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# The archetype's own name, not the node name: a Character built without one shows up
 	# as "@Node@12".
 	var live_actor: Character = actor as Character if is_instance_valid(actor) else null
 	if live_actor != null:
+		var is_ally := live_actor.is_player_side
+		# One letter keeps the initiative queue compact. The board and tooltip spell it out.
+		side.text = "A" if is_ally else "E"
+		side.add_theme_color_override(&"font_color", side_color(is_ally))
 		label.text = (
 			live_actor.data.display_name
 			if live_actor.data != null and live_actor.data.display_name != ""
@@ -182,6 +200,7 @@ func _build_entry(actor: Variant) -> Control:
 	else:
 		label.text = "—"
 	entry.add_child(icon)
+	entry.add_child(side)
 	entry.add_child(label)
 	add_child(entry)
 	return entry

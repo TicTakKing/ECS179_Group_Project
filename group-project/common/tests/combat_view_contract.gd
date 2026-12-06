@@ -61,6 +61,7 @@ func _ready() -> void:
 	_check_the_board_covers_the_fight()
 	_check_the_camera_is_the_fight_s()
 	_check_the_fight_is_on_screen()
+	await _check_combat_sides()
 	_check_a_cell_can_be_picked()
 	await _check_reachable_highlight_tracks_turn()
 	await _check_the_gesture_reaches_the_fight()
@@ -236,6 +237,34 @@ func _check_the_fight_is_on_screen() -> void:
 
 	# Put the view back on the real fight, for the checks below.
 	_view.frame_cells(_view.fighter_cells())
+
+
+func _check_combat_sides() -> void:
+	print("-- combatants display their side on the board and in the queue")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var queue := _hud.get_node(^"TurnOrder/Entries") as TurnOrderBar
+	var actors: Array[Character] = _combat.turn_order()
+	var sides: Array[String] = []
+	for index in actors.size():
+		var actor := actors[index]
+		var label: Label = _view._side_labels.get(actor)
+		var entry := queue.get_child(index) as Control
+		var badge := entry.get_node_or_null(^"Side") as Label
+		var expected := "Ally" if actor.is_player_side else "Enemy"
+		var expected_badge := "A" if actor.is_player_side else "E"
+		_expect(
+			label != null and label.visible and label.text == expected
+			and label.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"%s has a visible, click-through %s label" % [actor.name, expected]
+		)
+		_expect(
+			badge != null and badge.text == expected_badge
+			and queue._tooltip_lines(entry.get_instance_id()).figures.has(expected),
+			"the %s's queue entry carries its side in text" % expected
+		)
+		sides.append(expected)
+	_expect(sides.has("Ally") and sides.has("Enemy"), "the test exercises both sides")
 
 
 ## Whether a fighter standing on `cell` would be wholly inside the view. A cell's center has
@@ -1136,6 +1165,7 @@ func _check_the_world_gets_its_grid_back() -> void:
 		"and its camera"
 	)
 	_expect(_battlefield.model == null, "and the board is put away")
+	_expect(_view._side_labels.is_empty(), "and the fighter labels are removed")
 	_expect(
 		not _view.overlay.has_layer(CombatView.LAYER_REACH)
 		and not _view.overlay.has_layer(CombatView.LAYER_ACTOR)

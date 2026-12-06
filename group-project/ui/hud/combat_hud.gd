@@ -68,6 +68,7 @@ func _ready() -> void:
 		_ability_bar.set_combat(_combat)
 	_input = get_node_or_null(input_path) as InputController
 	if _input != null:
+		_input.combat_pointer_picker = _fighter_cell_at_pointer
 		_input.cell_selected.connect(_on_cell_selected)
 		_input.cancel_pressed.connect(_on_cancel)
 		_input.input_device_changed.connect(_on_input_device_changed)
@@ -82,6 +83,11 @@ func _ready() -> void:
 		EventBus.connect(&"ability_used", _on_ability_used)
 	_ability_bar.ability_armed.connect(_on_ability_armed)
 	_ability_bar.end_turn_pressed.connect(end_turn)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_input) and _input.combat_pointer_picker == _fighter_cell_at_pointer:
+		_input.combat_pointer_picker = Callable()
 
 
 func armed_ability() -> AbilityData:
@@ -228,8 +234,7 @@ func _on_ability_used(
 	_on_combat_state_changed()
 
 
-## The living combatant standing on `cell`, or null. Units have no collision shapes, so a
-## cell is the only handle a click has on a unit (#14).
+## The living combatant standing on `cell`, or null.
 func occupant_of(cell: Vector2i) -> Character:
 	var combat := _live_combat()
 	if combat == null:
@@ -241,6 +246,47 @@ func occupant_of(cell: Vector2i) -> Character:
 		if actor != null and actor.cell == cell and not actor.is_knocked_out():
 			return actor
 	return null
+
+
+## The upright body covers cells behind the fighter's feet on screen. Use the same
+## yaw and vertical stretch as the billboard shader, and prefer the frontmost body.
+func _fighter_cell_at_pointer(screen: Vector2) -> Variant:
+	var ability := _ability_bar.armed
+	if ability == null or ability.target == AbilityData.Target.CELL or not _is_player_turn():
+		return null
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	if camera == null:
+		return null
+	var right := camera.global_basis.x
+	right.y = 0.0
+	right = right.normalized()
+	var viewport_size := viewport.get_visible_rect().size
+	var closest_depth := -INF
+	var picked: Variant = null
+	for fighter: Character in _live_combat().turn_order():
+		if not is_instance_valid(fighter) or fighter.is_knocked_out() or fighter.visuals == null:
+			continue
+		var sprite := fighter.visuals.sprite
+		if sprite == null or not sprite.is_visible_in_tree():
+			continue
+		var feet := sprite.global_position
+		var depth := camera.to_local(feet).z
+		if depth <= closest_depth or camera.is_position_behind(feet):
+			continue
+		var size := IsoMetrics.sprite_size(sprite.footprint_px())
+		var half_width := right * (size.x * 0.5)
+		var top_left := IsoMetrics.camera_to_screen(
+			camera.unproject_position(feet - half_width + Vector3.UP * size.y), viewport_size,
+		)
+		var bottom_right := IsoMetrics.camera_to_screen(
+			camera.unproject_position(feet + half_width), viewport_size,
+		)
+		var box := Rect2(top_left, bottom_right - top_left)
+		if box.abs().has_point(screen):
+			picked = fighter.cell
+			closest_depth = depth
+	return picked
 
 
 ## Who `ability` would be used on if the player picked `cell`, or null if nothing there
@@ -285,8 +331,9 @@ func _on_cell_selected(cell: Vector2i) -> void:
 		return
 	var target := _target_for(armed, cell)
 	if target == null and armed.target != AbilityData.Target.CELL:
-		# Nothing the ability will accept is standing there. Stay armed: the player has
-		# not changed their mind, they have missed.
+		_hovered = cell
+		_hover_info = {}
+		_refresh_hover()
 		return
 	if combat.use_ability(armed, target):
 		_ability_bar.disarm()
@@ -414,12 +461,25 @@ func _armed_hover_readout(armed: AbilityData, cell: Vector2i) -> Array:
 	if occupant != null:
 		var actor := _live_actor()
 		if actor != null:
+			var same_side := actor.is_player_side == occupant.is_player_side
+			match armed.target:
+				AbilityData.Target.ENEMY:
+					if same_side:
+						return ["%s: choose an enemy" % ability_name, &"Unavailable"]
+				AbilityData.Target.ALLY:
+					if not same_side:
+						return ["%s: choose an ally" % ability_name, &"Unavailable"]
+				AbilityData.Target.SELF:
+					if actor != occupant:
+						return ["%s: choose yourself" % ability_name, &"Unavailable"]
 			if not armed.in_range(actor.cell, cell):
 				return ["%s: out of range" % ability_name, &"Unavailable"]
 			if not armed.reaches(actor.cell, cell, Pathfinder):
 				return ["%s: line of sight blocked" % ability_name, &"Unavailable"]
 		return ["%s: invalid target" % ability_name, &"Unavailable"]
-	return ["%s: pick a target" % ability_name, &"Figures"]
+	if armed.target == AbilityData.Target.CELL:
+		return ["%s: pick a cell" % ability_name, &"Figures"]
+	return ["%s: no fighter here" % ability_name, &"Figures"]
 
 
 func _move_hover_readout(cell: Vector2i) -> Array:
