@@ -38,17 +38,19 @@ func get_grid() -> GridModel:
 
 ## Route from `from` to `to`, both ends included, or an empty array when there is none.
 ##
-## Other occupants block the way, and so does every cell keyed in `blocked`. Neither
+## Other occupants block the way unless their cells are in `passable_occupants`, and so
+## does every cell keyed in `blocked`. Neither
 ## blocks the two ends: the mover stands on `from`, and `to` may be someone to walk up to
 ## and attack. Whether ending on an occupied cell is allowed is the caller's rule.
-func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool] = {}) -> Array[Vector2i]:
+func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool] = {},
+		passable_occupants: Dictionary[Vector2i, bool] = {}) -> Array[Vector2i]:
 	if from == to:
 		return [from] as Array[Vector2i]
 	if not _has_grid():
 		return _straight_path(from, to)
 	if not _grid.in_bounds(from) or not _grid.in_bounds(to):
 		return [] as Array[Vector2i]
-	return _path_grid().path(from, to, _blockers(from, to, blocked))
+	return _path_grid().path(from, to, _blockers(from, to, blocked, passable_occupants))
 
 
 ## Every cell reachable from `from` within `max_steps`, mapped to its step count, `from` included at 0.
@@ -101,10 +103,12 @@ func _path_grid() -> PathGrid:
 
 
 ## `blocked` plus every occupied cell, leaving both ends open.
-func _blockers(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, bool]:
+func _blockers(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool],
+		passable_occupants: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, bool]:
 	var out: Dictionary[Vector2i, bool] = blocked.duplicate()
 	for cell: Vector2i in _grid.occupied_cells():
-		out[cell] = true
+		if not passable_occupants.has(cell):
+			out[cell] = true
 	out.erase(from)
 	out.erase(to)
 	return out

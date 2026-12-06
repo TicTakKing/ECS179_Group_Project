@@ -162,7 +162,7 @@ flowchart TB
       DOORS["Doorways<br/>open wooden frames on walkable cells"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>per-party-member exploration walks"]
+      UM["UnitMover<br/>per-party-member exploration walks and route notices"]
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
       DL["DungeonLoader / WFCProcessor<br/>generates connected terrain and encounter positions"]
@@ -200,7 +200,7 @@ flowchart TB
   MAIN -->|"shown in COMBAT"| fight
   MAIN -->|"binds cursor, mover, follow, rig, and menus"| IN
   MAIN -->|"follows Hero and refreshes bounds on world grid_ready"| CR1
-  UM -->|"move_started / step_taken / move_finished"| PFW
+  UM -->|"move_started / step_taken / move_finished / ally_yielded"| PFW
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
@@ -286,7 +286,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `3cc2290` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `75d53e5` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

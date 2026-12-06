@@ -39,6 +39,7 @@ func _ready() -> void:
 	await _check_unreachable_is_refused()
 	await _check_selection_gesture()
 	await _check_concurrent_party_walks()
+	await _check_occupied_passage()
 	await _check_context_gating()
 	await _check_pause_round_trip()
 	await _check_combat_turns_do_not_reach_the_world()
@@ -79,7 +80,7 @@ func _build() -> void:
 		unit.grid = _grid
 		unit.cell = entry[1]
 		_units[entry[0]] = unit
-	_mover.bind_controllable(func(unit: Node) -> bool: return _units.values().has(unit))
+	_mover.bind_controllable(func(unit: Node) -> bool: return _units.values().has(unit), _hero())
 	await get_tree().process_frame
 	_enter(GameManager.State.EXPLORATION)
 
@@ -230,6 +231,63 @@ func _check_concurrent_party_walks() -> void:
 			_fail("two party members occupied the same cell")
 	if _hero().cell != Vector2i(3, 1) or ally.cell != Vector2i(3, 0):
 		_fail("concurrent walks did not reach both destinations")
+
+
+func _check_occupied_passage() -> void:
+	var ally: Node = _units["other"]
+	var origin := Vector2i(3, 8)
+	var doorway := Vector2i(4, 8)
+	var destination := Vector2i(5, 8)
+	_grid.set_terrain(Vector2i(4, 9), TileType.Id.WALL)
+	_reset_hero(origin)
+	ally.cell = doorway
+	if _mover.walk(_hero(), doorway):
+		_fail("accepted an occupied destination")
+	var yielded: Array[Node] = []
+	var tap := func(unit: Node): yielded.append(unit)
+	_mover.ally_yielded.connect(tap)
+	if _mover.walk(_hero(), destination):
+		if _grid.occupants_at(doorway) != [_hero()] or _grid.occupants_at(origin) != [ally]:
+			_fail("yield step did not reserve two separate cells immediately")
+		var side_cell := origin + Vector2i.UP
+		if _mover.walk(ally, side_cell):
+			_fail("a direct walk interrupted a yield step")
+		_mover.select(ally)
+		_click(side_cell)
+		if _mover.is_walking(ally):
+			_fail("a click interrupted a yield step")
+		await _mover.move_finished
+		if _hero().cell != destination or ally.cell != origin or yielded != [ally]:
+			_fail("the ally did not make room while the mover crossed the only passage")
+	else:
+		_fail("refused to cross the passage blocked only by an idle ally")
+	_mover.ally_yielded.disconnect(tap)
+	_reset_hero(origin)
+	ally.cell = doorway
+	if _mover.walk(_hero(), destination):
+		_enter(GameManager.State.DIALOGUE)
+		await _mover.move_finished
+		if _grid.occupants_at(doorway) != [_hero()] or _grid.occupants_at(origin) != [ally] \
+				or _input.is_locked():
+			_fail("interrupting a yield step lost occupancy or left input locked")
+		_enter(GameManager.State.EXPLORATION)
+	_reset_hero(doorway)
+	ally.cell = origin
+	if _mover.walk(ally, destination) or _hero().cell != doorway:
+		_fail("a follower displaced the hero at the doorway")
+	_reset_hero(origin)
+	ally.cell = Vector2i(8, 8)
+	var stranger := BillboardScript.new()
+	add_child(stranger)
+	stranger.grid = _grid
+	stranger.cell = doorway
+	_mover.select(_hero())
+	_click(destination)
+	var notice: Label = _mover.get_node(^"RouteNotice")
+	if _mover.is_walking(_hero()) or not notice.visible or notice.text != "No clear route":
+		_fail("the non-party blocker did not cause a visible routing refusal")
+	stranger.free()
+	_grid.set_terrain(Vector2i(4, 9), TileType.Id.FLOOR)
 
 
 ## The gesture is exploration's. In combat the same two clicks are `CombatHud`'s, spent

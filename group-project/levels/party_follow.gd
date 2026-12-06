@@ -35,10 +35,11 @@ var _walk_context := -1
 
 func _ready() -> void:
 	_context_state = GameManager.current_state
-	mover.bind_controllable(_is_party_member)
+	mover.bind_controllable(_is_party_member, leader)
 	mover.move_started.connect(_on_move_started)
 	mover.step_taken.connect(_on_step_taken)
 	mover.move_finished.connect(_on_move_finished)
+	mover.ally_yielded.connect(_on_ally_yielded)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.grid_ready.connect(func(_grid: GridModel) -> void: _restart())
 	_restart()
@@ -80,6 +81,12 @@ func _on_move_started(unit: Node) -> void:
 		var id := unit.get_instance_id()
 		_manual_followers[id] = true
 		_left.erase(id)
+
+
+func _on_ally_yielded(unit: Node) -> void:
+	var id := unit.get_instance_id()
+	_left.erase(id)
+	_last_step.erase(id)
 
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
