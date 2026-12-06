@@ -95,7 +95,7 @@ followers = [NodePath("../Characters/Follower")]
 script = ExtResource("11_dungeon")
 template = ExtResource("13_template")
 color_palette = ExtResource("14_palette")
-generation_seed = 1
+generation_seed = 11
 map_width = 48
 map_height = 48
 

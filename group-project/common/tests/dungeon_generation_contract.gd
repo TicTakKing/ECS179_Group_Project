@@ -16,7 +16,7 @@ func _run() -> void:
 	)
 	_check_disconnected_fixture()
 	var default_floor := await _check_shipped_world()
-	var other_floor := await _check_shipped_world(11)
+	var other_floor := await _check_shipped_world(1)
 	_expect(default_floor != other_floor, "different seeds produce different floors")
 	_check_fallback()
 	print("Dungeon generation contract: %d failures" % _failures)
