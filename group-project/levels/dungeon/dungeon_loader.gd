@@ -3,7 +3,8 @@ class_name DungeonLoader extends Node
 signal generation_finished
 
 const MIN_PLAYABLE_CELLS := 7
-const MAX_NEXT_FLOOR_ATTEMPTS := 3
+const MAX_LAYOUT_ATTEMPTS := 3
+const MAX_SEED := 2147483647
 const MIN_REGULAR_ENCOUNTERS := 2
 const MAX_REGULAR_ENCOUNTERS := 4
 const TARGET_ENCOUNTER_SPACING := 8
@@ -11,22 +12,26 @@ const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 
 @export var template: Image
 @export var color_palette: Image
-@export var generation_seed: int
+@export var generation_seed: int = 0 # Zero chooses a new seed on launch.
 @export var feature_seed: int = 6
 @export var map_width: int
 @export var map_height: int
 
 var _initial_dungeon: DungeonData
 var _pending_layout: DungeonData
-var _next_floor_attempts := 0
+var _attempts_remaining := 0
 var _generating_second_floor := false
 var is_generating := true
 
 
 func _ready() -> void:
+	if generation_seed == 0:
+		_attempts_remaining = MAX_LAYOUT_ATTEMPTS - 1
 	if GameManager.next_dungeon_seed != 0:
 		generation_seed = GameManager.next_dungeon_seed
 		GameManager.next_dungeon_seed = 0
+	elif generation_seed == 0:
+		generation_seed = randi_range(1, MAX_SEED)
 	_initial_dungeon = GameManager.current_dungeon as DungeonData
 	EventBus.state_changed.connect(_on_state_changed)
 	var processor := get_child(0) as WFCProcessor
@@ -40,7 +45,7 @@ func generate_next_floor() -> bool:
 	if is_generating or current == null or current.exit_cell.x < 0:
 		return false
 	_initial_dungeon = current
-	_next_floor_attempts = MAX_NEXT_FLOOR_ATTEMPTS
+	_attempts_remaining = MAX_LAYOUT_ATTEMPTS
 	_generating_second_floor = true
 	is_generating = true
 	_generate_next_seed.call_deferred()
@@ -53,8 +58,8 @@ func _generate() -> void:
 
 
 func _generate_next_seed() -> void:
-	generation_seed = (generation_seed % 2147483647) + 1
-	_next_floor_attempts -= 1
+	generation_seed = (generation_seed % MAX_SEED) + 1
+	_attempts_remaining -= 1
 	_generate()
 
 
@@ -93,7 +98,7 @@ func _matches_current_floor(data: DungeonData) -> bool:
 
 
 func _retry_or_finish(message: String) -> void:
-	if _generating_second_floor and _next_floor_attempts > 0:
+	if _attempts_remaining > 0:
 		_generate_next_seed.call_deferred()
 		return
 	push_warning(message)

@@ -16,10 +16,14 @@ func _run() -> void:
 	)
 	_check_disconnected_fixture()
 	_check_marked_doorways()
-	var default_floor := await _check_shipped_world()
+	var default_floor := await _check_shipped_world(11)
 	var other_floor := await _check_shipped_world(1)
 	_expect(default_floor != other_floor, "different seeds produce different floors")
-	_check_fallback()
+	var first_launch := await _check_random_launch()
+	var second_launch := await _check_random_launch()
+	_expect(first_launch > 0 and second_launch > 0 and first_launch != second_launch,
+		"fresh launches choose distinct nonzero seeds")
+	await _check_fallback()
 	print("Dungeon generation contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
 
@@ -75,13 +79,35 @@ func _check_marked_doorways() -> void:
 	_check_layout(data, image.get_size())
 
 
-func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
+func _check_random_launch() -> int:
 	GameManager.current_dungeon = null
 	PartyManager.reset()
 	var main := MAIN.instantiate()
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
-	if seed_override >= 0:
-		loader.generation_seed = seed_override
+	_expect(loader.generation_seed == 0, "the shipped scene opts into a random seed")
+	add_child(main)
+	if loader.is_generating:
+		await loader.generation_finished
+	var data := GameManager.current_dungeon as DungeonData
+	var world := main.get_node("World") as Node3D
+	_expect(data != null and GameManager.is_state(GameManager.State.MAIN_MENU) and not world.visible,
+		"the random dungeon is installed on the title screen before Start")
+	var start := main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
+	start.pressed.emit()
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION) and world.visible
+		and GameManager.current_dungeon == data, "Start opens the prepared dungeon")
+	main.queue_free()
+	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	return data.seed_value if data != null else 0
+
+
+func _check_shipped_world(seed_override: int) -> Array[Vector2i]:
+	GameManager.current_dungeon = null
+	PartyManager.reset()
+	var main := MAIN.instantiate()
+	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
+	loader.generation_seed = seed_override
 	var expected_seed := loader.generation_seed
 	var outputs: Array[Image] = []
 	var processor := loader.get_node("WFCProcessor") as WFCProcessor
@@ -128,7 +154,7 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	print("Seed %d: %d floor cells, %d original components" % [
 		data.seed_value, data.walkable_cells.size(), data.rooms.size(),
 	])
-	if seed_override < 0:
+	if seed_override == 11:
 		await _walk_through_floors(main, data, hero)
 	tiles.set_model(TileController.placeholder_layout())
 	_expect(tiles.renderer.get_node_or_null("Doorways") == null,
@@ -184,6 +210,8 @@ func _check_fallback() -> void:
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
 	loader.template = null
 	add_child(main)
+	if loader.is_generating:
+		await loader.generation_finished
 	var start := main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
 	_expect(not loader.is_generating and not main.get_node("World").visible,
 		"failed generation settles at a hidden world")
