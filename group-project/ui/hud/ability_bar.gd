@@ -1,6 +1,15 @@
 class_name AbilityBar
-extends HBoxContainer
+extends HFlowContainer
 ## The current actor's abilities, one button each, plus the button that ends the turn.
+##
+## It wraps. An `HBoxContainer` here held two abilities plus End turn only because the
+## panel around it grows leftward past its authored width when its contents do not fit, so
+## the fit was emergent rather than designed: four abilities reached within 18px of the unit
+## info panel in the bottom-left corner, and a fifth would have sat on top of it. An
+## `HFlowContainer` instead wraps a row that will not fit, and `Actions` has
+## `grow_vertical = 0`, so the extra row grows upward into empty screen rather than sideways
+## into another panel. The panel's authored width is now what decides where the bar wraps,
+## and the widest single button is all the flow container ever demands of it.
 ##
 ## The bar arms an ability; it does not fire one. A target comes from the grid, because an
 ## ability needs a cell or a unit and the bar has neither. Arming is a radio group: at most
@@ -108,6 +117,15 @@ func _keyboard_holder() -> Control:
 ## the end-turn button is authored in the scene while the abilities are added in front of
 ## it at runtime, so tree order is only accidentally the row order; and the ring wraps, so
 ## holding a direction cannot walk focus off the end of the bar and out of the HUD.
+##
+## All four directions are named, not just left and right, because the bar wraps: once
+## there are two rows, up and down are directions a pad player will press, and a direction
+## Godot has no neighbour for falls back to a geometric search that can land on a control
+## outside the bar. Up and down walk the same linear order as left and right rather than
+## the row above and below. On a two-row bar that is the row above and below for most of
+## the buttons anyway, and it is the only mapping available here: `_link_focus_ring()` runs
+## inside `show_actor()`, before the flow container has laid anything out, so there are no
+## rects yet to work real rows out from.
 func _link_focus_ring() -> void:
 	var ring: Array[Button] = []
 	for button in _buttons:
@@ -117,11 +135,15 @@ func _link_focus_ring() -> void:
 	for i in ring.size():
 		var previous := ring[(i - 1 + ring.size()) % ring.size()]
 		var next := ring[(i + 1) % ring.size()]
+		var back := ring[i].get_path_to(previous)
+		var forward := ring[i].get_path_to(next)
 		ring[i].focus_mode = Control.FOCUS_ALL
-		ring[i].focus_neighbor_left = ring[i].get_path_to(previous)
-		ring[i].focus_neighbor_right = ring[i].get_path_to(next)
-		ring[i].focus_previous = ring[i].get_path_to(previous)
-		ring[i].focus_next = ring[i].get_path_to(next)
+		ring[i].focus_neighbor_left = back
+		ring[i].focus_neighbor_right = forward
+		ring[i].focus_neighbor_top = back
+		ring[i].focus_neighbor_bottom = forward
+		ring[i].focus_previous = back
+		ring[i].focus_next = forward
 
 
 ## Re-reads what each button would cost and whether it could be paid. Called after every

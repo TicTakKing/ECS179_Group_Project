@@ -15,6 +15,20 @@ const ROOK_DEF := preload("res://entities/characters/rook.tres")
 const MIRA_DEF := preload("res://entities/characters/mira.tres")
 const PATIENCE_SEC := 10.0
 
+## Loadouts the ability bar has to survive, longest display name first in each. The mage's
+## third ability ("Health Potion", #96) is the one that broke the old single-row bar, and
+## the four-ability row is the headroom: a preset gaining one more must not be a layout bug
+## discovered in a playtest. Names only -- the bar's faces carry a name and a pip row and
+## nothing else, so the width of a loadout is the width of its names.
+const BAR_LOADOUTS := {
+	"the mage's three (Zap, Fireball, Health Potion)":
+		["Zap", "Fireball", "Health Potion"],
+	"four, worst case (Health Potion, Slime Bash, Fireball, Zap)":
+		["Health Potion", "Slime Bash", "Fireball", "Zap"],
+	"five, past anything planned (every shipped name)":
+		["Health Potion", "Slime Bash", "Fireball", "Sword", "Zap"],
+}
+
 var _failures: int = 0
 var _main: Node = null
 
@@ -274,6 +288,13 @@ func _check_combat_hud() -> void:
 	_fits(hud.get_node("TurnOrder") as Control, "the turn order bar")
 	_fits(hud.get_node("UnitInfo") as Control, "the unit info panel")
 	_fits(hud.get_node("Actions") as Control, "the ability bar")
+	# `Actions` sits at fixed offsets, so it fits the viewport whether or not its contents
+	# have burst out of it. This is the check that notices.
+	_fits_within(
+		hud.get_node("Actions/Bar") as Control,
+		hud.get_node("Actions") as Control,
+		"the ability bar's buttons"
+	)
 	# The panels must also not sit on top of each other, or one of them is unreadable.
 	var turn_order := (hud.get_node("TurnOrder") as Control).get_global_rect()
 	var info := (hud.get_node("UnitInfo") as Control).get_global_rect()
@@ -297,6 +318,79 @@ func _check_combat_hud() -> void:
 			and not hover_rect.intersects(actions),
 			"the hover readout does not overlap the turn order, unit info, or ability bar"
 		)
+	await _check_ability_bar_loadouts(hud, combat)
+
+
+## The bar is rebuilt from the actor's loadout every turn, and every stat preset shipped so
+## far has at most two abilities, so nothing in the live scene ever asks it for three. These
+## checks ask it directly, with a synthetic actor, because the fit has to be designed rather
+## than discovered: #96 adds a third ability to the mage.
+##
+## Asserting that `Actions` fits the viewport is not enough on its own -- it is anchored at
+## fixed offsets, so it passes whether or not its contents have burst out of it. What binds
+## is `Bar` and every button staying inside `Actions`, and `Actions` staying off `UnitInfo`
+## in the bottom-left.
+func _check_ability_bar_loadouts(hud: CombatHud, combat: Node) -> void:
+	var bar := hud.get_node("Actions/Bar") as AbilityBar
+	var actions := hud.get_node("Actions") as Control
+	var info := hud.get_node("UnitInfo") as Control
+	var restore: Character = combat.current_actor as Character
+	for label: String in BAR_LOADOUTS:
+		var names: Array = BAR_LOADOUTS[label]
+		var actor := _synthetic_actor(names)
+		bar.show_actor(actor)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		print("-- ability bar: %s" % label)
+		_fits(actions, "Actions with %s" % label)
+		_fits_within(bar, actions, "Bar with %s" % label)
+		_no_overlap(actions, info, "Actions with %s" % label, "UnitInfo")
+		for child in bar.get_children():
+			var button := child as Button
+			if button == null or not button.visible:
+				continue
+			var what := "%s button '%s' (%s)" % [
+				"end turn" if button.name == "EndTurn" else "ability",
+				button.text, label,
+			]
+			_fits(button, what)
+			_fits_within(button, actions, what)
+		_expect(
+			bar.get_child_count() == names.size() + 1,
+			"the bar built %d ability buttons plus End turn (%s)" % [names.size(), label]
+		)
+		actor.free()
+	bar.show_actor(restore)
+	await get_tree().process_frame
+
+
+## A combatant that exists only to be measured: the loadout's display names, one use each
+## on the limited ones so the pip row is drawn, and both action resources unspent so no
+## button greys out. A greyed-out button is still laid out, but it cannot take focus, and a
+## bar measured with half its buttons disabled is not the bar the player sees.
+func _synthetic_actor(names: Array) -> Character:
+	var stats := CharacterStats.new()
+	stats.display_name = "Measured"
+	var abilities: Array[AbilityData] = []
+	var uses: Dictionary[AbilityData, int] = {}
+	for i in names.size():
+		var ability := AbilityData.new()
+		ability.id = StringName("measured_%d" % i)
+		ability.display_name = String(names[i])
+		# Alternating, so the worst case includes a button with pips under its label and one
+		# without: the pip row is pinned inside the button and must not widen it.
+		if i % 2 == 0:
+			uses[ability] = 1
+		abilities.append(ability)
+	stats.abilities = abilities
+	stats.uses = uses
+	var actor := Character.new()
+	actor.data = PartyMemberData.new(&"measured", "Measured", stats)
+	actor.is_player_side = true
+	actor.has_action = true
+	actor.has_bonus_action = true
+	actor.moves_left = stats.move_range
+	return actor
 
 
 func _check_game_over_menu() -> void:
