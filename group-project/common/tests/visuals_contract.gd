@@ -57,6 +57,7 @@ func _ready() -> void:
 		await _audit_character_visual_scene(path)
 	await _check_character_definitions_and_mounting()
 	await _check_runtime_cycle()
+	await _check_cell_animation_phases()
 	await _check_use_measurable_art()
 	_finish()
 
@@ -438,6 +439,58 @@ func _check_runtime_cycle() -> void:
 
 	hero.queue_free()
 	await get_tree().process_frame
+
+
+func _check_cell_animation_phases() -> void:
+	print("-- deterministic cell phases for looping visuals")
+	var packed := load(BASE_VISUAL_PATH) as PackedScene
+	if packed == null:
+		_fail("could not load %s for animation phase check" % BASE_VISUAL_PATH)
+		return
+
+	var cells: Array[Vector2i] = [Vector2i(1, 0), Vector2i(2, 0)]
+	var observed_positions: Array[float] = []
+	for cell: Vector2i in cells:
+		var visuals := packed.instantiate() as CharacterVisuals
+		var player := visuals.get_node(^"AnimationPlayer") as AnimationPlayer
+		var library := AnimationLibrary.new()
+		var idle := _make_phase_test_animation(8.0, Animation.LOOP_LINEAR)
+		var walk := _make_phase_test_animation(8.0, Animation.LOOP_LINEAR)
+		var attack := _make_phase_test_animation(2.0, Animation.LOOP_NONE)
+		library.add_animation(&"idle_down", idle)
+		library.add_animation(&"walk_down", walk)
+		library.add_animation(&"attack_down", attack)
+		player.add_animation_library(&"", library)
+		add_child(visuals)
+
+		var character := Character.new()
+		add_child(character)
+		character.cell = cell
+		visuals.bind(character)
+		visuals.play(&"walk")
+
+		var expected_position := walk.length * CharacterVisuals._phase_for_cell(cell)
+		var actual_position := player.get_current_animation_position()
+		observed_positions.append(actual_position)
+		_expect(is_equal_approx(actual_position, expected_position),
+			"cell %s looping animation starts at %.4fs (got %.4fs)" % [cell, expected_position, actual_position])
+
+		visuals.play(&"attack")
+		_expect(is_zero_approx(player.get_current_animation_position()),
+			"cell %s one-shot animation starts at position 0" % cell)
+		visuals.queue_free()
+		character.queue_free()
+		await get_tree().process_frame
+
+	_expect(not is_equal_approx(observed_positions[0], observed_positions[1]),
+		"different cells start the same looping animation at different positions")
+
+
+func _make_phase_test_animation(duration: float, loop_mode: Animation.LoopMode) -> Animation:
+	var anim := Animation.new()
+	anim.length = duration
+	anim.loop_mode = loop_mode
+	return anim
 
 
 func _run_play_and_wait(visuals: CharacterVisuals, state: StringName, done: Array) -> void:

@@ -17,9 +17,15 @@ Vector2i(0, -1): &"up",
 ## Animations which play then fall back to idle
 const ONE_SHOTS: Array[StringName] = [&"attack", &"hurt"]
 
+## Cell hash shared with Billboard so combat sprites start their loops out of step too.
+const PHASE_MIX_X: int = 73856093
+const PHASE_MIX_Y: int = 19349663
+const PHASE_STEPS: int = 64
+
 ## Defaults to idle_down
 var state: StringName = &"idle"
 var facing: StringName = &"down"
+var _character: Character
 
 var _last_hp: int = -1
 
@@ -50,8 +56,10 @@ func play(new_state: StringName, new_facing: StringName = facing) -> void:
 		# One-shots always restart, so two hits in a row both show.
 	if player.current_animation == wanted and player.is_playing() and state not in ONE_SHOTS:
 		return
-	_apply_sheet(player.get_animation(wanted))
+	var animation := player.get_animation(wanted)
+	_apply_sheet(animation)
 	player.play(wanted)
+	_apply_cell_phase(animation)
 
 
 ## Turns to face a grid direction, keeping the current state.
@@ -79,8 +87,29 @@ func emit_hit() -> void:
 
 ## Called once by Character after it adds this scene as a child.
 func bind(character: Character) -> void:
+	_character = character
 	character.hp_changed.connect(_on_hp_changed)
 	character.knocked_out.connect(_on_knocked_out)
+	var current := player.current_animation
+	if not current.is_empty() and player.is_playing():
+		_apply_cell_phase(player.get_animation(current))
+
+
+## Starts a loop at the same deterministic fraction of its cycle for every animation.
+## One-shots always begin at their authored first frame.
+func _apply_cell_phase(animation: Animation) -> void:
+	if state in ONE_SHOTS or state == &"death" or animation.loop_mode == Animation.LOOP_NONE:
+		return
+	if _character == null:
+		return
+	var phase := _phase_for_cell(_character.cell)
+	if phase > 0.0:
+		player.seek(animation.length * phase, true)
+
+
+static func _phase_for_cell(cell: Vector2i) -> float:
+	var mixed: int = absi((cell.x * PHASE_MIX_X) ^ (cell.y * PHASE_MIX_Y))
+	return float(mixed % PHASE_STEPS) / float(PHASE_STEPS)
 
 
 ## Puts the animation's sheet on the sprite before it plays. The AnimationPlayer applies
