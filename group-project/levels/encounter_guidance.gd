@@ -64,6 +64,8 @@ func update_route(
 	if suggest_recruiting and not loading:
 		var hint := "Talk to nearby adventurers.\nInvite them to join before your first fight."
 		instructions = hint if instructions.is_empty() else hint + "\n" + instructions
+	if _panel.visible and not loading:
+		instructions += "\nPress Q or E to rotate the camera."
 	_instructions.text = instructions
 	_panel.reset_size()
 

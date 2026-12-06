@@ -38,6 +38,8 @@ func run() -> void:
 		and guidance._instructions.text.contains("Follow the arrows with Gogo")
 		and not guidance.route.is_empty(),
 		"the opening objective suggests recruiting before pointing toward a fight")
+	_expect(guidance._instructions.text.contains("Press Q or E to rotate the camera."),
+		"the opening objective teaches the camera rotation keys")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
