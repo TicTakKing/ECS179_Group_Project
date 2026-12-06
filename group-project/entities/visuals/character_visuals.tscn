@@ -2,66 +2,13 @@
 
 [ext_resource type="Script" uid="uid://cbfor8lt7uaax" path="res://entities/visuals/character_visuals.gd" id="1_1g317"]
 [ext_resource type="Script" uid="uid://dcy642utuwiwa" path="res://entities/visuals/isosprite3d.gd" id="2_1g317"]
-[ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/sprite_sheets/archer_death.png" id="2_i7jvb"]
-[ext_resource type="AnimationLibrary" uid="uid://5ei4sj00dl7w" path="res://entities/visuals/archer_visuals.tres" id="4_ieft3"]
-
-[sub_resource type="Animation" id="Animation_1g317"]
-length = 0.001
-tracks/0/type = "value"
-tracks/0/imported = false
-tracks/0/enabled = true
-tracks/0/path = NodePath("IsoSprite3D:texture")
-tracks/0/interp = 1
-tracks/0/loop_wrap = true
-tracks/0/keys = {
-"times": PackedFloat32Array(0),
-"transitions": PackedFloat32Array(1),
-"update": 1,
-"values": [ExtResource("2_i7jvb")]
-}
-tracks/1/type = "value"
-tracks/1/imported = false
-tracks/1/enabled = true
-tracks/1/path = NodePath("IsoSprite3D:hframes")
-tracks/1/interp = 1
-tracks/1/loop_wrap = true
-tracks/1/keys = {
-"times": PackedFloat32Array(0),
-"transitions": PackedFloat32Array(1),
-"update": 1,
-"values": [7]
-}
-tracks/2/type = "value"
-tracks/2/imported = false
-tracks/2/enabled = true
-tracks/2/path = NodePath("IsoSprite3D:vframes")
-tracks/2/interp = 1
-tracks/2/loop_wrap = true
-tracks/2/keys = {
-"times": PackedFloat32Array(0),
-"transitions": PackedFloat32Array(1),
-"update": 1,
-"values": [4]
-}
-
-[sub_resource type="AnimationLibrary" id="AnimationLibrary_nbrr3"]
-_data = {
-&"RESET": SubResource("Animation_1g317")
-}
 
 [node name="CharacterVisuals" type="Node3D" unique_id=1160024994]
 script = ExtResource("1_1g317")
 
 [node name="IsoSprite3D" type="Sprite3D" parent="." unique_id=98734552]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.7683716e-07, 2.9802322e-07, 2.3841858e-07)
 texture_filter = 0
-texture = ExtResource("2_i7jvb")
-hframes = 7
-vframes = 4
-frame = 21
 script = ExtResource("2_1g317")
 metadata/_custom_type_script = "uid://dcy642utuwiwa"
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=994865117]
-libraries/ = SubResource("AnimationLibrary_nbrr3")
-libraries/archer_visuals = ExtResource("4_ieft3")

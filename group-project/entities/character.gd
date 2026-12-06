@@ -5,7 +5,6 @@ extends Node3D
 signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
 
-const DEFAULT_VISUAL := preload("res://entities/visuals/character_visuals.tscn")
 
 var data: PartyMemberData
 ## Grid cell for pathfinding / AI. While `grid` is set, every change keeps the grid's

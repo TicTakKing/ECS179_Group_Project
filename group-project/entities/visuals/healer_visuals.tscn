@@ -1131,6 +1131,7 @@ _data = {
 [node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_j145o")]
 
 [node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
+body_px = Rect2i(16, 15, 32, 32)
 frame = 0
 
 [node name="AnimationPlayer" parent="." index="1" unique_id=994865117]

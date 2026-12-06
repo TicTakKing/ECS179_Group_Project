@@ -19,6 +19,7 @@ const CHARACTER_SCENE := preload("res://entities/Character.tscn")
 const SHADER_PATH := "res://common/shaders/billboard_sprite.gdshader"
 const FEEDBACK_SCRIPT_PATH := "res://combat/hit_feedback.gd"
 const FIGHTER_STATS := preload("res://entities/stats/fighter.tres")
+const HERO_VISUAL := preload("res://entities/visuals/hero_visuals.tscn")
 
 var _failures: int = 0
 
@@ -128,6 +129,7 @@ func _check_spawn_vs_damage_and_heal() -> void:
 	var hero := CHARACTER_SCENE.instantiate() as Character
 	fighters_root.add_child(hero)
 	var data := PartyMemberData.new(&"hero", "Hero", FIGHTER_STATS)
+	data.visual = HERO_VISUAL
 	hero.setup(data, Vector2i(2, 2), true)
 
 	_expect(
@@ -139,8 +141,11 @@ func _check_spawn_vs_damage_and_heal() -> void:
 		"Character.setup() initial hp_changed does not trigger hitstop"
 	)
 
-	var sprite := hero.get_node(^"Sprite") as AnimatedSprite3D
-	var base_modulate: Color = sprite.modulate
+	# The mounted visual's IsoSprite3D flashes through the billboard shader's hit_flash
+	var sprite_mat := hero.visuals.sprite.material_override as ShaderMaterial
+	# Unset until the first flash, which HitFeedback reads as 0.0 too
+	var base_value: Variant = sprite_mat.get_shader_parameter(&"hit_flash")
+	var base_flash: float = float(base_value) if base_value != null else 0.0
 	var dealt := hero.take_hit(8)
 	_expect(dealt > 0, "take_hit(8) deals %d damage" % dealt)
 	_expect(
@@ -148,8 +153,8 @@ func _check_spawn_vs_damage_and_heal() -> void:
 		"damage triggers hitstop (Engine.time_scale = %.3f < 1.0)" % Engine.time_scale
 	)
 	_expect(
-		not sprite.modulate.is_equal_approx(base_modulate),
-		"damage flashes Character Sprite modulate"
+		is_equal_approx(sprite_mat.get_shader_parameter(&"hit_flash"), 1.0),
+		"damage flashes the Character's IsoSprite3D (hit_flash 1.0)"
 	)
 
 	var labels := feedback.floating_labels()
@@ -175,8 +180,8 @@ func _check_spawn_vs_damage_and_heal() -> void:
 		"Engine.time_scale restores to 1.0 after hitstop"
 	)
 	_expect(
-		sprite.modulate.is_equal_approx(base_modulate),
-		"Character Sprite modulate restores cleanly after flash"
+		is_equal_approx(sprite_mat.get_shader_parameter(&"hit_flash"), base_flash),
+		"the Character's IsoSprite3D hit_flash restores cleanly after flash"
 	)
 
 	# Heal check: no hitstop stuck, GOOD color, +N text.

@@ -48,10 +48,10 @@ func play(new_state: StringName, new_facing: StringName = facing) -> void:
 		return
 		# A looping animation that is already playing keeps going instead of restarting.
 		# One-shots always restart, so two hits in a row both show.
-		if player.current_animation == wanted and player.is_playing() and state not in ONE_SHOTS:
-			return
-		_apply_sheet(player.get_animation(wanted))
-		player.play(wanted)
+	if player.current_animation == wanted and player.is_playing() and state not in ONE_SHOTS:
+		return
+	_apply_sheet(player.get_animation(wanted))
+	player.play(wanted)
 
 
 ## Turns to face a grid direction, keeping the current state.
