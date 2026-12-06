@@ -52,14 +52,15 @@ func update_route(
 	_panel.visible = loading or suggest_recruiting or not route.is_empty() or _exit_cell.x >= 0
 	visible = _panel.visible
 	var instructions := ""
+	var hero_name: String = PartyManager.HERO.display_name
 	if loading:
 		instructions = "Generating Floor 2..."
 	elif route.is_empty() and _exit_cell.x >= 0:
-		instructions = "Move Hero onto Exit to Floor 2."
+		instructions = "Move %s onto Exit to Floor 2." % hero_name
 	elif target_name == "Exit to Floor 2":
-		instructions = "Follow the arrows with Hero.\nStep onto Exit to Floor 2."
+		instructions = "Follow the arrows with %s.\nStep onto Exit to Floor 2." % hero_name
 	elif not route.is_empty():
-		instructions = "Follow the arrows with Hero.\nStep onto %s to fight." % target_name
+		instructions = "Follow the arrows with %s.\nStep onto %s to fight." % [hero_name, target_name]
 	if suggest_recruiting and not loading:
 		var hint := "Talk to nearby adventurers.\nInvite them to join before your first fight."
 		instructions = hint if instructions.is_empty() else hint + "\n" + instructions

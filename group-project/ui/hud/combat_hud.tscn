@@ -60,7 +60,7 @@ script = ExtResource("3_unit_info")
 
 [node name="Name" type="Label" parent="UnitInfo/Fields"]
 layout_mode = 2
-text = "Hero  (Fighter)"
+text = "Gogo  (Fighter)"
 
 [node name="Hp" type="Label" parent="UnitInfo/Fields"]
 layout_mode = 2

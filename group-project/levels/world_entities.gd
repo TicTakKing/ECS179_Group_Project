@@ -41,7 +41,7 @@ func _ready() -> void:
 	for child in tiles.characters.get_children():
 		if child is ExplorationCharacter:
 			child.add_child(ActorShadow.new())
-	_label_body(hero, &"Hero", TurnOrderBar.ALLY_COLOR)
+	_label_body(hero, StringName(PartyManager.HERO.display_name), TurnOrderBar.ALLY_COLOR)
 	EventBus.grid_ready.connect(_on_grid_ready)
 	EventBus.cell_clicked.connect(_on_cell_clicked)
 	EventBus.dialogue_finished.connect(_on_dialogue_finished)

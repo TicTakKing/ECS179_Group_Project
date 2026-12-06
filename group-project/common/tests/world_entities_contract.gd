@@ -35,7 +35,8 @@ func run() -> void:
 	await get_tree().process_frame
 	var guidance := world_entities.get_node(^"EncounterGuidance")
 	_expect(guidance.visible and guidance._instructions.text.begins_with("Talk to nearby adventurers.")
-		and guidance._instructions.text.contains("Follow the arrows") and not guidance.route.is_empty(),
+		and guidance._instructions.text.contains("Follow the arrows with Gogo")
+		and not guidance.route.is_empty(),
 		"the opening objective suggests recruiting before pointing toward a fight")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
@@ -151,7 +152,7 @@ func run() -> void:
 		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
 	_check_class_art(world_entities._boss, "m_enemy")
 	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
-	_expect(world_entities._labels[hero].text == "Hero" and fight_label.text == "Fight",
+	_expect(world_entities._labels[hero].text == "Gogo" and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
 	await _check_concurrent_party_input(mover, hero, party_follow.followers)
 	GameManager.load_dungeon(data)

@@ -290,7 +290,7 @@ func _test_pause_party_panel() -> void:
 	_tree.root.add_child(panel)
 	panel.set_process(false)  # hover follows the real mouse; drive open() directly instead
 	party.add_member(PartyMemberData.new(&"rook", "Rook", _stats()))
-	_check(panel._plate_labels[0].text == "Hero" and panel._plate_labels[1].text == "Rook", "slots fill in join order")
+	_check(panel._plate_labels[0].text == "Gogo" and panel._plate_labels[1].text == "Rook", "slots fill in join order")
 	_check(panel._plate_labels[2].text == "" and not panel.is_slot_filled(2), "empty slot has no name")
 	panel.open(2)
 	_check(panel.open_slot() == -1, "an empty slot doesn't open")
