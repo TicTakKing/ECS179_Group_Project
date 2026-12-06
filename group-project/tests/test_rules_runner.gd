@@ -79,7 +79,7 @@ func _test_ability_rules() -> void:
 	_check(SWORD.max_range == 1 and not SWORD.needs_clear_line, "Sword is melee and needs no clear line")
 	_check(BOW.max_range == 10 and BOW.needs_clear_line, "Bow reaches 10 tiles past nothing but units")
 	_check(ZAP.max_range == 8 and ZAP.needs_clear_line, "Zap reaches 8 tiles with a clear line")
-	_check(FIREBALL.cost == AbilityData.Cost.BONUS_ACTION, "Fireball is the Mage's special, leaving the normal attack free")
+	_check(FIREBALL.cost == AbilityData.Cost.ACTION_AND_BONUS, "Fireball takes the action and the bonus action, as the rules doc says")
 	_check(FIREBALL.target == AbilityData.Target.CELL and FIREBALL.area_radius == 1, "Fireball aims at a tile and hits the 3x3 around it")
 	_check(POTION.cost == AbilityData.Cost.BONUS_ACTION and POTION.effect == AbilityData.Effect.HEAL, "Potion is a bonus-action heal")
 	_check(POTION.target == AbilityData.Target.SELF and POTION.max_range == 0, "Potion is drunk by its user")
