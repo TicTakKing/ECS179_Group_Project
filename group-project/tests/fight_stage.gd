@@ -5,7 +5,7 @@ extends RefCounted
 
 signal stepped(step: Dictionary)
 
-const MATCHUPS: Array[String] = ["Hero v slimes", "Party v slimes", "Party v boss", "Hero v boss"]
+const MATCHUPS: Array[String] = ["Hero v monsters", "Party v monsters", "Party v boss", "Hero v boss"]
 
 ## Every fighter in the current fight by instance id: name, player, cell, hp, max_hp
 var fighters: Dictionary[int, Dictionary] = {}

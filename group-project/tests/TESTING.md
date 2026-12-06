@@ -173,7 +173,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 ## Watching a fight
 
 Both sides are AI-driven, through the real game loop, in four matchups: the Hero alone or with
-Rook and Mira, against two slimes or the boss.
+Rook and Mira, against two monsters or the boss.
 
 - Open `tests/fight_viewer.tscn` and press F6. The fight plays on the grid at a watchable pace,
   with a log alongside, and the buttons along the top restart it as any matchup.
