@@ -531,6 +531,8 @@ func _update_side_labels() -> void:
 func _add_side_label(actor: Character) -> void:
 	var label := Label.new()
 	label.text = TurnOrderBar.side_name(actor.is_player_side)
+	if actor.is_player_side and actor.data.id == PartyManager.HERO.id:
+		label.text = "%s (You)" % actor.data.display_name
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.theme_type_variation = &"CombatSideLabel"
 	label.add_theme_color_override(&"font_color", TurnOrderBar.side_color(actor.is_player_side))

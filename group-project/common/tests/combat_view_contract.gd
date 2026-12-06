@@ -310,6 +310,7 @@ func _check_combat_sides() -> void:
 	var queue := _hud.get_node(^"TurnOrder/Entries") as TurnOrderBar
 	var actors: Array[Character] = _combat.turn_order()
 	var sides: Array[String] = []
+	var found_player_label := false
 	var label_areas: Array[Rect2] = []
 	for index in actors.size():
 		var actor := actors[index]
@@ -317,11 +318,15 @@ func _check_combat_sides() -> void:
 		var entry := queue.get_child(index) as Control
 		var badge := entry.get_node_or_null(^"Side") as Label
 		var expected := "Ally" if actor.is_player_side else "Enemy"
+		var expected_label := expected
+		if actor.is_player_side and actor.data.id == PartyManager.HERO.id:
+			expected_label = "%s (You)" % PartyManager.HERO.display_name
+			found_player_label = true
 		var expected_badge := "A" if actor.is_player_side else "E"
 		_expect(
-			label != null and label.visible and label.text == expected
+			label != null and label.visible and label.text == expected_label
 			and label.mouse_filter == Control.MOUSE_FILTER_IGNORE,
-			"%s has a visible, click-through %s label" % [actor.name, expected]
+			"%s has a visible, click-through %s label" % [actor.name, expected_label]
 		)
 		_expect(
 			badge != null and badge.text == expected_badge
@@ -339,6 +344,7 @@ func _check_combat_sides() -> void:
 			label_areas.append(area)
 		sides.append(expected)
 	_expect(sides.has("Ally") and sides.has("Enemy"), "the test exercises both sides")
+	_expect(found_player_label, "the test exercises the player identity label")
 
 
 ## Whether a fighter standing on `cell` would be wholly inside the view. A cell's center has
