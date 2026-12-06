@@ -1,7 +1,7 @@
 {
   "start": [
     {"say": "Another one lost down here? I could watch your back... if you're worth following."},
-    {"ask": "So, what'll it be?", "choices": [
+    {"ask": "Ask the other adventurers nearby to join before you take the gold trail to the first fight. Want me along?", "choices": [
       {"label": "Yeah, join me", "do": "recruit"},
       {"label": "I don't need you", "do": "fight"}
     ]}
