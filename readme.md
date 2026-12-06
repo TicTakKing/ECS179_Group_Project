@@ -375,6 +375,9 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/combat/combat_animator.gd`](group-project/combat/combat_animator.gd):
   queued fighter movement and attacks, with a timeout so a stalled animation cannot
   block later turns
+- [`group-project/entities/visuals/character_visuals.gd`](group-project/entities/visuals/character_visuals.gd):
+  swaps frame counts before the texture so sprites stay centered when switching
+  animations during a combat step
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
   [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
   hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers

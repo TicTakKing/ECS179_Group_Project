@@ -112,11 +112,11 @@ static func _phase_for_cell(cell: Vector2i) -> float:
 	return float(mixed % PHASE_STEPS) / float(PHASE_STEPS)
 
 
-## Puts the animation's sheet on the sprite before it plays. The AnimationPlayer applies
-## tracks in their listed order, so a frame_coords track above vframes would ask for a row
-## the old sheet doesn't have, and Sprite3D refuses it until the next key.
+## Set frame counts before the texture so its change signal lays out the new sheet with the
+## right dimensions. Set all three before playback so frame_coords keys address the new sheet
+## even when their track comes first.
 func _apply_sheet(anim: Animation) -> void:
-	for property: StringName in [&"texture", &"hframes", &"vframes"]:
+	for property: StringName in [&"hframes", &"vframes", &"texture"]:
 		var track := anim.find_track(NodePath("IsoSprite3D:%s" % property), Animation.TYPE_VALUE)
 		if track >= 0 and anim.track_get_key_count(track) > 0:
 			sprite.set(property, anim.track_get_key_value(track, 0))

@@ -398,6 +398,23 @@ func _check_runtime_cycle() -> void:
 		_expect(visuals.player.current_animation == visuals.find(&"idle", expected_dir),
 			"face(%s) plays idle_%s" % [dir, expected_dir])
 
+	var idle_columns := visuals.sprite.hframes
+	var idle_offset := visuals.sprite.offset
+	var tween := hero.create_tween()
+	tween.tween_callback(func() -> void:
+		visuals.play(&"walk")
+		_expect(visuals.sprite.hframes != idle_columns,
+			"hero walk and idle use different sheet widths")
+		_expect(visuals.sprite.offset.is_equal_approx(idle_offset),
+			"starting a walk after sprite processing keeps the hero centered")
+	)
+	tween.tween_callback(func() -> void:
+		visuals.play(&"idle")
+		_expect(visuals.sprite.offset.is_equal_approx(idle_offset),
+			"returning to idle after sprite processing keeps the hero centered")
+	)
+	await tween.finished
+
 	var hit_count := [0]
 	visuals.hit.connect(func() -> void: hit_count[0] += 1)
 	var attack_ok := await _play_and_wait_bounded(visuals, &"attack")
