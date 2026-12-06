@@ -53,6 +53,8 @@ var _failures: int = 0
 
 func _ready() -> void:
 	var world: Node = load("res://levels/world.tscn").instantiate()
+	# The frame probe is authored against the fixed placeholder floor.
+	world.get_node(^"DungeonLoader").free()
 	# The sprites do need measurable art: the archer carries no corner marks and sits inside
 	# a padded 64px frame, so `_check_sprites` has nothing to measure off him. The floor does
 	# not any more -- `_punch_probe_pattern` measures the shipped tileset as it ships.
@@ -68,6 +70,7 @@ func _ready() -> void:
 	await _check_yaw(world)
 	await _check_bounds(world)
 	_check_follow_and_snap()
+	await _check_expanded_viewport()
 
 	if DisplayServer.get_name() == "headless":
 		print("rendered frame: SKIPPED (headless display cannot draw into a viewport)")
@@ -159,22 +162,88 @@ func _check_camera(world: Node) -> void:
 	_expect("pitch", -rad_to_deg(camera.rotation.x), IsoMetrics.PITCH_DEG, "deg")
 
 
-## Reads back the rendered viewport image and checks that its aspect matches `IsoMetrics.VIEW_PX`.
+func _check_expanded_viewport() -> void:
+	print("wide and tall camera views")
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(960, 480)
+	add_child(viewport)
+	var rig := CameraRig.new()
+	var camera := Camera3D.new()
+	camera.name = &"Camera3D"
+	rig.add_child(camera)
+	viewport.add_child(rig)
+	camera.make_current()
+	await get_tree().process_frame
+
+	for size: Vector2i in [Vector2i(960, 480), Vector2i(640, 800)]:
+		viewport.size = size
+		await get_tree().process_frame
+		var span := Vector2(size) / IsoMetrics.PX_PER_UNIT
+		rig.yaw_steps = 0
+		_expect("the frustum width follows the resized viewport", camera.size, span.x, "world units")
+		_expect_true("the frame expands along the extra viewport area", rig.visible_size().is_equal_approx(span))
+
+		var cell := Vector2i(0, 0)
+		var hero := Node3D.new()
+		hero.position = IsoMetrics.cell_to_world(cell)
+		viewport.add_child(hero)
+		rig.bounds = Rect2i(0, 0, 48, 48)
+		rig.follow(hero, true)
+		rig.rotate_steps(1)
+		_expect_true("the frustum extent swaps with the destination yaw",
+				rig.visible_size().is_equal_approx(Vector2(span.y, span.x)))
+		_expect_true("the turning coverage includes the diagonal of the viewport",
+				rig.swept_tiles().x >= ceili(span.length()))
+		var view := Rect2(Vector2.ZERO, Vector2(size))
+		var kept_sprite_in_view := true
+		var patience := get_tree().create_timer(PATIENCE_SEC)
+		while rig.is_rotating() and patience.time_left > 0.0:
+			await get_tree().process_frame
+			var top := camera.unproject_position(hero.global_position + Vector3.UP * 0.75)
+			kept_sprite_in_view = kept_sprite_in_view and view.has_point(
+					IsoMetrics.camera_to_screen(top, view.size))
+		_expect_true("the turn lands on the resized viewport", not rig.is_rotating())
+		_expect_true("the followed sprite stays visible through the turn", kept_sprite_in_view)
+		await get_tree().process_frame
+
+		var surface := view.size
+		var screen := IsoMetrics.camera_to_screen(camera.unproject_position(hero.global_position), surface)
+		_expect_true("the corner cell stays visible after rotation", Rect2(Vector2.ZERO, surface).has_point(screen))
+		var ray := IsoMetrics.screen_to_camera(screen, surface)
+		var ground: Variant = Plane(Vector3.UP, 0).intersects_ray(
+				camera.project_ray_origin(ray), camera.project_ray_normal(ray))
+		_expect_true("a visible corner cell still resolves to its grid cell",
+				ground is Vector3 and IsoMetrics.world_to_cell(ground) == cell)
+		rig.clear_follow()
+		hero.queue_free()
+
+	viewport.queue_free()
+
+
+## Checks the complete rendered viewport, then extracts the centered artwork-sized
+## region where the fixed probe floor is drawn for the pitch and phase measurements.
 func _capture_frame() -> Dictionary:
-	var image: Image = get_viewport().get_texture().get_image()
+	var viewport := get_viewport()
+	var image: Image = viewport.get_texture().get_image()
 	if image == null or image.is_empty():
 		_failures += 1
 		printerr("  FAIL rendered frame: viewport returned an empty image")
 		return {}
-	var scale_x: float = image.get_width() / float(IsoMetrics.VIEW_PX.x)
-	var scale_y: float = image.get_height() / float(IsoMetrics.VIEW_PX.y)
-	if scale_x <= 0.0 or not is_equal_approx(scale_x, scale_y):
+	var logical_size := viewport.get_visible_rect().size
+	if logical_size.x <= 0.0 or logical_size.y <= 0.0:
+		_failures += 1
+		printerr("  FAIL rendered frame: viewport has no logical area")
+		return {}
+	var scale: float = image.get_width() / logical_size.x
+	if scale <= 0.0 or absf(image.get_height() - logical_size.y * scale) > 1.0:
 		_failures += 1
 		printerr("  FAIL viewport aspect %dx%d does not match %dx%d" % [
-			image.get_width(), image.get_height(), IsoMetrics.VIEW_PX.x, IsoMetrics.VIEW_PX.y,
+			image.get_width(), image.get_height(), logical_size.x, logical_size.y,
 		])
 		return {}
-	return {"image": image, "scale": scale_x}
+	var probe_size := Vector2i((Vector2(IsoMetrics.VIEW_PX) * scale).round())
+	var probe_position := (image.get_size() - probe_size) / 2
+	return {"image": image.get_region(Rect2i(probe_position, probe_size)), "scale": scale}
 
 
 func _expect(label: String, got: float, want: float, unit: String = "artwork px") -> void:
@@ -239,6 +308,7 @@ func _check_yaw(world: Node) -> void:
 
 	var focus_before: Vector3 = rig.focus
 	var position_before: Vector3 = rig.position
+	var span_before := rig.visible_size()
 	input.camera_rotate_requested.emit(1)
 	_expect_true("camera_rotate_requested starts a turn", rig.is_rotating())
 	_expect_true(
@@ -251,7 +321,7 @@ func _check_yaw(world: Node) -> void:
 	_expect_true("the pivot stays put while the view swings", rig.position.is_equal_approx(position_before))
 	_expect_true(
 		"the span the view covers swaps axes at a quarter turn",
-		rig.visible_size().is_equal_approx(Vector2(IsoMetrics.ORTHO_HEIGHT, IsoMetrics.ORTHO_WIDTH))
+		rig.visible_size().is_equal_approx(Vector2(span_before.y, span_before.x))
 	)
 	_expect_true("the turn lands", await _await_landing(rig))
 	_expect_true("and hands the lock back", not input.is_locked())
@@ -656,10 +726,8 @@ func _check_the_scan() -> void:
 ## why aiming at the middle of a 32px band is safe -- a grid a pixel or two out still puts
 ## the right cell under the scanline, and the phase check is what says it is out.
 ##
-## `unproject_position` would answer in the viewport's own coordinates, which the project's
-## `canvas_items` stretch holds at `IsoMetrics.VIEW_PX` while the frame readback comes back at
-## the window's resolution. Two coordinate spaces, one of them invisible under `--headless`,
-## for a number this one line already has.
+## The checked region is cropped from the rendered image, so these indices are device
+## pixels within the artwork-sized probe, not viewport coordinates.
 static func _middle_of(index: int, scale: float) -> int:
 	return roundi((float(index) + 0.5) * float(IsoMetrics.TILE_PX) * scale)
 

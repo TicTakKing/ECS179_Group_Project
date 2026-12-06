@@ -50,6 +50,8 @@ const YAW_TWEEN_SEC: float = 0.22
 const LOCK_ROTATE := &"camera_yaw"
 
 signal zoom_changed(new_zoom: float)
+## The viewport changed shape. Combat extends its floor before the rig clamps to it.
+signal viewport_framing_changed
 ## A turn to `to_steps` has started. Fired before the clamp re-runs, for the same reason
 ## `zoom_changed` is: a listener that grows the level to cover the new view has to have done
 ## it before the clamp decides what is in bounds.
@@ -64,6 +66,8 @@ signal yaw_landed(new_steps: int)
 @export var focus: Vector3 = Vector3(10.0, 0.0, 7.5):
 	set(value):
 		focus = _clamp_focus(value)
+		if _internal_focus_write:
+			focus = _keep_target_in_frame(focus)
 		_apply_focus()
 		if not _internal_focus_write:
 			_follow_target = null
@@ -149,6 +153,7 @@ var _rotating: bool = false
 
 func _ready() -> void:
 	_configure_camera()
+	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	rotation.y = yaw_radians(yaw_steps)
 	EventBus.grid_ready.connect(_on_grid_ready)
 	_set_focus_immediate(focus)
@@ -169,7 +174,7 @@ func _process(delta: float) -> void:
 
 func _configure_camera() -> void:
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	# Width-locked framing: VIEW_TILES.x / zoom cells across at any window aspect.
+	# The projection expects a width. Supply the live viewport's width in artwork units.
 	_camera.keep_aspect = Camera3D.KEEP_WIDTH
 	_apply_zoom()
 	_camera.near = 0.05
@@ -179,6 +184,12 @@ func _configure_camera() -> void:
 	var pitch := deg_to_rad(IsoMetrics.PITCH_DEG)
 	_camera.rotation = Vector3(-pitch, 0.0, 0.0)
 	_camera.position = Vector3(0.0, sin(pitch), cos(pitch)) * BOOM_LENGTH
+
+
+func _on_viewport_size_changed() -> void:
+	_apply_zoom()
+	viewport_framing_changed.emit()
+	_reclamp()
 
 
 ## Binds `InputController.camera_zoom_requested` and `camera_rotate_requested`, and keeps the
@@ -247,17 +258,24 @@ func rotate_steps(steps: int) -> void:
 	_internal_yaw_write = false
 	_hold_input()
 	_yaw_tween = create_tween()
-	(_yaw_tween.tween_property(self, ^"rotation:y", to, YAW_TWEEN_SEC)
+	(_yaw_tween.tween_method(_apply_yaw_angle, rotation.y, to, YAW_TWEEN_SEC)
 			.set_trans(Tween.TRANS_SINE)
 			.set_ease(Tween.EASE_IN_OUT))
 	_yaw_tween.tween_callback(_land_rotation)
+
+
+func _apply_yaw_angle(angle: float) -> void:
+	rotation.y = angle
+	# Tweens update after _process, so keep the target in frame at the new angle here.
+	if is_instance_valid(_follow_target):
+		_set_focus_immediate(focus)
 
 
 func _land_rotation() -> void:
 	_rotating = false
 	_yaw_tween = null
 	# Exact quarter turns keep world X and Z on screen axes for pixel snapping.
-	rotation.y = yaw_radians(yaw_steps)
+	_apply_yaw_angle(yaw_radians(yaw_steps))
 	_release_input()
 	yaw_landed.emit(yaw_steps)
 
@@ -293,14 +311,29 @@ func _release_input() -> void:
 
 ## Visible world-space extent (X width, Z depth on the ground plane) at the current zoom.
 ##
-## The two numbers swap at an odd `yaw_steps`. The frustum is always `ORTHO_WIDTH` across the
-## screen, but at 90 or 270 degrees screen-right runs along world Z, so what is on screen
-## horizontally is the grid's depth. Callers measure the grid rather than the screen --
-## `fits_span` is handed a cell span, `Battlefield` a cell rect, the bounds clamp a cell
-## rect -- so this answers in world axes.
+## The screen span follows the viewport at the current pixel scale. The numbers swap at an
+## odd `yaw_steps`, when the screen's horizontal axis runs along world Z.
 func visible_size(at_zoom: float = zoom) -> Vector2:
-	var size := Vector2(IsoMetrics.ORTHO_WIDTH / at_zoom, IsoMetrics.ORTHO_HEIGHT / at_zoom)
+	var size := screen_span(at_zoom)
 	return Vector2(size.y, size.x) if yaw_steps % 2 == 1 else size
+
+
+## Envelope of the view during a turn. Its corners sweep a larger area than either stop.
+func swept_tiles() -> Vector2i:
+	var cells := ceili(screen_span().length() / IsoMetrics.CELL)
+	return Vector2i(cells, cells)
+
+
+## View size on screen axes before yaw, measured in ground-plane world units.
+func screen_span(at_zoom: float = zoom) -> Vector2:
+	var design := Vector2(IsoMetrics.VIEW_PX)
+	var viewport := get_viewport()
+	var pixels := viewport.get_visible_rect().size if viewport != null else design
+	if pixels.x <= 0.0 or pixels.y <= 0.0:
+		pixels = design
+	# If this rig is used in a smaller subviewport, scale both axes together.
+	var design_scale := maxf(1.0, maxf(design.x / pixels.x, design.y / pixels.y))
+	return pixels * (design_scale / (IsoMetrics.PX_PER_UNIT * at_zoom))
 
 
 ## Whole-cell span needed to cover the viewport at the current zoom.
@@ -341,7 +374,7 @@ func follow(target: Node3D, snap: bool = false) -> void:
 	_follow_target = target
 	var pos := local_position_of(target)
 	_last_target_position = pos
-	_desired_focus = _clamp_focus(pos)
+	_desired_focus = _keep_target_in_frame(_clamp_focus(pos))
 	if snap:
 		_panning = false
 		_set_focus_immediate(pos)
@@ -392,12 +425,12 @@ func _step_follow(delta: float) -> void:
 		var target_pos := local_position_of(_follow_target)
 		if target_pos.distance_to(_last_target_position) >= teleport_distance:
 			_last_target_position = target_pos
-			_desired_focus = _clamp_focus(target_pos)
+			_desired_focus = _keep_target_in_frame(_clamp_focus(target_pos))
 			_panning = false
 			_set_focus_immediate(target_pos)
 			return
 		_last_target_position = target_pos
-		_desired_focus = _clamp_focus(target_pos)
+		_desired_focus = _keep_target_in_frame(_clamp_focus(target_pos))
 		_panning = true
 
 	if not _panning:
@@ -433,7 +466,7 @@ func _set_focus_immediate(value: Vector3) -> void:
 
 func _apply_zoom() -> void:
 	if _camera != null:
-		_camera.size = IsoMetrics.ORTHO_WIDTH / zoom
+		_camera.size = screen_span().x
 
 
 func _artwork_px() -> float:
@@ -460,8 +493,23 @@ func _on_grid_ready(grid: GridModel) -> void:
 func _reclamp() -> void:
 	if _camera == null or not _camera.current:
 		return
-	_desired_focus = _clamp_focus(_desired_focus)
+	_desired_focus = _keep_target_in_frame(_clamp_focus(_desired_focus))
 	_set_focus_immediate(focus)
+
+
+## Near a map edge, the map clamp can move the pivot far enough from the hero for a
+## turning view to clip their sprite. Leave room around the hero while follow catches up.
+func _keep_target_in_frame(value: Vector3) -> Vector3:
+	if not is_instance_valid(_follow_target):
+		return value
+	var offset := (local_position_of(_follow_target) - value).rotated(Vector3.UP, -rotation.y)
+	var half := (screen_span() * 0.5 - Vector2.ONE * IsoMetrics.CELL).max(Vector2.ZERO)
+	var correction := Vector3(
+		offset.x - clampf(offset.x, -half.x, half.x),
+		0.0,
+		offset.z - clampf(offset.z, -half.y, half.y),
+	)
+	return value + correction.rotated(Vector3.UP, rotation.y)
 
 
 ## `value` pulled inside the level, so the view never runs off the end of the map.

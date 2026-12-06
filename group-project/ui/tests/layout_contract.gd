@@ -1,4 +1,4 @@
-## Checks that every UI surface still fits the 640x480 design viewport (board items #25, #86).
+## Checks that every UI surface fits the active viewport (board items #25, #86).
 ##
 ## Run it from the project root:
 ##     godot --headless --path . ui/tests/layout_contract.tscn
@@ -73,12 +73,12 @@ func _expect(condition: bool, message: String) -> void:
 ## hanging off the edge is not clipped into something tidy -- it is simply unreachable.
 func _fits(control: Control, what: String) -> void:
 	var rect := control.get_global_rect()
-	var view := Rect2(Vector2.ZERO, Vector2(UiDesign.DESIGN_SIZE))
+	var view := control.get_viewport_rect()
 	var positive := rect.size.x > 0.0 and rect.size.y > 0.0
 	var inside := (
 		positive
-		and rect.position.x >= -0.5 and rect.position.y >= -0.5
-		and rect.end.x <= view.size.x + 0.5 and rect.end.y <= view.size.y + 0.5
+		and rect.position.x >= view.position.x - 0.5 and rect.position.y >= view.position.y - 0.5
+		and rect.end.x <= view.end.x + 0.5 and rect.end.y <= view.end.y + 0.5
 	)
 	_expect(
 		inside,

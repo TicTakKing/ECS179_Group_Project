@@ -30,11 +30,10 @@ const PITCH_DEG: float = 45.0
 ## Only exact at 45 degrees, which is why the pitch is fixed.
 const STRETCH: float = 1.4142135623730951
 
-## Horizontal world extent of the camera frustum. Paired with
-## `Camera3D.KEEP_WIDTH`, so framing is correct at any window aspect.
+## Horizontal frustum extent at the artwork resolution and 1x zoom.
 const ORTHO_WIDTH: float = VIEW_TILES.x * CELL
 
-## Vertical world extent on the ground plane at 1x zoom (4:3 aspect after stretch).
+## Vertical ground extent at the artwork resolution and 1x zoom, after stretch.
 const ORTHO_HEIGHT: float = VIEW_TILES.y * CELL
 
 ## Artwork pixels per world unit, on both screen axes, after the stretch.

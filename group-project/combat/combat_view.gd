@@ -97,6 +97,7 @@ func _ready() -> void:
 			rig.bind_input(input)
 		if not rig.zoom_changed.is_connected(_on_rig_zoom_changed):
 			rig.zoom_changed.connect(_on_rig_zoom_changed)
+		rig.viewport_framing_changed.connect(_cover_the_view)
 		if not rig.yaw_turning.is_connected(_on_rig_yaw_turning):
 			rig.yaw_turning.connect(_on_rig_yaw_turning)
 	_hud = get_node_or_null(hud_path) as CombatHud
@@ -516,7 +517,8 @@ func _cover_the_view() -> void:
 	if _framing or not _framed or not GameManager.is_state(GameManager.State.COMBAT):
 		return
 	if battlefield != null and rig != null:
-		battlefield.ensure_covers(rig.focus, rig.visible_tiles())
+		var span := rig.swept_tiles() if rig.is_rotating() else rig.visible_tiles()
+		battlefield.ensure_covers(rig.focus, span)
 
 
 func _track_turn_actor(actor: Node) -> void:
@@ -561,9 +563,9 @@ func _reset_camera_tracking() -> void:
 func _in_safe_view(world_pos: Vector3) -> bool:
 	if rig == null:
 		return true
-	var vis := rig.visible_size()
+	var vis := rig.screen_span()
 	var margin_cells: float = SAFE_EDGE_PX / (float(IsoMetrics.TILE_PX) * rig.zoom)
 	var half_x: float = maxf(vis.x * 0.5 - margin_cells, 0.5)
 	var half_z: float = maxf(vis.y * 0.5 - margin_cells, 0.5)
-	var delta := world_pos - rig.focus
+	var delta := (world_pos - rig.focus).rotated(Vector3.UP, -rig.rotation.y)
 	return absf(delta.x) <= half_x and absf(delta.z) <= half_z

@@ -541,6 +541,7 @@ func _check_the_view_turns_without_eating_input() -> void:
 	var rig := _view.rig as CameraRig
 	var world_rig := _world.get_node(^"CameraRig") as CameraRig
 	var focus_before: Vector3 = rig.focus
+	var span_before := rig.visible_size()
 	var world_yaw_before: int = world_rig.yaw_steps
 
 	_input.camera_rotate_requested.emit(1)
@@ -553,8 +554,8 @@ func _check_the_view_turns_without_eating_input() -> void:
 	_expect(not rig.is_rotating() and rig.yaw_steps == 1, "the turn lands on the next step")
 	_expect(not _input.is_locked(), "and the lock comes back, so the fight is still playable")
 	_expect(
-		rig.visible_size().is_equal_approx(Vector2(IsoMetrics.ORTHO_HEIGHT, IsoMetrics.ORTHO_WIDTH)),
-		"the view now covers the board's depth across the screen, not its width"
+		rig.visible_size().is_equal_approx(Vector2(span_before.y, span_before.x)),
+		"the view swaps the live viewport extents at the new yaw"
 	)
 	_expect(
 		_battlefield.model.rect.size.x >= rig.visible_tiles().x

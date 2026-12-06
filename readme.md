@@ -57,6 +57,7 @@ onto an encounter cell or the boss cell to start a fight. Regular encounters dra
 pool of enemy groups based on party size. Victory clears the encounter and Retry restores
 the same fight after a defeat.
 The camera follows the hero as you walk, so floor beyond the starting view becomes clickable.
+The view expands to fit the window and keeps the hero in frame while you turn the camera.
 Unrecruited NPCs leave the route open if you end the conversation. If they turn hostile,
 their combat sprite comes from the same character definition used for recruitment.
 
@@ -172,7 +173,7 @@ flowchart TB
       AIP["AIPort → ai_controller"]
       BF["Battlefield<br/>owns terrain-only GridModel"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
-      CV["CombatView<br/>camera, highlights, side labels"]
+      CV["CombatView<br/>camera, viewport floor coverage, highlights, side labels"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
@@ -277,7 +278,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `9454156` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `eb1679e` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
