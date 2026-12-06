@@ -34,12 +34,13 @@ func reset() -> void:
 	_round = 0
 
 
-## Resets party to the Hero, adding Rook and Mira for the party matchups, index into MATCHUPS
+## Resets party to the Hero, adding Rook, Mira and Vella for the party matchups, index into MATCHUPS
 static func set_party(index: int, party: Node) -> void:
 	party.reset()
 	if index == 1 or index == 2:
 		party.add_member(CharacterDefinition.find(&"rook").create_member())
 		party.add_member(CharacterDefinition.find(&"mira").create_member())
+		party.add_member(CharacterDefinition.find(&"vella").create_member())
 
 
 ## The encounter_started payload for a matchup, index into MATCHUPS

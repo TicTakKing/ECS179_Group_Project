@@ -11,6 +11,9 @@ const FIGHTER := preload("res://entities/stats/fighter.tres")
 const ARCHER := preload("res://entities/stats/archer.tres")
 const MAGE := preload("res://entities/stats/mage.tres")
 const SLIME := preload("res://entities/stats/slime.tres")
+const HEALER := preload("res://entities/stats/healer.tres")
+const SMITE := preload("res://combat/abilities/smite.tres")
+const MEND := preload("res://combat/abilities/mend.tres")
 
 var _tree: SceneTree
 var _failures := 0
@@ -38,6 +41,7 @@ func run(tree: SceneTree) -> int:
 	_test_port_moves_then_attacks()
 	_test_ranged_shoots_without_closing_in()
 	_test_action_and_bonus_split_targets()
+	_test_fireball_takes_the_whole_turn()
 	_test_skips_spent_abilities()
 	_test_heals_only_when_low()
 	_test_top_choices_varies_pick()
@@ -231,14 +235,26 @@ func _test_ranged_shoots_without_closing_in() -> void:
 	_cleanup()
 
 
+## The healer's action and bonus action in one turn, on different targets
 func _test_action_and_bonus_split_targets() -> void:
 	_room(Vector2i(8, 8))
-	var mage := _unit(MAGE, Vector2i(0, 0))
-	var first := _unit(SLIME, Vector2i(0, 3))
-	var second := _unit(SLIME, Vector2i(3, 0))
-	var turn := _plan(mage, [first, second])
-	_check(turn.action == ZAP and turn.bonus == FIREBALL, "Zaps and Fireballs in the same turn")
-	_check(turn.action_target != turn.bonus_target, "puts the Fireball on the slime the Zap won't finish")
+	var healer := _unit(HEALER, Vector2i(0, 0))
+	var hurt := _swordsman(Vector2i(1, 0), 5)
+	var slime := _unit(SLIME, Vector2i(0, 3))
+	var turn := _plan(healer, [slime], [hurt])
+	_check(turn.action == SMITE and turn.action_target == slime, "Smites the monster in range")
+	_check(turn.bonus == MEND and turn.bonus_target == hurt, "and Mends the hurt ally in the same turn")
+	_cleanup()
+
+
+## Fireball costs the bonus action too, so a low unit carrying a potion can't drink it the turn it casts
+func _test_fireball_takes_the_whole_turn() -> void:
+	_room(Vector2i(8, 8))
+	var caster := _unit(_stats(20, [FIREBALL, POTION]), Vector2i(0, 0), 5)
+	caster.data.uses_left[POTION] = 2
+	var slime := _unit(SLIME, Vector2i(0, 3))
+	var turn := _plan(caster, [slime])
+	_check(turn.action == FIREBALL and turn.bonus == null, "casts Fireball with nothing paired, since it spends the bonus action too")
 	_cleanup()
 
 

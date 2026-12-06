@@ -110,8 +110,8 @@ func _test_boss_encounter_config() -> void:
 	_check(forms == [[0.75, EncounterData.BOSS_ARCHER], [0.5, EncounterData.BOSS_MAGE], [0.25, EncounterData.BOSS_HEALER]],
 			"the boss turns archer at 75%, mage at 50% and healer at 25%")
 	var adds: Array = boss.get("adds", []).map(func(add: Dictionary) -> Array: return [add["id"], add.get("unless_recruited")])
-	_check(boss.get("adds_at") == 0.5 and adds == [[&"rook", true], [&"mira", true]],
-			"Rook and Mira join the boss at half HP unless the party recruited them")
+	_check(boss.get("adds_at") == 0.5 and adds == [[&"rook", true], [&"mira", true], [&"vella", true]],
+			"Rook, Mira and Vella join the boss at half HP unless the party recruited them")
 
 
 ## Starts a fight on a decoy and a caller with two slimes at half HP, running on_first_turn as the first turn starts
@@ -229,7 +229,7 @@ func _test_turn_bar_takes_joiners_in_order() -> void:
 
 func _test_forms_follow_the_thresholds() -> void:
 	await _tree.process_frame
-	_recruit([&"rook", &"mira"])
+	_recruit([&"rook", &"mira", &"vella"])
 	var changes := []
 	var on_form := func(_actor: Node, form: Resource) -> void: changes.append(form)
 	_bus.form_changed.connect(on_form)
@@ -255,7 +255,12 @@ func _test_forms_follow_the_thresholds() -> void:
 
 
 func _test_unrecruited_join_the_boss() -> void:
-	for case in [[[], ["Rook", "Mira"]], [[&"rook"], ["Mira"]], [[&"rook", &"mira"], []]]:
+	for case in [
+		[[], ["Rook", "Mira", "Vella"]],
+		[[&"rook"], ["Mira", "Vella"]],
+		[[&"rook", &"mira"], ["Vella"]],
+		[[&"rook", &"mira", &"vella"], []],
+	]:
 		await _tree.process_frame
 		_recruit(case[0])
 		var names := []

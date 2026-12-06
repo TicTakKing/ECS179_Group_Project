@@ -11,6 +11,7 @@ const BOSS_CHARACTER := preload("res://entities/characters/boss.tres")
 ## The recruitable NPCs, who fight beside the boss when the party didn't take them on
 const ROOK_CHARACTER := preload("res://entities/characters/rook.tres")
 const MIRA_CHARACTER := preload("res://entities/characters/mira.tres")
+const VELLA_CHARACTER := preload("res://entities/characters/vella.tres")
 ## The boss's forms after its first, which is boss.tres as its character file names
 const BOSS_ARCHER := preload("res://entities/stats/boss_archer.tres")
 const BOSS_MAGE := preload("res://entities/stats/boss_mage.tres")
@@ -65,6 +66,7 @@ static func boss_stub() -> EncounterData:
 			"adds": [
 				{"id": &"rook", "character": ROOK_CHARACTER, "unless_recruited": true},
 				{"id": &"mira", "character": MIRA_CHARACTER, "unless_recruited": true},
+				{"id": &"vella", "character": VELLA_CHARACTER, "unless_recruited": true},
 			],
 		}],
 		true,
