@@ -8,7 +8,8 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | DialogueRunner | Combat | fight outcome → `encounter_started` |
 | CombatManager | UI / Audio | `combat_ended(won)` |
 | Combat commands | UI / VFX / Audio | `EventBus.fighter_moved(actor, path)` after each move, `ability_used(actor, target, ability, amount)` after each ability, for walks, hits and damage numbers |
-| AbilityCommand | CombatAnimator | `ability_resolving(actor, target)` opens a presentation HP snapshot before the command applies its effects. `ability_resolved(actor, target)` closes it after all `ability_used` listeners finish. |
+| AbilityCommand | CombatAnimator | `ability_resolving(actor, target)` opens a presentation HP snapshot before the command applies its effects. `ability_resolved(actor, target)` closes it after `ability_used` or `ability_area_used` listeners finish. |
+| AbilityCommand | Combat presentation | `ability_rolled(actor, ability, roll)` emits once per cast. `ability_area_used(actor, cell, ability, impacts)` gives the animator one cast with all of its impacts. |
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
 | Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — wraps `PathGrid` over the world `GridModel` |
@@ -21,7 +22,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Recruiting an NPC in the world (#50) | PartyFollow | `add_follower(unit)` puts the NPC's world body at the back of the line, `remove_follower(unit)` takes it out |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
-| Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
+| Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `use_ability_at(ability, cell)`, `end_turn()`; set `auto_play_party = false` |
 | CombatManager | UI / combat view | `EventBus.fighters_joined(fighters)` when fighters enter a fight under way, such as a boss's adds, already in `turn_order()` |
 | CombatManager | UI / combat view / visuals | `EventBus.form_changed(actor, form)` when a fighter takes another class sheet mid-fight, such as the boss's next form, for its change animation |
 | Audio #15 | AudioManager | drop files at `res://audio/music/<key>.ogg` / `res://audio/sfx/<key>.ogg` |

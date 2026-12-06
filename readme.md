@@ -82,7 +82,7 @@ Every binding is an input action in `project.godot`, so all of it rebinds in one
 | Confirm | Space or Enter | A |
 | Cancel, or disarm an armed ability | Backspace or right click | B |
 | Pause | Escape | Start |
-| Rotate the camera 90 degrees | Q and E | the shoulder buttons |
+| Rotate the camera 90 degrees, including while walking | Q and E | the shoulder buttons |
 | Zoom | the mouse wheel, or `=` and `-` | the triggers |
 
 In exploration the movement keys do nothing yet: they emit a movement intent that nothing
@@ -107,17 +107,18 @@ the rest of the fight and comes back healed when it ends; an enemy at 0 HP is go
 good. Lose the whole party and the game-over screen retries the same encounter from the
 snapshot taken when it began. Beat the boss and you win.
 
-The three party characters, from
+The four party characters, from
 [`group-project/entities/stats/`](group-project/entities/stats/) and
 [`group-project/combat/abilities/`](group-project/combat/abilities/):
 
-| | HP | Armor | Move | Action | Bonus action |
+| | HP | Armor | Move | Action | Other ability |
 |---|---|---|---|---|---|
 | Hero (Fighter) | 24 | 4 | 5 | Sword, 2d6+STR, adjacent only | Health Potion, 2d6 on himself, twice per dungeon |
 | Rook (Archer) | 16 | 2 | 6 | Bow, 2d4+DEX, out to 10 cells | Health Potion, once per dungeon |
-| Mira (mage stats) | 12 | 0 | 4 | Zap, 1d10+INT, out to 8 cells | Fireball, 8d6+INT over a 3x3, once per dungeon |
+| Mira (Healer) | 14 | 1 | 4 | Smite, 1d8+INT, out to 5 cells | Mend, 2d4+INT, bonus action, three times per dungeon |
+| Vella (Mage) | 12 | 0 | 4 | Zap, 1d10+INT, out to 8 cells | Fireball, 8d6+INT against enemies in a 3×3, both actions, once per dungeon |
 
-Use the Hero's armor to close into melee while Rook and Mira attack from farther back.
+Use the Hero's armor to close into melee while Rook, Mira, and Vella attack from farther back.
 Save the single use of Fireball for a cluster of enemies. Health Potion uses a bonus
 action, so the Hero and Rook can still attack on a turn when they heal. Limited ability
 uses refill when `PartyManager` loads a dungeon.
@@ -225,12 +226,12 @@ flowchart TB
   WE -->|"encounter_started"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
-  HUD -->|"move_current(cell)<br/>use_ability(ability, target)"| CM["CombatManager"]
+  HUD -->|"move_current(cell)<br/>use_ability(ability, target) / use_ability_at(ability, cell)"| CM["CombatManager"]
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
   CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
   CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
-  CQ -->|"fighter_moved(path)<br/>ability_resolving / ability_used / ability_resolved"| EB
+  CQ -->|"fighter_moved(path)<br/>ability_rolled / ability_resolving<br/>ability_used / ability_area_used / ability_resolved"| EB
   CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
   HIT --> HF
   HIT --> CVS
@@ -276,7 +277,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `5ba05da` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `9454156` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

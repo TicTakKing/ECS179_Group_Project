@@ -4,7 +4,7 @@ extends Node
 ## Steps go through UnitMover, so a follower faces, tweens and keeps the grid's occupancy the same way a walk does
 ## No regroup after combat, since fights happen off the map and nothing in the world moves during one
 
-const LOCK_REASON := &"party_follow"
+const LOCK_REASON := InputController.FOLLOW_LOCK
 ## Beats a catch-up may run, so followers that can't settle still give input back
 const MAX_BEATS := 64
 

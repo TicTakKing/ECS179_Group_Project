@@ -25,6 +25,7 @@ func _init(bus: Node, main: Node, paced := true) -> void:
 	bus.turn_started.connect(_on_turn_started)
 	bus.fighter_moved.connect(_on_fighter_moved)
 	bus.ability_used.connect(_on_ability_used)
+	bus.ability_area_used.connect(_on_ability_area_used)
 	bus.fighters_joined.connect(_on_fighters_joined)
 	bus.form_changed.connect(_on_form_changed)
 	bus.combat_ended.connect(func(won: bool) -> void: stepped.emit({"kind": "end", "won": won}))
@@ -178,3 +179,8 @@ func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 		"hp_before": hp_before,
 		"hp_after": target.data.hp,
 	})
+
+
+func _on_ability_area_used(actor: Node, _cell: Vector2i, ability: Resource, impacts: Array) -> void:
+	for impact in impacts:
+		_on_ability_used(actor, impact["target"], ability, impact["amount"])

@@ -14,6 +14,7 @@ extends Node
 
 const MAIN := preload("res://common/scenes/main.tscn")
 const BOW: AbilityData = preload("res://combat/abilities/bow.tres")
+const FIREBALL: AbilityData = preload("res://combat/abilities/fireball.tres")
 const SWORD: AbilityData = preload("res://combat/abilities/sword.tres")
 const POTION: AbilityData = preload("res://combat/abilities/health_potion.tres")
 ## A fight that stalls would otherwise hang the run forever.
@@ -59,6 +60,7 @@ func _ready() -> void:
 	await _check_end_turn()
 	if await _wait_for_player_turn():
 		await _check_targeting()
+		await _check_fireball()
 	_finish()
 
 
@@ -636,9 +638,116 @@ func _check_targeting() -> void:
 		"nothing holds the keyboard during the finishing animations (got %s)" % _focus_name())
 
 
-## An ability aimed at an enemy must not land on an ally, and one aimed at yourself must
-## not land on anyone else. `AbilityCommand` checks neither, so if the HUD resolved a cell
-## to whoever happened to be standing on it, an armed sword would hit a party member.
+func _check_fireball() -> void:
+	print("-- target an empty cell with Fireball")
+	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while GameManager.is_state(GameManager.State.COMBAT) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not GameManager.is_state(GameManager.State.EXPLORATION):
+		_fail("the first encounter must finish before checking Fireball")
+		return
+	var member := CharacterDefinition.find(&"vella").create_member()
+	member.stats = member.stats.duplicate() as CharacterStats
+	member.stats.dexterity = 100
+	PartyManager.add_member(member)
+	EventBus.encounter_started.emit(EncounterData.pack(&"splash_probe", [
+		EncounterData.SLIME_CHARACTER, EncounterData.SLIME_CHARACTER, EncounterData.SLIME_CHARACTER,
+	]).to_dict())
+	deadline = Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	var mage: Character = null
+	while Time.get_ticks_msec() < deadline and GameManager.is_state(GameManager.State.COMBAT):
+		await get_tree().process_frame
+		var actor := _hero()
+		if actor == null or not actor.is_player_side:
+			continue
+		if actor.data.id == &"vella":
+			mage = actor
+			break
+		_combat.end_turn()
+	if mage == null:
+		_fail("the mage must get a turn before Fireball can be checked")
+		return
+	var defenders: Array[Character] = []
+	var ally: Character = null
+	for actor: Character in _combat.turn_order():
+		if not actor.is_player_side:
+			defenders.append(actor)
+		elif actor != mage:
+			ally = actor
+	if ally == null or defenders.size() != 3:
+		_fail("the Fireball test needs an ally and three enemies")
+		return
+	var center := Vector2i(3, 0)
+	var wall := Vector2i(1, 0)
+	mage.cell = Vector2i.ZERO
+	ally.cell = center + Vector2i.UP
+	defenders[0].cell = center + Vector2i.DOWN
+	defenders[1].cell = center + Vector2i.ONE
+	defenders[2].cell = center + Vector2i(0, 2)
+	for defender in defenders:
+		defender.data.hp = 100
+	var ally_hp := ally.data.hp
+	var fireball_button: AbilityButton = null
+	for button in _buttons():
+		if button.ability == FIREBALL:
+			fireball_button = button
+	if fireball_button == null:
+		_fail("the mage's Fireball button must be visible")
+		return
+	fireball_button.emit_signal("pressed")
+	var grid := Pathfinder.get_grid()
+	grid.set_terrain(wall, TileType.Id.WALL)
+	_click_floor(center)
+	_expect(_hud.hover_text() == "Fireball: line of sight blocked" and _bar().armed == FIREBALL,
+		"a wall between the mage and the center refuses the cast and leaves it armed")
+	_expect(mage.data.uses_left[FIREBALL] == 1 and mage.has_action and mage.has_bonus_action,
+		"a blocked cast spends nothing")
+	grid.set_terrain(wall, TileType.Id.FLOOR)
+	var rolls: Array[Roll] = []
+	var on_roll := func(actor: Node, ability: Resource, roll: Roll) -> void:
+		if actor == mage and ability == FIREBALL:
+			rolls.append(roll)
+	var impact_frames: Array[int] = []
+	var on_hit := func(actor: Node, _target: Node, ability: AbilityData, _amount: int) -> void:
+		if actor == mage and ability == FIREBALL:
+			impact_frames.append(Engine.get_process_frames())
+	EventBus.ability_rolled.connect(on_roll)
+	_combat.animator.hit_landed.connect(on_hit)
+	_click_floor(center)
+	EventBus.ability_rolled.disconnect(on_roll)
+	_expect(rolls.size() == 1, "a real click on the empty center rolls Fireball once")
+	if rolls.size() == 1:
+		for i in 2:
+			var defender := defenders[i]
+			_expect(defender.data.hp == 100 - defender.data.stats.damage_taken(rolls[0].total),
+				"enemy %d in the splash takes the same roll through its own armor" % (i + 1))
+	_expect(ally.data.hp == ally_hp and defenders[2].data.hp == 100,
+		"adjacent allies and enemies outside the area are unharmed")
+	_expect(not mage.has_action and not mage.has_bonus_action and mage.data.uses_left[FIREBALL] == 0
+		and _bar().armed == null,
+		"the cast spends both actions and one use, then disarms")
+	deadline = Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while _combat.animator.is_playing() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	_combat.animator.hit_landed.disconnect(on_hit)
+	_expect(impact_frames.size() == 2 and impact_frames[0] == impact_frames[1],
+		"one cast animation lands feedback for both enemies on the same frame")
+
+
+func _click_floor(cell: Vector2i) -> void:
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	var pointer := IsoMetrics.camera_to_screen(
+		camera.unproject_position(IsoMetrics.cell_to_world(cell)), viewport.get_visible_rect().size
+	)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = pointer
+	click.pressed = true
+	viewport.push_input(click, true)
+
+
+## The HUD filters single-fighter targets by side before handing them to the command.
 func _check_target_sides() -> void:
 	print("-- a cell resolves to a target the ability will accept")
 	var hero := _hero()

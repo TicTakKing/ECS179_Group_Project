@@ -655,6 +655,70 @@ func _check_camera_routing() -> void:
 	_tap_action(&"camera_zoom_out")
 	await get_tree().process_frame
 
+	await _check_camera_rotation_while_walking(main, controller, rig)
 	main.queue_free()
 	await get_tree().process_frame
 	_expect(not is_instance_valid(main), "main is cleanly freed after camera routing check")
+
+
+func _check_camera_rotation_while_walking(
+	main: Node, controller: InputController, rig: CameraRig
+) -> void:
+	var mover := main.get_node(^"World/UnitMover") as UnitMover
+	var hero := main.get_node(^"World/Characters/Hero") as Billboard
+	var dungeon := DungeonData.new()
+	for y in 16:
+		for x in 16:
+			dungeon.walkable_cells.append(Vector2i(x, y))
+	dungeon.player_spawn = Vector2i(2, 2)
+	dungeon.boss_cell = Vector2i(15, 15)
+	GameManager.load_dungeon(dungeon)
+	mover.seconds_per_step = 0.25
+	var destination := Vector2i(10, 2)
+	_expect(mover.walk(hero, destination), "hero starts a real walk on the test dungeon")
+	if not controller.active_locks().has(InputController.WALK_LOCK):
+		_fail("the real walk did not acquire its input lock")
+		return
+
+	var clicks: Array[Vector2i] = []
+	controller.cell_selected.connect(func(cell: Vector2i) -> void: clicks.append(cell))
+	controller.lock(PartyFollow.LOCK_REASON)
+	_tap_camera_key(KEY_E)
+	await get_tree().process_frame
+	_expect(rig.yaw_steps == 1 and rig.is_rotating(), "E rotates with hero and follower locks held")
+	_click_screen(get_viewport().get_visible_rect().size * 0.5)
+	_expect(await _await_yaw_landing(rig), "E rotation finishes before the walk ends")
+	_expect(controller.active_locks() == [UnitMover.LOCK_REASON, PartyFollow.LOCK_REASON],
+		"yaw releases only its own lock")
+	_click_screen(get_viewport().get_visible_rect().size * 0.5)
+
+	controller.lock(&"test_transition")
+	_tap_camera_key(KEY_Q)
+	await get_tree().process_frame
+	_expect(rig.yaw_steps == 1 and not rig.is_rotating(), "transition lock still blocks Q during a walk")
+	controller.release(&"test_transition")
+	_tap_camera_key(KEY_Q)
+	await get_tree().process_frame
+	_expect(rig.yaw_steps == 0 and rig.is_rotating(), "Q rotates again with only movement locks held")
+
+	var deadline := Time.get_ticks_msec() + 4000
+	while controller.active_locks().has(InputController.WALK_LOCK) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	_expect(hero.cell == destination and controller.active_locks() == [PartyFollow.LOCK_REASON],
+		"the hero finishes the original walk and leaves the follower lock held")
+	_tap_camera_key(KEY_E)
+	await get_tree().process_frame
+	_expect(rig.yaw_steps == 1 and rig.is_rotating(), "E rotates with only the follower lock held")
+	_click_screen(get_viewport().get_visible_rect().size * 0.5)
+	_expect(await _await_yaw_landing(rig), "rotation finishes while the follower lock remains")
+	controller.release(PartyFollow.LOCK_REASON)
+	_expect(not controller.is_locked(), "releasing the follower lock unlocks input")
+	_expect(clicks.is_empty(), "destination clicks stay blocked during the walk")
+
+
+func _tap_camera_key(keycode: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = keycode
+		event.pressed = pressed
+		Input.parse_input_event(event)

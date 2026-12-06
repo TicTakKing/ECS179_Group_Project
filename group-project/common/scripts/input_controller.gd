@@ -76,6 +76,10 @@ const STICK_STEP_RELEASE: float = 0.35
 ## the UI's focus away from somebody playing with a mouse.
 const PAD_WAKE_PUSH: float = 0.5
 
+## Movement blocks new world input, but the camera can still rotate while it plays.
+const WALK_LOCK := &"unit_mover"
+const FOLLOW_LOCK := &"party_follow"
+
 ## Height of the plane cursor rays are intersected against. Zero is the grid floor.
 @export var pick_plane_height: float = 0.0
 
@@ -296,6 +300,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
+	if event.is_action_pressed(&"camera_rotate_left") or event.is_action_pressed(&"camera_rotate_right"):
+		if _can_rotate_camera():
+			camera_rotate_requested.emit(-1 if event.is_action_pressed(&"camera_rotate_left") else 1)
+			get_viewport().set_input_as_handled()
+		return
+
 	if is_locked():
 		return
 
@@ -345,11 +355,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if event.is_action_pressed(&"camera_rotate_left"):
-		camera_rotate_requested.emit(-1)
-	elif event.is_action_pressed(&"camera_rotate_right"):
-		camera_rotate_requested.emit(1)
-	elif event.is_action_pressed(&"camera_zoom_in"):
+	if event.is_action_pressed(&"camera_zoom_in"):
 		camera_zoom_requested.emit(1)
 	elif event.is_action_pressed(&"camera_zoom_out"):
 		camera_zoom_requested.emit(-1)
@@ -434,10 +440,22 @@ func _handle_pause() -> bool:
 
 
 func _accepts_world_input() -> bool:
+	return not is_locked() and _has_world_focus()
+
+
+func _can_rotate_camera() -> bool:
+	if not _has_world_focus():
+		return false
+	for reason in _locks:
+		if reason != WALK_LOCK and reason != FOLLOW_LOCK:
+			return false
+	return true
+
+
+func _has_world_focus() -> bool:
 	var viewport := get_viewport()
 	return (
-		not is_locked()
-		and (context == Context.EXPLORATION or context == Context.COMBAT)
+		(context == Context.EXPLORATION or context == Context.COMBAT)
 		and (viewport == null or viewport.gui_get_focus_owner() == null)
 	)
 

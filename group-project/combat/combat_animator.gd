@@ -56,6 +56,8 @@ func _connect_bus() -> void:
 		EventBus.ability_resolving.connect(_on_ability_resolving)
 	if not EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.connect(_on_ability_used)
+	if not EventBus.ability_area_used.is_connected(_on_ability_area_used):
+		EventBus.ability_area_used.connect(_on_ability_area_used)
 	if not EventBus.ability_resolved.is_connected(_on_ability_resolved):
 		EventBus.ability_resolved.connect(_on_ability_resolved)
 	if not EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -73,6 +75,8 @@ func _disconnect_bus() -> void:
 		EventBus.ability_resolving.disconnect(_on_ability_resolving)
 	if EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.disconnect(_on_ability_used)
+	if EventBus.ability_area_used.is_connected(_on_ability_area_used):
+		EventBus.ability_area_used.disconnect(_on_ability_area_used)
 	if EventBus.ability_resolved.is_connected(_on_ability_resolved):
 		EventBus.ability_resolved.disconnect(_on_ability_resolved)
 	if EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -129,10 +133,25 @@ func _on_ability_resolved(actor: Node, target: Node) -> void:
 
 
 func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int) -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or not _is_valid_actor(actor):
 		return
-	if not _is_valid_actor(actor):
+	var impact := _capture_impact(target, amount)
+	if impact["delta"] == 0 and actor is Character and (actor as Character).is_knocked_out():
 		return
+	var aim: Variant = target.get("cell") if is_instance_valid(target) and target != actor and "cell" in target else null
+	_enqueue_ability(actor, aim, ability, [impact])
+
+
+func _on_ability_area_used(actor: Node, cell: Vector2i, ability: Resource, results: Array) -> void:
+	if not is_inside_tree() or not _is_valid_actor(actor):
+		return
+	var impacts: Array[Dictionary] = []
+	for result in results:
+		impacts.append(_capture_impact(result["target"], result["amount"]))
+	_enqueue_ability(actor, cell, ability, impacts)
+
+
+func _capture_impact(target: Node, amount: int) -> Dictionary:
 	var impact_delta := 0
 	var lethal := false
 	var character := target as Character
@@ -140,17 +159,16 @@ func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 		var hp := character.data.hp
 		impact_delta = hp - character.ability_impact_hp_before
 		lethal = hp == 0
-	if impact_delta == 0 and actor is Character and (actor as Character).is_knocked_out():
-		return
+	return {"target": target, "amount": amount, "delta": impact_delta, "lethal": lethal}
 
+
+func _enqueue_ability(actor: Node, aim: Variant, ability: Resource, impacts: Array[Dictionary]) -> void:
 	_enqueue({
 		"kind": &"ability",
 		"actor": actor,
-		"target": target,
+		"aim": aim,
 		"ability": ability as AbilityData,
-		"amount": amount,
-		"impact_delta": impact_delta,
-		"lethal": lethal,
+		"impacts": impacts,
 	})
 
 
@@ -324,22 +342,21 @@ func _play_move(item: Dictionary, my_epoch: int) -> void:
 
 func _play_ability(item: Dictionary, my_epoch: int) -> void:
 	var actor := _active_actor
-	var target: Node = item["target"] if is_instance_valid(item["target"]) else null
 	var ability: AbilityData = item["ability"] as AbilityData
-	var amount: int = int(item["amount"])
 	if not _can_animate_actor(actor, my_epoch):
 		if my_epoch == _epoch:
-			_present_impact(item)
+			_present_impacts(item["impacts"])
 		return
 	var land_hit := func() -> void:
-		_present_impact(item)
-		hit_landed.emit(actor, target if is_instance_valid(target) else null, ability, amount)
+		_present_impacts(item["impacts"])
+		for impact in item["impacts"]:
+			var target: Node = impact["target"] if is_instance_valid(impact["target"]) else null
+			hit_landed.emit(actor, target, ability, impact["amount"])
 
-	if target != null and is_instance_valid(target) and target != actor and "cell" in actor and "cell" in target:
+	if item["aim"] is Vector2i and "cell" in actor:
 		var actor_cell: Variant = actor.get("cell")
-		var target_cell: Variant = target.get("cell")
-		if actor_cell is Vector2i and target_cell is Vector2i:
-			var dir := _cardinal_dir((target_cell as Vector2i) - (actor_cell as Vector2i))
+		if actor_cell is Vector2i:
+			var dir := _cardinal_dir((item["aim"] as Vector2i) - (actor_cell as Vector2i))
 			if dir != Vector2i.ZERO and actor.has_method(&"face"):
 				actor.face(dir)
 
@@ -368,19 +385,20 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 	)
 	# A departed or interrupted attacker can no longer swing, but its resolved hit still took HP.
 	if my_epoch == _epoch:
-		_present_impact(item)
+		_present_impacts(item["impacts"])
 
 
-func _present_impact(item: Dictionary) -> void:
-	var delta: int = item["impact_delta"]
-	if delta == 0:
-		return
-	item["impact_delta"] = 0
-	if not is_instance_valid(item["target"]):
-		return
-	var target := item["target"] as Character
-	if _is_valid_actor(target):
-		target.ability_impact_presented.emit(delta, item["lethal"])
+func _present_impacts(impacts: Array[Dictionary]) -> void:
+	for impact in impacts:
+		var delta: int = impact["delta"]
+		if delta == 0:
+			continue
+		impact["delta"] = 0
+		if not is_instance_valid(impact["target"]):
+			continue
+		var target := impact["target"] as Character
+		if _is_valid_actor(target):
+			target.ability_impact_presented.emit(delta, impact["lethal"])
 
 
 func _play_visual_ability(

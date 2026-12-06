@@ -329,8 +329,17 @@ func _on_cell_selected(cell: Vector2i) -> void:
 		combat.move_current(cell)
 		_after_command()
 		return
+	if armed.target == AbilityData.Target.CELL:
+		if combat.use_ability_at(armed, cell):
+			_ability_bar.disarm()
+			_on_combat_state_changed()
+		else:
+			_hovered = cell
+			_hover_info = {}
+			_refresh_hover()
+		return
 	var target := _target_for(armed, cell)
-	if target == null and armed.target != AbilityData.Target.CELL:
+	if target == null:
 		_hovered = cell
 		_hover_info = {}
 		_refresh_hover()
@@ -454,6 +463,18 @@ func _refresh_hover() -> void:
 
 func _armed_hover_readout(armed: AbilityData, cell: Vector2i) -> Array:
 	var ability_name: String = armed.display_name if armed.display_name != "" else String(armed.id)
+	if armed.target == AbilityData.Target.CELL:
+		var actor := _live_actor()
+		if actor == null or not Pathfinder.is_walkable(cell):
+			return ["%s: choose a floor cell" % ability_name, &"Unavailable"]
+		if not armed.in_range(actor.cell, cell):
+			return ["%s: out of range" % ability_name, &"Unavailable"]
+		if not armed.reaches(actor.cell, cell, Pathfinder):
+			return ["%s: line of sight blocked" % ability_name, &"Unavailable"]
+		var combat := _live_combat()
+		if combat != null and combat.can_target_cell(armed, cell):
+			return ["%s: cast here" % ability_name, &"TooltipName"]
+		return ["%s: unavailable" % ability_name, &"Unavailable"]
 	var target := _target_for(armed, cell)
 	if target != null:
 		return ["%s -> %s" % [ability_name, _character_label(target)], &"TooltipName"]
@@ -477,8 +498,6 @@ func _armed_hover_readout(armed: AbilityData, cell: Vector2i) -> Array:
 			if not armed.reaches(actor.cell, cell, Pathfinder):
 				return ["%s: line of sight blocked" % ability_name, &"Unavailable"]
 		return ["%s: invalid target" % ability_name, &"Unavailable"]
-	if armed.target == AbilityData.Target.CELL:
-		return ["%s: pick a cell" % ability_name, &"Figures"]
 	return ["%s: no fighter here" % ability_name, &"Figures"]
 
 

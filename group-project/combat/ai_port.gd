@@ -28,10 +28,10 @@ static func build_turn(actor: Character, foes: Array[Character], allies: Array[C
 		acted = true
 	# The action goes first, so a bonus planned on the same target lands after it
 	if plan.action != null:
-		queue.push(AbilityCommandScript.new(actor, plan.action_target, plan.action))
+		queue.push(AbilityCommandScript.new(actor, plan.action_target, plan.action, null, foes))
 		acted = true
 	if plan.bonus != null:
-		queue.push(AbilityCommandScript.new(actor, plan.bonus_target, plan.bonus))
+		queue.push(AbilityCommandScript.new(actor, plan.bonus_target, plan.bonus, null, foes))
 		acted = true
 	if not acted:
 		queue.push(WaitCommandScript.new(actor))

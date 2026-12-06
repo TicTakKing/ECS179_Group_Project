@@ -26,7 +26,7 @@ signal step_taken(unit: Node, cell: Vector2i)
 signal move_finished(unit: Node, cell: Vector2i)
 
 const MARKER_SHADER := preload("res://common/shaders/selection_marker.gdshader")
-const LOCK_REASON := &"unit_mover"
+const LOCK_REASON := InputController.WALK_LOCK
 
 ## Seconds a unit takes to cross one cell, defaulted to the figure `Character` steps a
 ## combat move with, so one speed is agreed in one place (`CellStep.SECONDS_PER_STEP`).
