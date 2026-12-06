@@ -168,6 +168,8 @@ func _check_exploration_projection(world: Node) -> void:
 	var camera := rig.get_node(^"Camera3D") as Camera3D
 	var hero := world.get_node(^"Characters/Hero") as ExplorationCharacter
 	var artwork := hero.get_node(^"Artwork") as AnimatedSprite2D
+	var material := artwork.material as ShaderMaterial
+	var tiles := world.get_node(^"TileController") as TileController
 	var original_yaw := rig.yaw_steps
 	var viewport_size := get_viewport().get_visible_rect().size
 	for step in range(CameraRig.YAW_STEPS):
@@ -177,6 +179,36 @@ func _check_exploration_projection(world: Node) -> void:
 		var expected := IsoMetrics.camera_to_screen(camera.unproject_position(hero.global_position), viewport_size)
 		_expect_true("hero art stays pinned after quarter turn %d" % step,
 			artwork.visible and artwork.position.is_equal_approx(expected.round()))
+		var view_direction := camera.global_basis.z.normalized()
+		var toward := Vector2i(roundi(view_direction.x), roundi(view_direction.z))
+		var front_cell := hero.cell + toward
+		var back_cell := hero.cell - toward
+		var front_terrain := tiles.model.terrain_at(front_cell)
+		var back_terrain := tiles.model.terrain_at(back_cell)
+		tiles.model.set_terrain(front_cell, TileType.Id.WALL)
+		tiles.model.set_terrain(back_cell, TileType.Id.WALL)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var anchor: Vector3 = material.get_shader_parameter(&"anchor")
+		var pixel_down: Vector3 = material.get_shader_parameter(&"pixel_down")
+		var ray: Vector3 = material.get_shader_parameter(&"toward_camera")
+		var walls: PackedVector3Array = material.get_shader_parameter(&"wall_cells")
+		var wall_count: int = material.get_shader_parameter(&"wall_count")
+		var front_wall := IsoMetrics.cell_to_world(front_cell, 1)
+		var back_wall := IsoMetrics.cell_to_world(back_cell, 1)
+		var sampled := walls.slice(0, wall_count)
+		var lower_body := anchor - pixel_down * 4.0
+		var upper_body := anchor - pixel_down * 24.0
+		var front_box := AABB(front_wall - Vector3(0.5, 1.0, 0.5), Vector3.ONE)
+		var back_box := AABB(back_wall - Vector3(0.5, 1.0, 0.5), Vector3.ONE)
+		_expect_true("foreground wall masks only the covered sprite pixels at yaw %d" % step,
+			sampled.has(front_wall)
+			and front_box.intersects_ray(lower_body, ray) != null
+			and front_box.intersects_ray(upper_body, ray) == null)
+		_expect_true("background wall does not cover the sprite at yaw %d" % step,
+			sampled.has(back_wall) and back_box.intersects_ray(lower_body, ray) == null)
+		tiles.model.set_terrain(front_cell, front_terrain)
+		tiles.model.set_terrain(back_cell, back_terrain)
 	rig.yaw_steps = original_yaw
 
 
