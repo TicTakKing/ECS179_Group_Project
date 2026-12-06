@@ -385,7 +385,8 @@ func _test_character_definitions() -> void:
 				"entities/characters/%s.tres loads with a name and a class" % id)
 	_check(CharacterDefinition.find(&"nobody") == null, "an unknown id has no definition")
 	var rook := CharacterDefinition.find(&"rook").create_member()
-	_check(rook.display_name == "Rook" and rook.hp == rook.max_hp and rook.portrait == null, "create_member builds a fresh unit")
+	_check(rook.display_name == "Rook" and rook.hp == rook.max_hp and rook.portrait == CharacterDefinition.find(&"rook").portrait,
+			"create_member builds a fresh unit with the character's portrait")
 	party.reset()
 	_check(party.members[0].id == &"hero" and party.members[0].stats == CharacterDefinition.find(&"hero").stats,
 			"the starting party comes from hero.tres")

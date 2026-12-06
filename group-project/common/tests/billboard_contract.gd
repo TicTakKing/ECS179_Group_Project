@@ -34,7 +34,7 @@ const CASES: Array[Dictionary] = [
 var _failures: int = 0
 
 
-const ARCHER_FRAMES: String = "res://common/assets/characters/archer/archer_frames.tres"
+const ARCHER_FRAMES: String = "res://common/assets/characters/archer/sprite_sheets/archer_frames.tres"
 
 
 func _ready() -> void:

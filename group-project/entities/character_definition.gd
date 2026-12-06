@@ -20,6 +20,8 @@ const FOLDER := "res://entities/characters/%s.tres"
 @export var display_name: String = ""
 ## Face for the pause menu and dialogue box. Leave empty until the art exists; the frame stays blank.
 @export var portrait: Texture2D
+## All animations for the character- an inherited scene of entities/visuals/character_visual.tscn
+@export var visual: PackedScene
 ## Class sheet: stats, abilities and their uses.
 @export var stats: CharacterStats
 
@@ -36,4 +38,5 @@ static func find(character_id: StringName) -> CharacterDefinition:
 func create_member() -> PartyMemberData:
 	var member := PartyMemberData.new(id, display_name, stats)
 	member.portrait = portrait
+	member.visual = visual
 	return member

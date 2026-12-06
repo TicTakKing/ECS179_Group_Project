@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://y0ccyq8noirp"
-path="res://.godot/imported/arrow.png-7f656e76e07a923c1995e4682fc27696.ctex"
+uid="uid://dkf404lwkiu3e"
+path="res://.godot/imported/hero_big_attack.png-fc6a5b53b178cef8756cdfbccfcbcb1c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://common/assets/characters/archer/arrow.png"
-dest_files=["res://.godot/imported/arrow.png-7f656e76e07a923c1995e4682fc27696.ctex"]
+source_file="res://common/assets/characters/hero/sprite_sheets/hero_big_attack.png"
+dest_files=["res://.godot/imported/hero_big_attack.png-fc6a5b53b178cef8756cdfbccfcbcb1c.ctex"]
 
 [params]
 
