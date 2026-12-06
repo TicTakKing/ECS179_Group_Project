@@ -1,0 +1,133 @@
+class_name CharacterVisuals
+extends Node3D
+
+## A signal for a non-looping animation like attack, hurt, or death
+signal animation_finished(anim: StringName)
+## A signal for the exact moment in an animation where an attack hits (called in the AnimationPlayer itself)
+signal hit
+
+## Constant which determines what direction the character is facing.
+const FACING := {
+Vector2i(0, 1): &"down",
+Vector2i(-1, 0): &"left",
+Vector2i(1, 0): &"right",
+Vector2i(0, -1): &"up",
+}
+
+## Animations which play then fall back to idle
+const ONE_SHOTS: Array[StringName] = [&"attack", &"hurt"]
+
+## Defaults to idle_down
+var state: StringName = &"idle"
+var facing: StringName = &"down"
+
+var _last_hp: int = -1
+
+@onready var sprite: IsoSprite3D = $IsoSprite3D
+@onready var player: AnimationPlayer = $AnimationPlayer
+
+
+func _ready() -> void:
+	# connects signal
+	player.animation_finished.connect(_on_player_finished)
+	play(state, facing)
+
+func play(new_state: StringName, new_facing: StringName = facing) -> void:
+	state = new_state
+	facing = new_facing
+	if not is_node_ready():
+		return # _ready() plays whatever was asked for before the scene was in the tree.
+	var wanted := find(state, facing)
+	if wanted.is_empty():
+		wanted = anim_name(state, facing)
+		push_warning("%s has no animation '%s'" % [owner_name(), wanted])
+		# Anyone awaiting this one-shot must not hang. Deferred, because the caller
+		# starts awaiting only after play() returns.
+		if state in ONE_SHOTS or state == &"death":
+			animation_finished.emit.call_deferred(wanted)
+		return
+		# A looping animation that is already playing keeps going instead of restarting.
+		# One-shots always restart, so two hits in a row both show.
+		if player.current_animation == wanted and player.is_playing() and state not in ONE_SHOTS:
+			return
+		_apply_sheet(player.get_animation(wanted))
+		player.play(wanted)
+
+
+## Turns to face a grid direction, keeping the current state.
+func face(direction: Vector2i) -> void:
+	play(state, FACING.get(direction, facing))
+
+
+## For combat: plays a one-shot and returns when that animation ends.
+## `await visuals.play_and_wait(&"attack")`
+func play_and_wait(new_state: StringName) -> void:
+	play(new_state)
+	var wanted := find(new_state, facing)
+	if wanted.is_empty():
+		wanted = anim_name(new_state, facing)
+	while true:
+		var finished: StringName = await animation_finished
+		if finished == wanted:
+			return
+
+
+## Called by a method track in the designer's attack animations, on the impact frame.
+func emit_hit() -> void:
+	hit.emit()
+
+
+## Called once by Character after it adds this scene as a child.
+func bind(character: Character) -> void:
+	character.hp_changed.connect(_on_hp_changed)
+	character.knocked_out.connect(_on_knocked_out)
+
+
+## Puts the animation's sheet on the sprite before it plays. The AnimationPlayer applies
+## tracks in their listed order, so a frame_coords track above vframes would ask for a row
+## the old sheet doesn't have, and Sprite3D refuses it until the next key.
+func _apply_sheet(anim: Animation) -> void:
+	for property: StringName in [&"texture", &"hframes", &"vframes"]:
+		var track := anim.find_track(NodePath("IsoSprite3D:%s" % property), Animation.TYPE_VALUE)
+		if track >= 0 and anim.track_get_key_count(track) > 0:
+			sprite.set(property, anim.track_get_key_value(track, 0))
+
+
+## The full name the AnimationPlayer knows `<state>_<facing>` by: "idle_down" in the
+## default library, "archer_animations/idle_down" in a library loaded from a file. Empty
+## if no library has it.
+func find(a_state: StringName, a_facing: StringName) -> StringName:
+	var bare := anim_name(a_state, a_facing)
+	if player.has_animation(bare):
+		return bare
+	for library in player.get_animation_library_list():
+		var full := StringName("%s/%s" % [library, bare])
+		if player.has_animation(full):
+			return full
+	return &""
+
+
+static func anim_name(a_state: StringName, a_facing: StringName) -> StringName:
+	return StringName("%s_%s" % [a_state, a_facing])
+
+
+func owner_name() -> String:
+	return String(get_parent().name) if get_parent() != null else String(name)
+
+
+## hp_changed also fires on setup and on heals, so only a drop counts. A drop to 0 is
+## left to knocked_out, which plays death instead.
+func _on_hp_changed(current: int, _max_hp: int) -> void:
+	if _last_hp >= 0 and current < _last_hp and current > 0:
+		play(&"hurt")
+	_last_hp = current
+
+
+func _on_knocked_out() -> void:
+	play(&"death")
+
+
+func _on_player_finished(anim: StringName) -> void:
+	if state in ONE_SHOTS:
+		play(&"idle")
+	animation_finished.emit(anim)

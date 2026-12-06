@@ -1,11 +1,8 @@
 [gd_scene format=3 uid="uid://7ehj0j2ondhr"]
 
-[ext_resource type="Script" path="res://entities/character.gd" id="1_char"]
+[ext_resource type="Script" uid="uid://bu1rgsicy11jt" path="res://entities/character.gd" id="1_char"]
 
 [node name="Character" type="Node3D" unique_id=341970074]
 script = ExtResource("1_char")
-
-
-[node name="Sprite" type="AnimatedSprite3D" parent="." unique_id=1804449204]
 
 [node name="SelectionMarker" type="MeshInstance3D" parent="." unique_id=1554917587]
