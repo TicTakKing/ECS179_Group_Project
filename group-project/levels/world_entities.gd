@@ -31,6 +31,9 @@ var _labels: Dictionary[ExplorationCharacter, Label] = {}
 var _guidance := ENCOUNTER_GUIDANCE.new()
 var _guidance_dirty := true
 var _last_ally_availability: Dictionary[Vector2i, bool] = {}
+var _tutorial_selected := false
+var _tutorial_complete := false
+var _tutorial_available := false
 
 
 func _ready() -> void:
@@ -51,8 +54,8 @@ func _ready() -> void:
 	EventBus.dialogue_finished.connect(_on_dialogue_finished)
 	EventBus.combat_ended.connect(_on_combat_ended)
 	EventBus.state_changed.connect(_on_state_changed)
-	EventBus.party_changed.connect(_mark_guidance_dirty)
-	mover.selection_changed.connect(func(_unit: Node) -> void: _mark_guidance_dirty())
+	EventBus.party_changed.connect(_update_tutorial)
+	mover.selection_changed.connect(_on_selection_changed)
 	# Placement runs before PartyFollow resets on a new grid. For a walking step,
 	# let it begin the followers' same-step movement before an encounter takes over.
 	_connect_step_listener.call_deferred()
@@ -68,8 +71,27 @@ func _connect_step_listener() -> void:
 	mover.move_finished.connect(func(_unit: Node, _cell: Vector2i) -> void: _guidance_dirty = true)
 
 
-func _mark_guidance_dirty() -> void:
+func _on_selection_changed(unit: Node) -> void:
+	if unit == hero:
+		_tutorial_selected = true
+	_update_tutorial()
+
+
+func _update_tutorial() -> void:
+	if _tutorial_selected and TUTORIAL_ALLIES.all(_party_has):
+		_tutorial_complete = true
+	mover.tutorial_movement_locked = _tutorial_available and not _tutorial_complete
 	_guidance_dirty = true
+
+
+func _check_tutorial_availability() -> void:
+	# An authored layout can omit recruits. Never lock movement on a layout
+	# where the player cannot complete the tutorial.
+	var available := _npcs.values().map(func(body: Node) -> StringName:
+		return body.get_meta(&"npc_id"))
+	_tutorial_available = TUTORIAL_ALLIES.all(func(id: StringName) -> bool:
+		return _party_has(id) or available.has(id))
+	_update_tutorial()
 
 
 func _process(_delta: float) -> void:
@@ -165,7 +187,15 @@ func _ally_availability() -> Dictionary[Vector2i, bool]:
 
 func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 	var hero_selected := mover.selected() == hero
-	var all_recruited := TUTORIAL_ALLIES.all(func(id: StringName) -> bool: return _party_has(id))
+	var all_recruited := TUTORIAL_ALLIES.all(_party_has)
+	if mover.tutorial_movement_locked:
+		var steps := PackedStringArray()
+		if not _tutorial_selected:
+			steps.append("Select %s (You)." % PartyManager.HERO.display_name)
+		if not all_recruited:
+			steps.append("Talk to nearby adventurers.\nRecruit Rook, Mira, and Vella to move.")
+		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps))
+		return
 	if not hero_selected or not all_recruited:
 		var steps := PackedStringArray()
 		if not hero_selected:
@@ -226,6 +256,7 @@ func _install_preview() -> void:
 		_encounters[second_cell] = _spawn_body(&"Encounter", second_cell, ExplorationCharacter.Art.MELEE_ENEMY)
 	_seed_encounters(0)
 	_boss = _spawn_body(&"Boss", Vector2i(18, 9), ExplorationCharacter.Art.MELEE_ENEMY)
+	_check_tutorial_availability()
 
 
 func _install(data: DungeonData) -> void:
@@ -238,6 +269,7 @@ func _install(data: DungeonData) -> void:
 		_remove_body(placeholder_enemy)
 		placeholder_enemy = null
 	if data.walkable_cells.is_empty():
+		_check_tutorial_availability()
 		return
 	_exit_cell = data.exit_cell
 
@@ -285,6 +317,7 @@ func _install(data: DungeonData) -> void:
 	_seed_encounters(data.seed_value)
 	if has_boss and _can_spawn(boss_cell):
 		_boss = _spawn_body(&"Boss", boss_cell, ExplorationCharacter.Art.MELEE_ENEMY)
+	_check_tutorial_availability()
 
 	var blocked: Dictionary[Vector2i, bool] = {}
 	for cell in _encounters:
@@ -399,7 +432,10 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 			return
 	if _npcs.has(cell):
 		_talking_to = _npcs[cell]
-		_dialogue.request_talk(_talking_to.get_meta(&"npc_id"))
+		var npc_id: StringName = _talking_to.get_meta(&"npc_id")
+		# An opening recruit must remain available if the player declines.
+		var allow_combat := not mover.tutorial_movement_locked or not TUTORIAL_ALLIES.has(npc_id)
+		_dialogue.request_talk(npc_id, allow_combat)
 		if GameManager.is_state(GameManager.State.EXPLORATION):
 			_talking_to = null
 

@@ -96,6 +96,8 @@ func _check_random_launch() -> int:
 	start.pressed.emit()
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION) and world.visible
 		and GameManager.current_dungeon == data, "Start opens the prepared dungeon")
+	if data != null:
+		await _recruit_starting_party(main, data)
 	main.queue_free()
 	await get_tree().process_frame
 	GameManager.change_state(GameManager.State.MAIN_MENU)
@@ -206,6 +208,7 @@ func _uses_hostile_art(body: ExplorationCharacter) -> bool:
 
 func _check_fallback() -> void:
 	GameManager.current_dungeon = null
+	PartyManager.reset()
 	var main := MAIN.instantiate()
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
 	loader.template = null
@@ -219,6 +222,12 @@ func _check_fallback() -> void:
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
 		and main.get_node("World").visible and GameManager.current_dungeon == null,
 		"Start reveals the authored fallback when generation has failed")
+	var world_entities := main.get_node("World/WorldEntities")
+	var fallback := DungeonData.new()
+	for cell: Vector2i in world_entities._npcs:
+		var body: ExplorationCharacter = world_entities._npcs[cell]
+		fallback.npc_spawns.append({"id": body.get_meta(&"npc_id"), "cell": cell})
+	await _recruit_starting_party(main, fallback)
 	main.queue_free()
 
 
@@ -238,12 +247,8 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	var exit_pointer := _screen_position(camera, data.exit_cell)
 	_expect(not initial_view.has_point(exit_pointer), "the exit starts beyond the initial viewport")
 	var party_follow := main.get_node("World/PartyFollow") as PartyFollow
-	_click_world(camera, data.npc_spawns[0]["cell"])
-	var dialogue := main.get_node("DialogueRunner")
-	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "a normal click opens Rook's dialogue")
-	dialogue.choose_recruit()
-	_expect(PartyManager.members.size() == 2 and party_follow.followers.size() == 1,
-		"Rook joins the party before traversal")
+	await _recruit_starting_party(main, data)
+	_expect(party_follow.followers.size() == 3, "all three recruits follow before traversal")
 	var roster := PartyManager.members.duplicate()
 	var recruit := party_follow.followers[0] if not party_follow.followers.is_empty() else null
 	for target in data.encounter_cells:
@@ -300,13 +305,33 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	GameManager.change_state(GameManager.State.MAIN_MENU)
 
 
+func _recruit_starting_party(main: Node, data: DungeonData) -> void:
+	await get_tree().process_frame
+	var camera := main.get_node("World/CameraRig/Camera3D") as Camera3D
+	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
+	var mover := main.get_node("World/UnitMover") as UnitMover
+	var dialogue := main.get_node("DialogueRunner")
+	_expect(mover.tutorial_movement_locked, "the generated floor starts with movement locked")
+	for npc in data.npc_spawns:
+		_click_world(camera, npc["cell"])
+		_expect(GameManager.is_state(GameManager.State.DIALOGUE),
+			"%s can be reached by clicking from the starting view" % npc["id"])
+		dialogue.choose_recruit()
+	_expect(PartyManager.members.size() == 4 and mover.tutorial_movement_locked,
+		"all recruits can join without walking and selection is still required")
+	_click_world(camera, hero.cell)
+	_expect(mover.selected() == hero and not mover.tutorial_movement_locked,
+		"selecting the hero after recruitment unlocks movement")
+
+
 func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: ExplorationCharacter) -> void:
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var camera := main.get_node("World/CameraRig/Camera3D") as Camera3D
 	var input := main.get_node("InputController") as InputController
 	while hero.cell != target and GameManager.current_dungeon == data \
 			and GameManager.is_state(GameManager.State.EXPLORATION):
-		var next: Variant = _visible_waypoint(camera, data, Pathfinder.find_path(hero.cell, target))
+		var grid := Pathfinder.get_grid()
+		var next: Variant = _visible_waypoint(camera, grid, mover._find_route(hero.cell, target, grid))
 		if next == null:
 			_expect(false, "there is visible floor to click on the route to %s" % target)
 			break
@@ -330,13 +355,13 @@ func _screen_position(camera: Camera3D, cell: Vector2i) -> Vector2:
 	return IsoMetrics.camera_to_screen(camera.unproject_position(IsoMetrics.cell_to_world(cell)), viewport_size)
 
 
-func _visible_waypoint(camera: Camera3D, data: DungeonData, path: Array[Vector2i]) -> Variant:
+func _visible_waypoint(camera: Camera3D, grid: GridModel, path: Array[Vector2i]) -> Variant:
 	var viewport := get_viewport().get_visible_rect().grow(-16.0)
 	for i in range(path.size() - 1, 0, -1):
 		var cell := path[i]
 		if not viewport.has_point(_screen_position(camera, cell)):
 			continue
-		if not data.npc_spawns.any(func(npc: Dictionary) -> bool: return npc["cell"] == cell):
+		if not grid.is_occupied(cell):
 			return cell
 	return null
 

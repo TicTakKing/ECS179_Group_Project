@@ -39,6 +39,7 @@ var _sections: Dictionary = {}
 var _file := ""
 ## True from play() until the talk ends, so ending twice is harmless.
 var _active := false
+var _allow_combat := true
 
 
 # -- queueing ----------------------------------------------------------------------------
@@ -75,9 +76,10 @@ func play() -> bool:
 
 ## Talk to an NPC: loads dialogue/<npc_id>.json (or dialogue/default.json) into the queue and plays it.
 ## The NPC comes from entities/characters/<npc_id>.tres.
-func request_talk(npc_id: StringName) -> void:
+func request_talk(npc_id: StringName, allow_combat := true) -> void:
 	if not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
+	_allow_combat = allow_combat
 	talk_to(npc_id)
 	if queue_file(DIALOGUE_FILE % String(npc_id)) or queue_file(DEFAULT_DIALOGUE):
 		play()
@@ -158,6 +160,10 @@ func recruit() -> void:
 
 ## The NPC attacks: ends the talk and starts a fight against them.
 func fight() -> void:
+	if not _allow_combat:
+		_end()
+		GameManager.change_state(GameManager.State.EXPLORATION)
+		return
 	var enemy := _npc
 	var enemy_id := _npc_id
 	var spec := {
@@ -259,6 +265,7 @@ func _end() -> void:
 	_npc = null
 	_npc_id = &""
 	_sections = {}
+	_allow_combat = true
 	EventBus.dialogue_finished.emit(_outcome)
 
 

@@ -64,7 +64,7 @@ func update_route(
 	var hero_name: String = PartyManager.HERO.display_name
 	if loading:
 		instructions = "Generating Floor 2..."
-	elif route.is_empty() and _exit_cell.x >= 0:
+	elif route.is_empty() and _exit_cell.x >= 0 and setup_hint.is_empty():
 		instructions = "Move %s onto Exit to Floor 2." % hero_name
 	elif target_name == "Exit to Floor 2":
 		instructions = "Follow the arrows with %s.\nStep onto Exit to Floor 2." % hero_name

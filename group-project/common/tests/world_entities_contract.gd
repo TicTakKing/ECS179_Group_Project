@@ -46,6 +46,14 @@ func run() -> void:
 	await get_tree().process_frame
 	_expect(mover.selected() == hero and guidance.route.is_empty(),
 		"selecting the hero without all three recruits keeps the trail hidden")
+	var start_cell := hero.cell
+	var locked_destination := start_cell + Vector2i.DOWN
+	_expect(tiles.model.is_walkable(locked_destination), "the movement-lock fixture can normally be entered")
+	_click(input, locked_destination)
+	await get_tree().process_frame
+	_expect(hero.cell == start_cell and not mover.is_walking(hero)
+		and not mover.walk(hero, locked_destination),
+		"the tutorial blocks click movement and direct walks before recruitment")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
@@ -72,6 +80,14 @@ func run() -> void:
 		"world markers inherit their font size and outline from the theme")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "preview Rook opens dialogue")
+	dialogue.advance()
+	dialogue.choose(1)
+	dialogue.advance()
+	dialogue.choose(1)
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
+		and world_entities._npcs.has(Vector2i(11, 6)) and _fights.is_empty(),
+		"declining a tutorial recruit keeps their conversation available")
+	_click(input, Vector2i(11, 6))
 	dialogue.choose_recruit()
 	_expect(PartyManager.members.size() == 2, "recruitment adds Rook to the party")
 	_expect(party_follow.followers.size() == 2, "recruited Rook follows the hero")
@@ -110,6 +126,7 @@ func run() -> void:
 	await get_tree().process_frame
 	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
 		"the trail appears after recruitment and selection and bends around the wall")
+	_expect(not mover.tutorial_movement_locked, "movement unlocks after completing the tutorial")
 	var ground := guidance.get_node(^"GroundTrail") as MeshInstance3D
 	_expect(ground.visible and ground.mesh != null
 		and (ground.material_override as ShaderMaterial).shader == GridOverlay.OVERLAY_SHADER,

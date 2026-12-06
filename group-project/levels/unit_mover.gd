@@ -68,6 +68,7 @@ var _party_leader: Node
 var _walks: Dictionary[int, int] = {}
 var _steps: Dictionary[int, Tween] = {}
 var _walk_id: int = 0
+var tutorial_movement_locked := false
 
 
 func _ready() -> void:
@@ -171,7 +172,8 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 		if is_controllable(unit):
 			select(null if unit == _selected else unit)
 			return
-	if not occupants.is_empty() or _selected == null or is_walking(_selected) or is_stepping(_selected):
+	if tutorial_movement_locked or not occupants.is_empty() or _selected == null \
+			or is_walking(_selected) or is_stepping(_selected):
 		return
 	if not info.get("walkable", false):
 		_show_notice(cell, "Blocked")
@@ -182,7 +184,8 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 ## Prefer an empty route. If an idle ally blocks the only route, they can make room
 ## for an intermediate step. An occupied destination still cannot be entered.
 func walk(unit: Node, to: Vector2i) -> bool:
-	if not GameManager.is_state(GameManager.State.EXPLORATION) or not is_controllable(unit) \
+	if tutorial_movement_locked or not GameManager.is_state(GameManager.State.EXPLORATION) \
+			or not is_controllable(unit) \
 			or is_walking(unit) or is_stepping(unit):
 		return false
 	var grid := Pathfinder.get_grid()
