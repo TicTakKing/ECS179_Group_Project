@@ -193,6 +193,7 @@ flowchart TB
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
+      CA["CombatAnimator<br/>walks, swings, plays hits"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 
@@ -234,7 +235,10 @@ flowchart TB
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
   CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
   CH -->|"hp_changed"| HF["HitFeedback<br/>flash, hitstop, numbers"]
-  CM -->|"turn_started<br/>combat_state_changed"| EB["EventBus"]
+  CQ -->|"fighter_moved(path)<br/>ability_used"| EB["EventBus"]
+  EB --> CA["CombatAnimator<br/>step tweens, attack anims"]
+  CA -->|"play(walk / attack / idle), face()"| CVS["CharacterVisuals"]
+  CM -->|"turn_started<br/>combat_state_changed"| EB
   EB --> HUD
   EB --> CV
   CV -->|"reachable_cells() + path + hover + turn mark"| GO["GridOverlay"]
@@ -256,7 +260,7 @@ group-project/
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
   common/scripts/cell_step.gd the one per-cell step: UnitMover and Character share it
   levels/dungeon/             stub for Alex's generator; fills DungeonData
-  combat/                     CombatManager, CombatView, HitFeedback, Battlefield, TurnQueue, CommandQueue, commands/, ai/
+  combat/                     CombatManager, CombatView, CombatAnimator, HitFeedback, Battlefield, TurnQueue, CommandQueue, commands/, ai/
   combat/abilities/*.tres     one resource per ability: cost, dice, stat, range
   entities/                   Character, Billboard, CharacterDefinition, visuals/ (CharacterVisuals, IsoSprite3D)
   entities/characters/*.tres  hero, rook, mira, vella, slime, boss

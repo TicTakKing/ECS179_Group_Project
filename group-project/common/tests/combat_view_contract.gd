@@ -692,17 +692,26 @@ func _check_damped_follow_tracks_walking_fighter() -> void:
 	actor.moves_left = 12
 	var move_dest := Vector2i(21, 0)
 	_battlefield.ensure_covers(IsoMetrics.cell_to_world(move_dest), rig.visible_tiles())
+	var animator := _combat.get_node_or_null(^"CombatAnimator") as CombatAnimator
+	var saved_anim_step: float = animator.step_seconds if animator != null else 0.0
+	if animator != null:
+		animator.step_seconds = 0.02
 	var focus_before_move: float = rig.focus.x
 	var moved_ok: bool = _combat.move_current(move_dest)
-	await get_tree().process_frame
+	var move_target_x: float = IsoMetrics.cell_to_world(move_dest).x
+	deadline = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline and rig.focus.x <= focus_before_move + 0.01:
+		await get_tree().process_frame
 	_expect(
 		moved_ok and rig.focus.x > focus_before_move + 0.01
-		and rig.focus.x < IsoMetrics.cell_to_world(move_dest).x - 0.5,
+		and rig.focus.x < move_target_x - 0.5,
 		"CombatManager.move_current past safe edge damps smoothly (%.2f)" % rig.focus.x
 	)
 	deadline = Time.get_ticks_msec() + 3000
-	while Time.get_ticks_msec() < deadline and (rig.is_panning() or not _on_screen(move_dest)):
+	while Time.get_ticks_msec() < deadline and ((animator != null and animator.is_playing()) or rig.is_panning() or not _on_screen(move_dest)):
 		await get_tree().process_frame
+	if animator != null:
+		animator.step_seconds = saved_anim_step
 	_expect(_on_screen(move_dest), "move_current destination %s settles on screen" % move_dest)
 	actor.moves_left = saved_moves
 
@@ -910,15 +919,24 @@ func _check_pause_and_terrain_preservation() -> void:
 	# `moves_left`, and a refused move would pass this check for the wrong reason.
 	actor.moves_left = roundi(actor.cell.distance_to(far_step)) + 4
 	_battlefield.ensure_covers(IsoMetrics.cell_to_world(far_step), rig.visible_tiles())
+	var animator := _combat.get_node_or_null(^"CombatAnimator") as CombatAnimator
+	var saved_anim_step: float = animator.step_seconds if animator != null else 0.0
+	if animator != null:
+		animator.step_seconds = 0.02
 	var walked: bool = _combat.move_current(far_step)
-	await get_tree().process_frame
+	var deadline := Time.get_ticks_msec() + 2000
+	while Time.get_ticks_msec() < deadline and not rig.is_panning():
+		await get_tree().process_frame
 	_expect(
 		walked and rig.is_panning() and is_equal_approx(rig.zoom, 1.25),
 		"active actor tracking and zoom still work after unpausing"
 	)
+	if animator != null:
+		animator.step_seconds = saved_anim_step
 	actor.moves_left = saved_moves
 	actor.cell = Vector2i(0, 1)
 	enemy.cell = Vector2i(0, 3)
+	EventBus.combat_state_changed.emit()
 	_view.frame_cells(_view.fighter_cells())
 	EventBus.turn_started.emit(actor)
 	await get_tree().process_frame

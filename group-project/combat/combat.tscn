@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="7_overlay"]
 [ext_resource type="Script" path="res://combat/hit_feedback.gd" id="8_hit_feedback"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
+[ext_resource type="Script" path="res://combat/combat_animator.gd" id="10_combat_animator"]
 
 [node name="Combat" type="Node3D"]
 script = ExtResource("1_combat")
@@ -58,3 +59,7 @@ fighters = NodePath("..")
 script = ExtResource("8_hit_feedback")
 fighters = NodePath("..")
 camera_rig = NodePath("../CameraRig")
+
+[node name="CombatAnimator" type="Node" parent="." node_paths=PackedStringArray("fighters") unique_id=137734514]
+script = ExtResource("10_combat_animator")
+fighters = NodePath("..")

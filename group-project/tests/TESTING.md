@@ -117,6 +117,35 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   `common/tests/hit_feedback_contract.tscn` — run
   `godot --headless --path . common/tests/hit_feedback_contract.tscn`, which exits
   non-zero on failure.
+- [x] `CombatAnimator` (`combat/combat_animator.gd`, mounted in `combat.tscn`) replays
+  `EventBus.fighter_moved` step by step along the path it is handed, facing each step and
+  holding `walk` until the last one, and plays `ability_used` as `attack` or `bigattack`
+  with `hit_landed` on the animation's `emit_hit()` method track where one exists and on
+  completion where it does not. Queued events run one at a time in FIFO order, so a move
+  and an attack emitted on the same frame do not overlap, and the actor never teleports
+  ahead of its walk. `Character.cell` stays authoritative throughout: the animator tweens
+  `position` only, and an undone move or a `combat_state_changed` that contradicts the
+  destination puts the actor back on its cell. `combat_ended`, leaving `COMBAT`, a freed
+  actor, and `hurt` / `death` interrupting an in-flight swing all drain without hanging,
+  while `PAUSE` leaves playback alone. Covered automatically by
+  `common/tests/combat_animator_contract.tscn` — run
+  `godot --headless --path . common/tests/combat_animator_contract.tscn`, which exits
+  non-zero on failure.
+- [x] The shipped `CharacterVisuals` scenes (`archer`, `hero`, `healer`, `mage`) each carry
+  one non-default `AnimationLibrary` of `<state>_<facing>` animations whose `texture`,
+  `hframes` and `vframes` keys sit at t=0 and whose `frame_coords` stay inside the sheet,
+  loop on `idle` / `walk` / `run` and not on the one-shots, over a 32x32 `body_px` and the
+  `billboard_sprite.gdshader` material; `character_visuals.tscn` itself carries no art or
+  library. At runtime a `CharacterDefinition` mounts its visual before the first
+  `hp_changed` (so setup does not read as a hit), `face()` turns without leaving `idle`,
+  `play_and_wait(&"attack")` emits `hit` and returns to `idle`, a non-lethal hit plays
+  `hurt` and a lethal one stays in `death`, and a declared one-shot that the library is
+  missing still resolves instead of hanging. Two art gaps are printed as notes rather than
+  failed: the healer's `attack_uo` typo (#106) and the archer's four `death_*` animations,
+  whose sheet tracks carry no keys (#110). Covered automatically by
+  `common/tests/visuals_contract.tscn` — run
+  `godot --headless --path . common/tests/visuals_contract.tscn`, which exits non-zero on
+  failure.
 - [x] Performance budget and Web export filter (`export_presets.cfg`, `GridRenderer`,
   `GridOverlay`, runtime `_process` hot paths, `EXPLORATION` / `COMBAT` CPU frame step
   budgets <= 16.67 ms at 60 FPS, plus 40x40 `PathGrid.reachable()` multi-unit burst and
@@ -303,6 +332,7 @@ Godot --headless --path group-project --script tests/test_ai.gd
 Godot --headless --path group-project common/tests/billboard_contract.tscn
 Godot --headless --path group-project common/tests/camera_contract.tscn
 Godot --headless --path group-project common/tests/character_placement_contract.tscn
+Godot --headless --path group-project common/tests/combat_animator_contract.tscn
 Godot --headless --path group-project common/tests/combat_view_contract.tscn
 Godot --headless --path group-project common/tests/debug_hooks_contract.tscn
 Godot --headless --path group-project common/tests/grid_contract.tscn
@@ -315,6 +345,7 @@ Godot --headless --path group-project common/tests/perf_budget_contract.tscn
 Godot --headless --path group-project common/tests/scene_contract.tscn
 Godot --headless --path group-project common/tests/transition_contract.tscn
 Godot --headless --path group-project common/tests/unit_mover_contract.tscn
+Godot --headless --path group-project common/tests/visuals_contract.tscn
 Godot --headless --path group-project ui/party/party_hud_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
 Godot --headless --path group-project ui/tests/layout_contract.tscn
