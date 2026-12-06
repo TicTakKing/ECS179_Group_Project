@@ -67,6 +67,11 @@ func _check_marked_doorways() -> void:
 	_expect(data.walkable_cells.size() == 9 and data.rooms.size() == 1,
 		"the doorway joins both regions before corridor repair")
 	_expect(data.walkable_cells == repeat.walkable_cells, "the same seeds choose the same doorway")
+	_expect(data.doorways == repeat.doorways and data.doorways.size() == 1,
+		"the opened doorway is recorded consistently")
+	for cell in data.doorways:
+		_expect(data.doorways[cell] == Vector2i.RIGHT and data.walkable_cells.has(cell),
+			"the doorway records its east/west passage axis and stays walkable")
 	_check_layout(data, image.get_size())
 
 
@@ -105,6 +110,7 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	), "the shipped template opens a marked doorway")
 
 	var tiles := main.get_node("World/TileController") as TileController
+	_check_doorway_art(tiles, data)
 	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
 	var world_entities := main.get_node("World/WorldEntities")
 	_expect(tiles.model.is_walkable(data.boss_cell) and tiles.model.occupant_at(data.player_spawn) == hero,
@@ -123,11 +129,37 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	])
 	if seed_override < 0:
 		await _walk_to_boss(main, data, hero)
+	tiles.set_model(TileController.placeholder_layout())
+	_expect(tiles.renderer.get_node_or_null("Doorways") == null,
+		"replacing the generated layout removes its doorway art")
 
 	main.queue_free()
 	await get_tree().process_frame
 	GameManager.change_state(GameManager.State.MAIN_MENU)
 	return data.walkable_cells
+
+
+func _check_doorway_art(tiles: TileController, data: DungeonData) -> void:
+	var markers := tiles.renderer.get_node_or_null("Doorways") as Node3D
+	_expect(markers != null and markers.get_child_count() == data.doorways.size()
+		and not data.doorways.is_empty(), "the visible grid has one marker per opened doorway")
+	if markers == null:
+		return
+	for cell in data.doorways:
+		var frame := markers.get_node_or_null("Door_%d_%d" % [cell.x, cell.y]) as Node3D
+		_expect(frame != null and frame.position == IsoMetrics.cell_to_world(cell)
+			and tiles.model.is_walkable(cell), "doorway art occupies the intended walkable cell")
+		if frame == null:
+			continue
+		var expected_yaw := PI / 2.0 if data.doorways[cell] == Vector2i.RIGHT else 0.0
+		_expect(is_equal_approx(frame.rotation.y, expected_yaw), "the art faces across the passage")
+		var leaf := frame.get_child(3) as MeshInstance3D
+		var material := leaf.material_override as ShaderMaterial
+		var texture := material.get_shader_parameter("albedo") as Texture2D
+		_expect(frame.is_visible_in_tree() and leaf.mesh is QuadMesh
+			and material.shader.resource_path.ends_with("/iso_mesh.gdshader")
+			and texture != null and texture.get_size() == Vector2(64, 81),
+			"the visible door leaf uses the existing artwork on a fixed world mesh")
 
 
 func _uses_hostile_art(body: ExplorationCharacter) -> bool:

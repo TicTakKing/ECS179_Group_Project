@@ -5,6 +5,8 @@ extends Resource
 @export var seed_value: int = 0
 @export var rooms: Array[Dictionary] = []
 @export var walkable_cells: Array[Vector2i] = []
+## Open doorway cell to passage axis (RIGHT for east/west, DOWN for north/south).
+@export var doorways: Dictionary[Vector2i, Vector2i] = {}
 @export var player_spawn: Vector2i = Vector2i.ZERO
 @export var encounter_cells: Array[Vector2i] = []
 @export var npc_spawns: Array[Dictionary] = []

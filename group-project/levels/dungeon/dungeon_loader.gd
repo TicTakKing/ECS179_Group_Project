@@ -98,12 +98,13 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 				door_candidates.append(cell)
 	if floor_cells.is_empty():
 		return null
-	_open_connecting_doors(floor_cells, remaining, door_candidates, bounds.size)
+	var doorways := _open_connecting_doors(floor_cells, remaining, door_candidates, bounds.size)
 	if floor_cells.size() < MIN_PLAYABLE_CELLS:
 		return null
 
 	var data := DungeonData.new()
 	data.seed_value = generation_seed
+	data.doorways = doorways
 	data.player_spawn = floor_cells[0]
 	var entrance := data.player_spawn
 	while true:
@@ -127,9 +128,10 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 func _open_connecting_doors(
 	floor_cells: Array[Vector2i], floor_lookup: Dictionary[Vector2i, bool],
 	door_candidates: Array[Vector2i], dimensions: Vector2i
-) -> void:
+) -> Dictionary[Vector2i, Vector2i]:
+	var doorways: Dictionary[Vector2i, Vector2i] = {}
 	if door_candidates.is_empty():
-		return
+		return doorways
 	var regions := DisjointSet.new(dimensions.x * dimensions.y)
 	for cell in floor_cells:
 		for direction: Vector2i in [Vector2i.LEFT, Vector2i.UP]:
@@ -153,11 +155,21 @@ func _open_connecting_doors(
 				neighbors[regions.find(_cell_index(neighbor, dimensions.x))] = true
 		if neighbors.size() < 2:
 			continue
+		doorways[door] = _door_axis(door, floor_lookup)
 		var index := _cell_index(door, dimensions.x)
 		for region in neighbors:
 			regions.union(index, region)
 		floor_cells.append(door)
 		floor_lookup[door] = true
+	return doorways
+
+
+static func _door_axis(cell: Vector2i, floor_lookup: Dictionary[Vector2i, bool]) -> Vector2i:
+	var horizontal := int(floor_lookup.has(cell + Vector2i.LEFT)) \
+		+ int(floor_lookup.has(cell + Vector2i.RIGHT))
+	var vertical := int(floor_lookup.has(cell + Vector2i.UP)) \
+		+ int(floor_lookup.has(cell + Vector2i.DOWN))
+	return Vector2i.RIGHT if horizontal >= vertical else Vector2i.DOWN
 
 
 static func _cell_index(cell: Vector2i, width: int) -> int:
