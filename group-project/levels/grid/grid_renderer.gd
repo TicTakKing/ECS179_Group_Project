@@ -31,6 +31,7 @@ extends MeshInstance3D
 
 ## The exploration camera can see beyond the edge of a generated grid when zoomed out.
 const BACKDROP_MARGIN := 4.0 * CameraRig.BOOM_LENGTH
+const SKY_BELOW_FLOOR := 6.0
 
 ## The grid being drawn. Setting it redraws.
 var model: GridModel:
@@ -77,7 +78,7 @@ func rebuild() -> void:
 		if _backdrop.visible:
 			var center := Rect2(model.rect).get_center() * IsoMetrics.CELL
 			var span := Vector2(model.rect.size) * IsoMetrics.CELL
-			_backdrop.position = Vector3(center.x, -0.1, center.y)
+			_backdrop.position = Vector3(center.x, -SKY_BELOW_FLOOR, center.y)
 			_backdrop.scale = Vector3(span.x + 2.0 * BACKDROP_MARGIN, 1.0,
 					span.y + 2.0 * BACKDROP_MARGIN)
 	_refresh_lighting_uniforms(true)

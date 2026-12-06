@@ -226,9 +226,12 @@ func _check_world() -> void:
 	_expect(grid != null and grid.rect == Rect2i(Vector2i.ZERO, IsoMetrics.VIEW_TILES),
 			"the world starts on the one-screen placeholder layout")
 	_expect(renderer.mesh != null and renderer.mesh.get_surface_count() == 1, "the renderer built a floor mesh")
-	_expect(backdrop.visible and backdrop.position.y < 0.0
+	var sky_material := backdrop.material_override as ShaderMaterial
+	_expect(backdrop.visible and backdrop.position.y < -IsoMetrics.CELL
 			and backdrop.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-			"the exploration backdrop is below the floor and does not cast shadows")
+			"the sky backdrop is separated from playable floor and does not cast shadows")
+	_expect(sky_material != null and sky_material.shader.resource_path.ends_with("dungeon_backdrop.gdshader"),
+			"the exploration backdrop uses the sky shader")
 	_expect(Pathfinder.get_grid() == grid, "grid_ready handed the grid to Pathfinder")
 	_expect(not Pathfinder.is_walkable(Vector2i(5, 6)), "placeholder walls are unwalkable")
 	_expect(grid.occupant_at(Vector2i(10, 7)) == hero, "world characters are registered where they stand")
