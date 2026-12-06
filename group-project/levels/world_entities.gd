@@ -158,7 +158,8 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 		if best_route.is_empty():
 			best_route = Pathfinder.find_path(hero.cell, _exit_cell, {}, passable_allies)
 		best_name = "Exit to Floor 2"
-	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending)
+	var suggest_recruiting := not _intro_fight_started and not _npcs.is_empty()
+	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending, suggest_recruiting)
 
 
 func _install_preview() -> void:

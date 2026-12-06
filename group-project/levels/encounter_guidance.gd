@@ -2,6 +2,7 @@ extends Node2D
 ## A short trail on the current camera view, pointing toward the next encounter.
 
 const CUE_STEPS := 6
+const FAR_ARROW_OPACITY := 0.35
 const GOLD := Color("#f6cf79")
 const SHADOW := Color("#212033")
 
@@ -29,20 +30,27 @@ func _ready() -> void:
 
 
 func update_route(
-	path: Array[Vector2i], target_name: String, exit_cell := Vector2i(-1, -1), loading := false
+	path: Array[Vector2i], target_name: String, exit_cell := Vector2i(-1, -1),
+	loading := false, suggest_recruiting := false,
 ) -> void:
 	route = path
 	_exit_cell = exit_cell
-	_panel.visible = loading or not route.is_empty() or _exit_cell.x >= 0
+	_panel.visible = loading or suggest_recruiting or not route.is_empty() or _exit_cell.x >= 0
 	visible = _panel.visible
+	var instructions := ""
 	if loading:
-		_instructions.text = "Generating Floor 2..."
-	elif route.is_empty():
-		_instructions.text = "Move Hero onto Exit to Floor 2."
+		instructions = "Generating Floor 2..."
+	elif route.is_empty() and _exit_cell.x >= 0:
+		instructions = "Move Hero onto Exit to Floor 2."
 	elif target_name == "Exit to Floor 2":
-		_instructions.text = "Follow the arrows with Hero.\nStep onto Exit to Floor 2."
-	else:
-		_instructions.text = "Follow the arrows with Hero.\nStep onto %s to fight." % target_name
+		instructions = "Follow the arrows with Hero.\nStep onto Exit to Floor 2."
+	elif not route.is_empty():
+		instructions = "Follow the arrows with Hero.\nStep onto %s to fight." % target_name
+	if suggest_recruiting and not loading:
+		var hint := "Talk to nearby adventurers.\nInvite them to join before your first fight."
+		instructions = hint if instructions.is_empty() else hint + "\n" + instructions
+	_instructions.text = instructions
+	_panel.reset_size()
 
 
 func _process(_delta: float) -> void:
@@ -87,5 +95,7 @@ func _draw() -> void:
 		var base := tip - direction * 5.0
 		var wing := direction.orthogonal() * 4.0
 		var arrow := PackedVector2Array([base + wing, tip, base - wing])
-		draw_polyline(arrow, SHADOW, 4.0)
-		draw_polyline(arrow, GOLD, 2.0)
+		var progress := float(i - 1) / (CUE_STEPS - 1)
+		var opacity := lerpf(1.0, FAR_ARROW_OPACITY, progress)
+		draw_polyline(arrow, Color(SHADOW, opacity), 4.0)
+		draw_polyline(arrow, Color(GOLD, opacity), 2.0)

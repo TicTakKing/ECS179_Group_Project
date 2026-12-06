@@ -31,6 +31,12 @@ func run() -> void:
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
 
 	GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var guidance := world_entities.get_node(^"EncounterGuidance")
+	_expect(guidance.visible and guidance._instructions.text.begins_with("Talk to nearby adventurers.")
+		and guidance._instructions.text.contains("Follow the arrows") and not guidance.route.is_empty(),
+		"the opening objective suggests recruiting before pointing toward a fight")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
@@ -81,9 +87,10 @@ func run() -> void:
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
-	var guidance := world_entities.get_node(^"EncounterGuidance")
 	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
 		"the encounter trail bends around the wall on a newly installed floor")
+	_expect(not guidance._instructions.text.contains("adventurers"),
+		"a floor without available recruits shows only the directions to the fight")
 	var blocker := party_follow.followers[0] as ExplorationCharacter
 	blocker.cell = Vector2i(1, 2)
 	mover.seconds_per_step = 0.15
