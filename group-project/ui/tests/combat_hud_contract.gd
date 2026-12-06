@@ -33,6 +33,7 @@ func _ready() -> void:
 	add_child(_main)
 	_combat = _main.get_node("Combat")
 	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.EXPLORATION)
 
 	_expect(not _hud.visible, "the HUD is not up outside combat")
 	_expect(

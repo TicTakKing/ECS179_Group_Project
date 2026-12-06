@@ -221,7 +221,7 @@ func _check_riser_faces() -> void:
 	_expect("walled edges", walls.size(), GridModel.SIDES.size(), "edges")
 
 
-## 90-degree step rotation (#77): the pivot, the lock, and where `screen_right` ends up.
+## 90-degree step rotation (#77): the pivot, the lock, and the camera's basis.
 func _check_yaw(world: Node) -> void:
 	print("camera yaw")
 	var rig := world.get_node_or_null(^"CameraRig") as CameraRig
@@ -258,8 +258,8 @@ func _check_yaw(world: Node) -> void:
 	_expect("yaw lands exactly on the step", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG, "deg")
 	await get_tree().process_frame
 	_expect_true(
-		"screen_right swings round to world -Z",
-		CameraRig.screen_right.is_equal_approx(Vector3.FORWARD)
+		"camera right swings around to world -Z",
+		camera.global_basis.x.is_equal_approx(Vector3.FORWARD)
 	)
 
 	# Round the other three steps. The pixel snap is the thing to watch: it is only exact
@@ -284,12 +284,12 @@ func _check_yaw(world: Node) -> void:
 	_expect("negative turn lands on 270 deg", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG * 3.0, "deg")
 	await get_tree().process_frame
 	_expect_true(
-		"screen_right swings round to world +Z at step 3",
-		CameraRig.screen_right.is_equal_approx(Vector3.BACK)
+		"camera right swings around to world +Z at step 3",
+		camera.global_basis.x.is_equal_approx(Vector3.BACK)
 	)
 
 	# Mid-turn snap via yaw_steps assignment (both a different step and the destination step
-	# itself) aborts the tween, releases LOCK_ROTATE, and updates screen_right immediately.
+	# itself) aborts the tween, releases LOCK_ROTATE, and updates the camera basis immediately.
 	rig.rotate_steps(1)
 	_expect_true("mid-turn snap test: turn to 0 starts", rig.is_rotating() and input.is_locked())
 	rig.yaw_steps = 2
@@ -298,8 +298,8 @@ func _check_yaw(world: Node) -> void:
 	_expect("snapping lands at step 2", rig.yaw_steps, 2, "steps")
 	_expect("rotation snaps to 180 deg", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG * 2.0, "deg")
 	_expect_true(
-		"and updates screen_right immediately on snap",
-		CameraRig.screen_right.is_equal_approx(Vector3.LEFT)
+		"and updates the camera basis immediately on snap",
+		camera.global_basis.x.is_equal_approx(Vector3.LEFT)
 	)
 
 	rig.rotate_steps(1)
@@ -312,8 +312,8 @@ func _check_yaw(world: Node) -> void:
 	_expect_true("and releases LOCK_ROTATE on destination snap", not input.is_locked())
 	_expect("rotation snaps to 270 deg on destination snap", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG * 3.0, "deg")
 	_expect_true(
-		"and updates screen_right immediately on destination snap",
-		CameraRig.screen_right.is_equal_approx(Vector3.BACK)
+		"and updates the camera basis immediately on destination snap",
+		camera.global_basis.x.is_equal_approx(Vector3.BACK)
 	)
 
 	# Disabling process_mode (as Main does on state switch) triggers NOTIFICATION_PAUSED,
@@ -326,15 +326,14 @@ func _check_yaw(world: Node) -> void:
 	_expect_true("and releases LOCK_ROTATE", not input.is_locked())
 	_expect("rotation snaps to 90 deg on pause abort", rad_to_deg(rig.rotation.y), CameraRig.YAW_STEP_DEG, "deg")
 	_expect_true(
-		"and updates screen_right immediately on pause abort",
-		CameraRig.screen_right.is_equal_approx(Vector3.FORWARD)
+		"and updates the camera basis immediately on pause abort",
+		camera.global_basis.x.is_equal_approx(Vector3.FORWARD)
 	)
 	rig.process_mode = Node.PROCESS_MODE_INHERIT
 	rig.yaw_steps = 0
 
 	# The mutation: a rig taken out of the tree mid-turn never reaches its tween callback, and
-	# a lock it kept would kill world input for the rest of the session. Also verify a
-	# non-current rig cannot overwrite CameraRig.screen_right.
+	# a lock it kept would kill world input for the rest of the session.
 	var spare := CameraRig.new()
 	var spare_camera := Camera3D.new()
 	spare_camera.name = "Camera3D"
@@ -343,16 +342,8 @@ func _check_yaw(world: Node) -> void:
 	spare.bind_input(input)
 	spare.rotate_steps(1)
 	_expect_true("a turn on a second rig takes the lock", input.is_locked())
-	_expect_true(
-		"a non-current rig does not overwrite screen_right",
-		CameraRig.screen_right.is_equal_approx(Vector3.RIGHT)
-	)
 	remove_child(spare)
 	_expect_true("and gives it back when the rig leaves mid-turn", not input.is_locked())
-	_expect_true(
-		"and leaving the tree does not overwrite screen_right either",
-		CameraRig.screen_right.is_equal_approx(Vector3.RIGHT)
-	)
 	spare.free()
 	input.free()
 

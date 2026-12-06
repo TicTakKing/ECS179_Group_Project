@@ -1,8 +1,7 @@
 ## A sprite standing on the grid: a vertical quad, sized so one artwork pixel is one
 ## artwork pixel on screen, yawing with the camera but never tilting (board item #17).
 ##
-## The upright-and-yaw-only billboard is done in `billboard_sprite.gdshader`, driven by
-## `CameraRig.screen_right`, which this pushes into the material every frame.
+## `billboard_sprite.gdshader` reads the render camera's basis to turn the quad.
 ##
 ## Deliberately not `@tool`: `mesh` and `material_override` are stored properties, so
 ## building them in the editor would serialize the generated quad, material and
@@ -138,7 +137,6 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	_material.set_shader_parameter(&"camera_right", CameraRig.screen_right)
 	_advance(delta)
 
 
@@ -180,7 +178,6 @@ func _build() -> void:
 
 	_material = ShaderMaterial.new()
 	_material.shader = load("res://common/shaders/billboard_sprite.gdshader")
-	_material.set_shader_parameter(&"camera_right", CameraRig.screen_right)
 	material_override = _material
 	ShaderLighting.apply_to(_material)
 	_apply_frame()

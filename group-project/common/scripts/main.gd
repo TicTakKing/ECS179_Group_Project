@@ -49,20 +49,10 @@ func _ready() -> void:
 	)
 
 
-## Test hooks (#38). Nothing in a normal run reaches COMBAT yet: the dialogue box that
-## would start a fight is in PR #33 and the boss cell needs the generator (#10), so a
-## tester has no way in. `Main` is the right place for these because it is already the one
-## node that owns the world, the fight and the dialogue runner between them.
-##
-## `debug_player_turns` is the one that matters most and is the least obvious. With it off
-## the AI plays both sides and a one-on-one fight resolves inside a single frame, so the
-## HUD is on screen for less than a frame and reads as missing. Turning it on holds the
-## fight on a player turn with the HUD up. Combat still has no camera, so the only move
-## available on that turn is ending it.
-##
-## Delete this, `InputController.DEBUG_ACTIONS` and the four actions in `project.godot`
-## once something in the game starts a fight on its own.
+## Exercise encounters and dialogue after Start, until the world triggers are wired.
 func _on_debug_requested(action: StringName) -> void:
+	if GameManager.is_state(GameManager.State.MAIN_MENU):
+		return
 	match action:
 		&"debug_encounter":
 			EventBus.encounter_started.emit({})

@@ -36,6 +36,8 @@ func execute() -> void:
 	if not can_execute():
 		return
 	var before := target.data.hp
+	var previous_impact_hp := target.ability_impact_hp_before
+	EventBus.ability_resolving.emit(actor, target)
 	roll = ability.roll(actor.data.stats, rng)
 	# Armor shrinks hits, never heals
 	var amount: int
@@ -56,6 +58,7 @@ func execute() -> void:
 	)
 	EventBus.action_chosen.emit(actor.data.id, describe())
 	EventBus.ability_used.emit(actor, target, ability, amount)
+	target.ability_impact_hp_before = previous_impact_hp
 
 
 func describe() -> String:

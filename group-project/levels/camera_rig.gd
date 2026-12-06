@@ -128,14 +128,6 @@ var bounds: Rect2i = Rect2i():
 ## the camera immediately instead of tweening across the map.
 @export var teleport_distance: float = DEFAULT_TELEPORT_CELLS * IsoMetrics.CELL
 
-## World-space "camera right", as seen on screen. Shared with shaders that billboard
-## toward the camera (`billboard_sprite.gdshader`) as a uniform, rather than having
-## them read `INV_VIEW_MATRIX`: that matrix is the *light's* view during a shadow
-## pass, not the main camera's, which would billboard (and shadow-cast) sprites
-## toward the light instead. Re-read every frame, so it tracks a yaw turn through the tween
-## and not only at the two ends of it.
-static var screen_right: Vector3 = Vector3.RIGHT
-
 @onready var _camera: Camera3D = $Camera3D
 
 var _follow_target: Node3D = null
@@ -161,7 +153,6 @@ func _ready() -> void:
 	EventBus.grid_ready.connect(_on_grid_ready)
 	_set_focus_immediate(focus)
 	_desired_focus = focus
-	_update_screen_right()
 
 
 ## A rig taken out of the tree or process-disabled mid-turn never reaches its tween callback,
@@ -174,13 +165,6 @@ func _notification(what: int) -> void:
 
 func _process(delta: float) -> void:
 	_step_follow(delta)
-	_update_screen_right()
-
-
-func _update_screen_right() -> void:
-	if _camera == null or not _camera.current or not is_inside_tree() or not _camera.is_inside_tree():
-		return
-	screen_right = _camera.global_transform.basis.x
 
 
 func _configure_camera() -> void:
@@ -272,11 +256,8 @@ func rotate_steps(steps: int) -> void:
 func _land_rotation() -> void:
 	_rotating = false
 	_yaw_tween = null
-	# Exactly on the step, not wherever the last interpolated frame left it. `screen_right`
-	# goes to the billboard shader as a uniform, and a sprite facing a thousandth of a degree
-	# off the camera is a sprite whose pixels no longer line up with the tile under its feet.
+	# Exact quarter turns keep world X and Z on screen axes for pixel snapping.
 	rotation.y = yaw_radians(yaw_steps)
-	_update_screen_right()
 	_release_input()
 	yaw_landed.emit(yaw_steps)
 
@@ -291,7 +272,6 @@ func _abort_rotation() -> void:
 	_rotating = false
 	rotation.y = yaw_radians(yaw_steps)
 	_release_input()
-	_update_screen_right()
 
 
 func _hold_input() -> void:

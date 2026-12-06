@@ -576,7 +576,6 @@ func _check_billboard_lighting() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://common/shaders/billboard_sprite.gdshader")
 	mat.set_shader_parameter(&"albedo", _solid_tex(Color(0.6, 0.6, 0.6)))
-	mat.set_shader_parameter(&"camera_right", Vector3.RIGHT)
 	mat.set_shader_parameter(&"shape", 1.0)
 	mat.set_shader_parameter(&"rim_strength", 0.0)
 
@@ -649,6 +648,13 @@ func _check_billboard_lighting() -> void:
 		flash_px.g > 0.85 and flash_px.r < 0.35,
 		"billboard hit_flash overrides torch emission with flash_color (%s)" % flash_px
 	)
+
+	# Orbit 90 degrees around the sprite. A card stuck facing world +Z is edge-on here.
+	cam.position = Vector3(10.0, 10.5, 0.0)
+	cam.rotation.y = PI * 0.5
+	await _settle_viewport()
+	var yaw_px := vp.get_texture().get_image().get_pixel(48, 64)
+	_expect(yaw_px.g > 0.85, "billboard stays wide at 90-degree camera yaw (%s)" % yaw_px)
 
 	vp.queue_free()
 	await get_tree().process_frame

@@ -30,6 +30,8 @@ signal turn_started(actor: Node)
 signal combat_state_changed()
 ## Combat: actor walked path, path[0] being the cell it left, so presentation can replay each step
 signal fighter_moved(actor: Node, path: Array[Vector2i])
+## Before an ability mutates HP. The combat animator can schedule the visible reaction at impact.
+signal ability_resolving(actor: Node, target: Node)
 ## Combat: actor used ability on target, amount being the damage after armor or the HP actually healed
 signal ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 signal transition_requested(kind: StringName)

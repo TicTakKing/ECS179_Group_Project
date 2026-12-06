@@ -16,6 +16,8 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var index := int(args[0]) if not args.is_empty() and args[0].is_valid_int() else 2
 	var bus := root.get_node("EventBus")
+	var game := root.get_node("GameManager")
+	game.change_state(game.State.EXPLORATION)
 	var stage = stage_script.new(bus, current_scene)
 	var ended := []
 	stage.stepped.connect(func(step: Dictionary) -> void:

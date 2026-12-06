@@ -32,6 +32,9 @@ func _ready() -> void:
 		printerr("main menu contract: UI/Menus is gone from main.tscn")
 		get_tree().quit(1)
 		return
+	_expect(GameManager.is_state(GameManager.State.MAIN_MENU), "the game boots into MAIN_MENU")
+	var title_screen := _menus.get_node_or_null("MainMenu") as Control
+	_expect(title_screen != null and title_screen.visible, "the title screen is visible at boot")
 	_check_structure()
 	_check_transition_exists()
 	await _check_show_for()

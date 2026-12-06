@@ -12,7 +12,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 - [ ] Project runs `res://common/scenes/main.tscn` without parse errors.
 - [ ] Autoloads exist and are non-null: `EventBus`, `GameManager`, `PartyManager`, `AudioManager`, `Pathfinder`.
-- [ ] Boot state is `EXPLORATION`; party seeds with one `"Hero"`.
+- [ ] The game boots into `MAIN_MENU` with one `"Hero"` in the party. Start enters `EXPLORATION`.
 - [ ] AudioManager crossfades BGM on `state_changed`; missing `res://audio/music/<key>.ogg` is skipped silently.
 - [ ] `GameManager.request_pause` sets `get_tree().paused` and emits `pause_toggled`.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
@@ -241,7 +241,7 @@ Rook and Mira, against two monsters or the boss.
 ## Menus / restart
 
 - [x] Menus follow state (pause, game over, victory); Esc only pauses where legal (`test_flow.gd`).
-- [x] `GameManager.restart_game()` resets party, reloads Main, returns to exploration (`test_flow.gd`).
+- [x] Restart resets the party and reloads Main at the title screen. Start enters exploration again (`test_flow.gd`).
 
 ## Dialogue / recruit
 
@@ -444,7 +444,8 @@ just left, stepping through `UnitMover` so followers face and tween like any wal
 
 ## Test hooks: F1-F4 (#38)
 
-A normal run of `main.tscn` boots into `EXPLORATION` and has no way into `COMBAT`. Every
+A normal run of `main.tscn` opens at the title screen. Press Start to enter `EXPLORATION`
+and use the debug keys. Without them there is no way into `COMBAT`. Every
 emitter of `EventBus.encounter_started` is out of reach: the dialogue box landed with PR
 #33 but nothing in the world calls `DialogueRunner.request_talk`, so it never opens on its
 own; the boss cell needs the generator (#10); retry needs a fight to have already

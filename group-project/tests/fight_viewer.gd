@@ -47,6 +47,7 @@ var _hits: Array[Dictionary] = []
 func _ready() -> void:
 	var main := MAIN_SCENE.instantiate()
 	add_child(main)
+	GameManager.change_state(GameManager.State.EXPLORATION)
 	_build_ui()
 	_stage = FightStage.new(EventBus, main)
 	_stage.stepped.connect(func(step: Dictionary) -> void: _steps.append(step))

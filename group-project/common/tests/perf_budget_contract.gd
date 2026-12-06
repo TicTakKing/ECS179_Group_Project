@@ -464,8 +464,8 @@ func _check_measured_frame_step_baseline() -> void:
 	await get_tree().process_frame
 
 	_expect(
-		GameManager.is_state(GameManager.State.EXPLORATION),
-		"main.tscn boots into EXPLORATION"
+		GameManager.change_state(GameManager.State.EXPLORATION),
+		"enter EXPLORATION before benchmarking world frames"
 	)
 
 	var is_headless := DisplayServer.get_name() == "headless"

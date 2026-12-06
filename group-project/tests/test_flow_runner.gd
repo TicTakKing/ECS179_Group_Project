@@ -30,6 +30,7 @@ func run(tree: SceneTree) -> int:
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
 	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
 	AIPortScript = load("res://combat/ai_port.gd")
+	_check_main_menu_and_start()
 	_let_the_ai_play_the_party()
 
 	_test_ability_rules()
@@ -446,16 +447,30 @@ func _test_menus_follow_state() -> void:
 func _test_restart_game() -> void:
 	party.members[0].hp = 3
 	var old_main := _tree.current_scene
-	gm.restart_game()
+	var restart := old_main.get_node("UI/Menus/GameOverMenu/VBox/Restart") as Button
+	restart.pressed.emit()
 	await _tree.process_frame
 	await _tree.process_frame
-	_check(gm.current_state == gm.State.EXPLORATION, "restart returns to exploration")
 	_check(_tree.current_scene != old_main and _tree.current_scene.name == "Main", "restart reloads main scene")
 	_check(party.members.size() == 1 and party.members[0].hp == party.members[0].max_hp, "restart resets the party")
 	var menus := _tree.current_scene.get_node("UI/Menus")
-	_check(not menus.get_node("GameOverMenu").visible, "menus hidden after restart")
+	_check(not menus.get_node("GameOverMenu").visible, "game over menu hidden after restart")
+	_check_main_menu_and_start()
 	# The reload built a fresh `Combat` on the scene's own defaults.
 	_let_the_ai_play_the_party()
+
+
+func _check_main_menu_and_start() -> void:
+	var main := _tree.current_scene
+	var panel := main.get_node("UI/Menus/MainMenu") as Control
+	_check(gm.current_state == gm.State.MAIN_MENU and panel.visible, "main menu is active")
+	_check(not main.get_node("World").visible and not main.get_node("Combat").visible,
+		"world and combat are hidden at the main menu")
+	var start := panel.get_node("Box/VBox/Start") as Button
+	start.pressed.emit()
+	_check(gm.current_state == gm.State.EXPLORATION and not panel.visible,
+		"Start hides the main menu and enters exploration")
+	_check(main.get_node("World").visible, "world is visible after Start")
 
 
 func _test_player_turn_api() -> void:

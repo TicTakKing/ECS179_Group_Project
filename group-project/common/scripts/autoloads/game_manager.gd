@@ -48,7 +48,6 @@ var current_dungeon = null
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	change_state(State.EXPLORATION)
 
 
 func can_change_to(new_state: State) -> bool:
@@ -100,12 +99,11 @@ func declare_game_over() -> bool:
 	return change_state(State.GAME_OVER)
 
 
-## New game from the start: fresh party, scene reloaded, back to exploring.
+## Reset the party and reload the scene at the title screen.
 func restart_game() -> void:
 	PartyManager.reset()
 	change_state(State.MAIN_MENU)
 	get_tree().reload_current_scene()
-	change_state(State.EXPLORATION)
 
 
 func load_dungeon(data) -> void:

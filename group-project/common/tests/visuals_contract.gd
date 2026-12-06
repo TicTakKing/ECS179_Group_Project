@@ -13,10 +13,7 @@
 ## 4) `IsoSprite3D.use_measurable_art()` switches to `FakeArt.character()` (32x32, 1x1,
 ##    empty `body_px`, 32x32 footprint).
 ##
-## Two known art gaps are noted rather than failed, so the headless batch stays green while
-## they are tracked on the board: the healer's `attack_uo` typo (#106) and the archer's four
-## `death_*` animations, whose sheet tracks carry no keys (#110). Drop the exemption with the
-## fix.
+## The healer's `attack_uo` typo is tracked in #106.
 ##
 ## Run from the project root:
 ##     godot --headless --path . common/tests/visuals_contract.tscn
@@ -186,7 +183,6 @@ func _audit_character_visual_scene(scene_path: String) -> void:
 func _audit_library_animations(scene_path: String, lib: AnimationLibrary) -> void:
 	var label := scene_path.get_file()
 	var is_healer := scene_path.ends_with("healer_visuals.tscn")
-	var is_archer := scene_path.ends_with("archer_visuals.tscn")
 	var anim_errors := 0
 
 	for anim_name: StringName in lib.get_animation_list():
@@ -196,9 +192,6 @@ func _audit_library_animations(scene_path: String, lib: AnimationLibrary) -> voi
 			continue
 		if is_healer and anim_name == &"attack_uo":
 			print("  note: %s carries tracked #106 typo 'attack_uo' (informational only)" % label)
-			continue
-		if is_archer and sname.begins_with("death_"):
-			print("  note: %s '%s' has empty sheet tracks, tracked #110 (informational only)" % [label, sname])
 			continue
 
 		var parts := sname.split("_")

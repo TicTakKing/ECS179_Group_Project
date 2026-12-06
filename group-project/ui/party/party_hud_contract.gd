@@ -197,7 +197,7 @@ func _check_party_updates(hud: PartyHud) -> void:
 func _check_state_visibility(hud: PartyHud) -> void:
 	print("-- state visibility")
 	_expect(
-		GameManager.is_state(GameManager.State.EXPLORATION) and hud.visible,
+		GameManager.change_state(GameManager.State.EXPLORATION) and hud.visible,
 		"visible in EXPLORATION"
 	)
 	_expect(

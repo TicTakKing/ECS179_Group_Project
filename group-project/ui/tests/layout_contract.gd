@@ -129,10 +129,6 @@ func _expect_menu_exclusive(visible_name: String) -> void:
 
 func _check_main_menu() -> void:
 	print("-- main menu")
-	_expect(
-		GameManager.change_state(GameManager.State.MAIN_MENU),
-		"transitions to MAIN_MENU"
-	)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(GameManager.is_state(GameManager.State.MAIN_MENU), "state is MAIN_MENU")

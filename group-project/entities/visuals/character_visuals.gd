@@ -90,6 +90,7 @@ func bind(character: Character) -> void:
 	_character = character
 	character.hp_changed.connect(_on_hp_changed)
 	character.knocked_out.connect(_on_knocked_out)
+	character.ability_impact_presented.connect(_on_ability_impact_presented)
 	var current := player.current_animation
 	if not current.is_empty() and player.is_playing():
 		_apply_cell_phase(player.get_animation(current))
@@ -147,13 +148,19 @@ func owner_name() -> String:
 ## hp_changed also fires on setup and on heals, so only a drop counts. A drop to 0 is
 ## left to knocked_out, which plays death instead.
 func _on_hp_changed(current: int, _max_hp: int) -> void:
-	if _last_hp >= 0 and current < _last_hp and current > 0:
+	if _character.ability_impact_hp_before < 0 and _last_hp >= 0 and current < _last_hp and current > 0:
 		play(&"hurt")
 	_last_hp = current
 
 
 func _on_knocked_out() -> void:
-	play(&"death")
+	if _character.ability_impact_hp_before < 0:
+		play(&"death")
+
+
+func _on_ability_impact_presented(hp_delta: int, lethal: bool) -> void:
+	if hp_delta < 0:
+		play(&"death" if lethal else &"hurt")
 
 
 func _on_player_finished(anim: StringName) -> void:

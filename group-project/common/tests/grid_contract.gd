@@ -12,6 +12,7 @@ var _failures: int = 0
 
 func _ready() -> void:
 	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.EXPLORATION)
 	_check_model()
 	_check_areas()
 	await _check_occupants()

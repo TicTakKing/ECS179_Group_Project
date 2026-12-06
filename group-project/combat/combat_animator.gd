@@ -47,6 +47,8 @@ func pending_count() -> int:
 func _connect_bus() -> void:
 	if not EventBus.fighter_moved.is_connected(_on_fighter_moved):
 		EventBus.fighter_moved.connect(_on_fighter_moved)
+	if not EventBus.ability_resolving.is_connected(_on_ability_resolving):
+		EventBus.ability_resolving.connect(_on_ability_resolving)
 	if not EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.connect(_on_ability_used)
 	if not EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -60,6 +62,8 @@ func _connect_bus() -> void:
 func _disconnect_bus() -> void:
 	if EventBus.fighter_moved.is_connected(_on_fighter_moved):
 		EventBus.fighter_moved.disconnect(_on_fighter_moved)
+	if EventBus.ability_resolving.is_connected(_on_ability_resolving):
+		EventBus.ability_resolving.disconnect(_on_ability_resolving)
 	if EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.disconnect(_on_ability_used)
 	if EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -92,12 +96,27 @@ func _on_fighter_moved(actor: Node, path: Array[Vector2i]) -> void:
 	})
 
 
+func _on_ability_resolving(actor: Node, target: Node) -> void:
+	if fighters == null or not _is_valid_actor(actor) or not _is_valid_actor(target):
+		return
+	var character := target as Character
+	if character != null and character.data != null:
+		character.ability_impact_hp_before = character.data.hp
+
+
 func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int) -> void:
 	if not is_inside_tree():
 		return
 	if not _is_valid_actor(actor):
 		return
-	if actor is Character and (actor as Character).is_knocked_out():
+	var impact_delta := 0
+	var lethal := false
+	var character := target as Character
+	if character != null and character.ability_impact_hp_before >= 0:
+		var hp := character.data.hp
+		impact_delta = hp - character.ability_impact_hp_before
+		lethal = hp == 0
+	if impact_delta == 0 and actor is Character and (actor as Character).is_knocked_out():
 		return
 
 	_enqueue({
@@ -106,6 +125,8 @@ func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 		"target": target,
 		"ability": ability as AbilityData,
 		"amount": amount,
+		"impact_delta": impact_delta,
+		"lethal": lethal,
 	})
 
 
@@ -187,7 +208,7 @@ func _process_queue() -> void:
 	var my_epoch := _epoch
 	while not _queue.is_empty() and my_epoch == _epoch and is_inside_tree():
 		var item: Dictionary = _queue.pop_front()
-		_active_actor = item["actor"] as Node
+		_active_actor = item["actor"] if is_instance_valid(item["actor"]) else null
 		var kind: StringName = item["kind"]
 		if kind == &"move":
 			await _play_move(item, my_epoch)
@@ -205,7 +226,7 @@ func _process_queue() -> void:
 
 
 func _play_move(item: Dictionary, my_epoch: int) -> void:
-	var actor: Node = item["actor"]
+	var actor := _active_actor
 	var path: Array[Vector2i] = item["path"]
 	if not _can_animate_actor(actor, my_epoch) or path.size() < 2:
 		if _is_knocked_out_in_epoch(actor, my_epoch):
@@ -278,12 +299,17 @@ func _play_move(item: Dictionary, my_epoch: int) -> void:
 
 
 func _play_ability(item: Dictionary, my_epoch: int) -> void:
-	var actor: Node = item["actor"]
-	var target: Node = item["target"]
+	var actor := _active_actor
+	var target: Node = item["target"] if is_instance_valid(item["target"]) else null
 	var ability: AbilityData = item["ability"] as AbilityData
 	var amount: int = int(item["amount"])
 	if not _can_animate_actor(actor, my_epoch):
+		if my_epoch == _epoch:
+			_present_impact(item)
 		return
+	var land_hit := func() -> void:
+		_present_impact(item)
+		hit_landed.emit(actor, target if is_instance_valid(target) else null, ability, amount)
 
 	if target != null and is_instance_valid(target) and target != actor and "cell" in actor and "cell" in target:
 		var actor_cell: Variant = actor.get("cell")
@@ -297,13 +323,13 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 	# `attack` or `bigattack` at an ally reads as hitting them, so a heal lands with no animation
 	# of its own and HitFeedback's green number is the feedback.
 	if ability != null and ability.effect == AbilityData.Effect.HEAL:
-		hit_landed.emit(actor, target, ability, amount)
+		land_hit.call()
 		return
 
 	var character := actor as Character
 	var visuals: CharacterVisuals = character.visuals if character != null else null
 	if visuals == null or not is_instance_valid(visuals) or not visuals.is_inside_tree() or visuals.player == null:
-		hit_landed.emit(actor, target, ability, amount)
+		land_hit.call()
 		return
 
 	var anim_state := _pick_ability_anim(visuals, ability)
@@ -314,8 +340,23 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 
 	await _play_visual_ability(
 		actor, visuals, anim_state, full_anim_name, has_emit_hit,
-		target, ability, amount, my_epoch
+		land_hit, my_epoch
 	)
+	# A departed or interrupted attacker can no longer swing, but its resolved hit still took HP.
+	if my_epoch == _epoch:
+		_present_impact(item)
+
+
+func _present_impact(item: Dictionary) -> void:
+	var delta: int = item["impact_delta"]
+	if delta == 0:
+		return
+	item["impact_delta"] = 0
+	if not is_instance_valid(item["target"]):
+		return
+	var target := item["target"] as Character
+	if _is_valid_actor(target):
+		target.ability_impact_presented.emit(delta, item["lethal"])
 
 
 func _play_visual_ability(
@@ -324,9 +365,7 @@ func _play_visual_ability(
 	anim_state: StringName,
 	full_anim_name: StringName,
 	has_emit_hit: bool,
-	target: Node,
-	ability: AbilityData,
-	amount: int,
+	land_hit: Callable,
 	my_epoch: int
 ) -> void:
 	var state := {
@@ -398,30 +437,12 @@ func _play_visual_ability(
 			gate.emit_step()
 	watchdog.timeout.connect(on_timeout)
 
-	if has_emit_hit:
-		while not bool(state["hit_seen"]) and not bool(state["anim_done"]) and not bool(state["aborted"]):
-			await gate.stepped
-		if (
-			not bool(state["aborted"])
-			and my_epoch == _epoch
-			and is_instance_valid(actor)
-			and actor.is_inside_tree()
-			and not (actor is Character and (actor as Character).is_knocked_out())
-		):
-			hit_landed.emit(actor, target, ability, amount)
-		while not bool(state["anim_done"]) and not bool(state["aborted"]):
-			await gate.stepped
-	else:
-		while not bool(state["anim_done"]) and not bool(state["aborted"]):
-			await gate.stepped
-		if (
-			not bool(state["aborted"])
-			and my_epoch == _epoch
-			and is_instance_valid(actor)
-			and actor.is_inside_tree()
-			and not (actor is Character and (actor as Character).is_knocked_out())
-		):
-			hit_landed.emit(actor, target, ability, amount)
+	while not bool(state["hit_seen"]) and not bool(state["anim_done"]) and not bool(state["aborted"]):
+		await gate.stepped
+	if not bool(state["aborted"]) and _can_animate_actor(actor, my_epoch):
+		land_hit.call()
+	while not bool(state["anim_done"]) and not bool(state["aborted"]):
+		await gate.stepped
 
 	watchdog.timeout.disconnect(on_timeout)
 	if is_instance_valid(visuals):

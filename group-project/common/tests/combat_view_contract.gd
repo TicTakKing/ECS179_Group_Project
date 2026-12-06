@@ -52,6 +52,7 @@ func _ready() -> void:
 		_finish()
 		return
 	_check_the_fight_is_player_driven()
+	GameManager.change_state(GameManager.State.EXPLORATION)
 	_check_the_world_keeps_its_grid_until_a_fight()
 
 	if not await _start_a_fight():

@@ -26,6 +26,7 @@ func _initialize() -> void:
 	await process_frame
 	_bus = root.get_node("EventBus")
 	_game = root.get_node("GameManager")
+	_game.change_state(_game.State.EXPLORATION)
 	_party = root.get_node("PartyManager")
 	_combat = _main.get_node("Combat")
 	# Both sides through the AI, handed back the way F4 does, whatever the shipped scenes set

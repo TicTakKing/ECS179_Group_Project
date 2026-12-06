@@ -148,7 +148,7 @@ Five autoloads exist for the whole run. `main.tscn` is the only scene that is ev
 ```mermaid
 flowchart TB
   subgraph auto["Autoloads: alive for the whole run"]
-    GM["GameManager<br/>states + TRANSITIONS"]
+    GM["GameManager<br/>states + TRANSITIONS<br/>boot and restart at title screen"]
     EB["EventBus<br/>signals only, no logic"]
     PM["PartyManager<br/>roster, snapshot, retry"]
     PF["Pathfinder<br/>paths over the live GridModel"]
@@ -225,8 +225,11 @@ flowchart TB
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
   CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
-  CH -->|"hp_changed"| HF["HitFeedback<br/>flash, hitstop, numbers"]
-  CQ -->|"fighter_moved(path)<br/>ability_used"| EB["EventBus"]
+  CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
+  CQ -->|"fighter_moved(path)<br/>ability_resolving / ability_used"| EB["EventBus"]
+  CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
+  HIT --> HF
+  HIT --> CVS
   EB --> CA["CombatAnimator<br/>step tweens, attack anims"]
   CA -->|"play(walk / attack / idle), face()"| CVS["CharacterVisuals"]
   CM -->|"turn_started<br/>combat_state_changed"| EB
@@ -269,7 +272,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `7c3bb7f` on 2026-12-06.
+> commit/date below in the same commit. Last checked against `550db11` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -333,6 +336,8 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
   data, re-composing while open
 - [`group-project/ui/party/`](group-project/ui/party/): out-of-combat party list driven by
   `PartyManager` and `EventBus.party_changed`
+- [`GameManager`](group-project/common/scripts/autoloads/game_manager.gd) opens the title screen
+  on boot and restart. Start enters exploration.
 
 ### Sub-Role
 
@@ -346,6 +351,10 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd): orthographic
   45-degree camera rig (`IsoMetrics`), clamped discrete zoom, 90-degree step yaw rotation,
   damped follow, teleport snap, and level-bounds clamping
+- [`billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader) reads
+  the main camera basis directly. World and combat sun lights use a depth bias of `0.03`.
+- [`archer_visuals.tscn`](group-project/entities/visuals/archer_visuals.tscn) loads the death
+  sprite sheet for each of the four facings.
 - [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd),
   [`group-project/combat/battlefield.gd`](group-project/combat/battlefield.gd),
   [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd), and
@@ -494,7 +503,7 @@ I implemented the visual and spatial combat turn loop that turns `CombatManager`
 - **Preview before commit:** On `EventBus.turn_started` and `combat_state_changed`, [`CombatView.refresh_highlights()`](group-project/combat/combat_view.gd#L161-L176) reads `CombatManager.reachable_cells()` and renders the move-range layer on [`GridOverlay`](group-project/levels/grid/grid_overlay.gd) in a single `ArrayMesh` draw call. Hovering a reachable cell draws `LAYER_PATH` from `Pathfinder.find_path()` and `LAYER_HOVER` before the player clicks.
 - **Stepped movement:** Exploration (`UnitMover`) and combat (`Character.step_to`) share [`CellStep.start()`](group-project/common/scripts/cell_step.gd#L30-L43). It updates `unit.cell` first so `GridModel` occupancy stays exact at every step, then rewinds `position` and tweens across over `SECONDS_PER_STEP = 0.25`.
 - **Re-query after split moves:** Because `MoveCommand` supports move-attack-move turns, `CombatView._on_combat_state_changed()` ([`combat_view.gd`](group-project/combat/combat_view.gd#L332-L336)) re-queries `reachable_cells()` after each move so the floor highlight shrinks live, and clears player decision layers on AI turns while leaving the acting fighter's turn mark (`LAYER_ACTOR`) visible.
-- **Hit feedback:** [`HitFeedback`](group-project/combat/hit_feedback.gd#L66-L140) listens to fighter `hp_changed` signals, drives a shader `hit_flash` (green on heals, white on damage), triggers unscaled hitstop (`0.06s` at `0.05` time scale) on damage, and floats numbers projected through `IsoMetrics.camera_to_screen()` and scaled with `CameraRig.zoom`.
+- **Hit feedback:** [`HitFeedback`](group-project/combat/hit_feedback.gd#L66-L140) uses the animator's impact cue for abilities and `hp_changed` for direct changes. It drives a shader `hit_flash` (green on heals, white on damage), triggers unscaled hitstop (`0.06s` at `0.05` time scale) on damage, and floats numbers projected through `IsoMetrics.camera_to_screen()` and scaled with `CameraRig.zoom`.
 
 ##### Development and Iteration
 

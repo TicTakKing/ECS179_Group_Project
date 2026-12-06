@@ -247,6 +247,8 @@ func _test_combat_loop_still_runs() -> void:
 	main.get_node("Combat").auto_play_party = true
 	await process_frame
 	var bus := root.get_node("EventBus")
+	var game := root.get_node("GameManager")
+	game.change_state(game.State.EXPLORATION)
 	var outcome := []
 	bus.combat_ended.connect(func(won: bool) -> void: outcome.append(won))
 	bus.encounter_started.emit({})
@@ -255,7 +257,6 @@ func _test_combat_loop_still_runs() -> void:
 		await process_frame
 		waited += 1.0 / 60.0
 	_check(outcome == [true], "the starting Fighter still beats the default Slime")
-	var game := root.get_node("GameManager")
 	var winner: PartyMemberData = root.get_node("PartyManager").members[0]
 	_check(game.current_state == game.State.EXPLORATION and winner.hp == winner.max_hp,
 			"a win heals the party and goes back to exploring")

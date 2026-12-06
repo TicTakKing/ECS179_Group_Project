@@ -87,6 +87,8 @@ func _check_each_action_is_heard() -> void:
 ## was, a toggle; what it is for has reversed, and it is now the way to a fight that plays
 ## itself in front of a tester.
 func _check_hud_comes_up() -> void:
+	var start := _main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
+	start.pressed.emit()
 	if _hud.visible:
 		_fail("the HUD is visible outside combat")
 	if not _hud.drive_player_turns:
