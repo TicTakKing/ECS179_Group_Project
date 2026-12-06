@@ -158,12 +158,12 @@ func _check_exploration_party_hud() -> void:
 	_expect(party_hud.visible, "PartyHud visible in EXPLORATION")
 	_expect(not combat_hud.visible, "CombatHud hidden in EXPLORATION")
 
-	_check_party_hud_rows(party_hud, 1, "1 member (Gogo)")
+	_check_party_hud_rows(party_hud, 1, "1 member (Estragon)")
 
 	PartyManager.add_member(ROOK_DEF.create_member())
 	PartyManager.add_member(MIRA_DEF.create_member())
 	await get_tree().process_frame
-	_check_party_hud_rows(party_hud, 3, "3 members (Gogo, Rook, Mira)")
+	_check_party_hud_rows(party_hud, 3, "3 members (Estragon, Rook, Mira)")
 
 	PartyManager.members.clear()
 	EventBus.party_changed.emit()

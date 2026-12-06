@@ -8,7 +8,7 @@
 [resource]
 script = ExtResource("1_def")
 id = &"hero"
-display_name = "Gogo"
+display_name = "Estragon"
 portrait = ExtResource("1_5wcov")
 visual = ExtResource("4_obtcg")
 stats = ExtResource("2_stats")
