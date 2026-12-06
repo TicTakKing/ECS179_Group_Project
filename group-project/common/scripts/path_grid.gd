@@ -33,6 +33,34 @@ func is_walkable(cell: Vector2i) -> bool:
 	return _walkable.has(cell)
 
 
+## Whether the straight line between the two cell centres crosses no unwalkable cell, units never blocking it
+## A line through a corner gets past one wall there but not two, and it reads the same from either end
+func has_clear_line(from: Vector2i, to: Vector2i) -> bool:
+	var steps := Vector2i(absi(to.x - from.x), absi(to.y - from.y))
+	var dir := Vector2i(signi(to.x - from.x), signi(to.y - from.y))
+	var cell := from
+	var taken := Vector2i.ZERO
+	# Visits every cell whose inside the line crosses, in order, so no wall is skipped
+	while taken != steps:
+		# Which edge the line crosses next, the column's or the row's, in whole numbers so a corner is exact
+		var side := (1 + 2 * taken.x) * steps.y - (1 + 2 * taken.y) * steps.x
+		if side == 0:
+			# Exactly through a corner, touching the two cells beside it only at that point
+			if not is_walkable(cell + Vector2i(dir.x, 0)) and not is_walkable(cell + Vector2i(0, dir.y)):
+				return false
+			cell += dir
+			taken += Vector2i.ONE
+		elif side < 0:
+			cell.x += dir.x
+			taken.x += 1
+		else:
+			cell.y += dir.y
+			taken.y += 1
+		if cell != to and not is_walkable(cell):
+			return false
+	return true
+
+
 ## Steps to every cell reachable from from within max_steps, from itself included at 0
 ## Blocked cells can't be entered or passed through
 func reachable(from: Vector2i, max_steps: int, blocked: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, int]:

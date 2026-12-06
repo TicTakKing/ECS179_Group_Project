@@ -44,3 +44,9 @@ func average(user: CharacterStats) -> float:
 func in_range(from: Vector2i, to: Vector2i) -> bool:
 	var steps := absi(from.x - to.x) + absi(from.y - to.y)
 	return steps >= min_range and steps <= max_range
+
+
+## Whether a use from one cell reaches the other, by range and by a clear line when it needs one
+## paths is the Pathfinder autoload or a PathGrid, passed in since --script runs compile this before autoloads exist
+func reaches(from: Vector2i, to: Vector2i, paths) -> bool:
+	return in_range(from, to) and (not needs_clear_line or paths.has_clear_line(from, to))

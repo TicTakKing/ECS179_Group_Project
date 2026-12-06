@@ -40,6 +40,9 @@ func run(tree: SceneTree) -> int:
 	_test_waits_with_no_foes()
 	_test_port_moves_then_attacks()
 	_test_ranged_shoots_without_closing_in()
+	_test_clear_line_geometry()
+	_test_walls_block_a_clear_line_and_units_dont()
+	_test_steps_out_for_a_clear_line()
 	_test_action_and_bonus_split_targets()
 	_test_fireball_takes_the_whole_turn()
 	_test_skips_spent_abilities()
@@ -232,6 +235,68 @@ func _test_ranged_shoots_without_closing_in() -> void:
 	var turn := _plan(archer, [slime])
 	_check(turn.action == BOW and turn.action_target == slime, "shoots the slime in bow range")
 	_check(turn.move_to == archer.cell, "doesn't walk up to a target it can already shoot")
+	_cleanup()
+
+
+## Which walls cut the line between two cell centres
+func _test_clear_line_geometry() -> void:
+	var row := PathGrid.from_size(5, 1, [Vector2i(2, 0)])
+	_check(not row.has_clear_line(Vector2i(0, 0), Vector2i(4, 0)), "a wall in the row blocks the line")
+	_check(not row.has_clear_line(Vector2i(4, 0), Vector2i(0, 0)), "and blocks it from the other end")
+	_check(row.has_clear_line(Vector2i(0, 0), Vector2i(1, 0)), "next door is always clear")
+	# The line from (0, 0) to (4, 1) crosses (1, 0), (2, 0), (2, 1) and (3, 1)
+	var near := PathGrid.from_size(5, 2, [Vector2i(1, 1), Vector2i(3, 0)])
+	_check(near.has_clear_line(Vector2i(0, 0), Vector2i(4, 1)), "walls the line passes beside don't block")
+	var across := PathGrid.from_size(5, 2, [Vector2i(3, 1)])
+	_check(not across.has_clear_line(Vector2i(0, 0), Vector2i(4, 1)), "a wall the line crosses blocks")
+	var graze := PathGrid.from_size(3, 3, [Vector2i(1, 0)])
+	_check(graze.has_clear_line(Vector2i(0, 0), Vector2i(2, 2)), "grazing one wall's corner gets through")
+	var squeeze := PathGrid.from_size(3, 3, [Vector2i(1, 0), Vector2i(0, 1)])
+	_check(not squeeze.has_clear_line(Vector2i(0, 0), Vector2i(2, 2)), "a corner walled on both sides blocks")
+	_check(not squeeze.has_clear_line(Vector2i(2, 2), Vector2i(0, 0)), "and blocks it from the other end")
+
+	var walls: Array[Vector2i] = [Vector2i(3, 1), Vector2i(3, 2), Vector2i(1, 4), Vector2i(5, 5), Vector2i(2, 2)]
+	var room := PathGrid.from_size(7, 7, walls)
+	var one_way := 0
+	for ay in 7:
+		for ax in 7:
+			for by in 7:
+				for bx in 7:
+					var a := Vector2i(ax, ay)
+					var b := Vector2i(bx, by)
+					if not room.is_walkable(a) or not room.is_walkable(b):
+						continue
+					if room.has_clear_line(a, b) != room.has_clear_line(b, a):
+						one_way += 1
+	_check(one_way == 0, "every line reads the same from both ends")
+
+
+## The rule a use is judged by: walls between block an ability that needs a clear line, fighters never do
+func _test_walls_block_a_clear_line_and_units_dont() -> void:
+	var ability_command: GDScript = load("res://combat/commands/ability_command.gd")
+	_check(_paths.has_clear_line(Vector2i(0, 0), Vector2i(9, 9)), "with no grid every line is clear")
+	_room(Vector2i(7, 3), [Vector2i(3, 1)])
+	var archer := _unit(_stats(14, [BOW, SWORD]), Vector2i(0, 1))
+	var behind := _swordsman(Vector2i(6, 1))
+	var open := _swordsman(Vector2i(6, 0))
+	var between := _swordsman(Vector2i(3, 0))
+	_check(not ability_command.new(archer, behind, BOW).can_execute(), "can't shoot through the wall")
+	archer.cell = Vector2i(0, 0)
+	_check(ability_command.new(archer, open, BOW).can_execute(), "shoots down an open row past a fighter")
+	_check(BOW.needs_clear_line and not SWORD.needs_clear_line, "the bow needs a clear line and the sword doesn't")
+	_check(between.cell == Vector2i(3, 0), "the fighter in the way stayed put")
+	_cleanup()
+
+
+## An archer behind a pillar moves until the rules would let it shoot, rather than planning a shot they refuse
+func _test_steps_out_for_a_clear_line() -> void:
+	_room(Vector2i(7, 5), [Vector2i(3, 2)])
+	var archer := _unit(_stats(14, [BOW]), Vector2i(0, 2))
+	var slime := _unit(SLIME, Vector2i(6, 2))
+	var turn := _plan(archer, [slime])
+	_check(turn.action == BOW and turn.action_target == slime, "still shoots the slime")
+	_check(turn.move_to != archer.cell, "steps out from behind the pillar first")
+	_check(BOW.reaches(turn.move_to, slime.cell, _paths), "and only to a cell with a clear line")
 	_cleanup()
 
 
