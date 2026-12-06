@@ -58,6 +58,17 @@ a shader's `sampler2D` binds its whole sheet and silently drops the region, whic
 `billboard_sprite.gdshader` takes the frame's window as a separate `region` uniform. Any
 other 3D shader that wants to draw one frame off a sheet needs the same treatment.
 
+Renderer: the project is `gl_compatibility`, on desktop and mobile both, and that is
+deliberate rather than left over — the submission needs a Web build on itch.io (#47), and
+WebGL2 is what that means. Anything a shader or an effect wants has to exist there. Available:
+glow, omni and spot shadows, depth and height fog, two reflection probes per mesh, and a
+simplified SSAO since 4.6. Not available on any renderer in WebGL2: volumetric fog,
+screen-space reflections, decals, SDFGI, VoxelGI, SSIL, PCSS soft shadows, compute shaders
+and ray tracing. So the lighting model shapes `N.L` in the shaders by hand rather than
+reaching for a global-illumination feature, and derives sprite normals from the UV and the
+billboard basis instead of sampling normal maps, of which the project has none. Check this
+list before planning an effect; switching to Forward+ would cost the Web build.
+
 Grid (`levels/grid/`): `GridModel` is the single source of truth for each cell's terrain
 (`TileType`: void / floor / wall) and who stands on it. Read it, never keep a copy.
 - **Generation** only fills `DungeonData` and calls `GameManager.load_dungeon(data)`.

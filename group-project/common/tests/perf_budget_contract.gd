@@ -11,6 +11,9 @@
 ##    stay within the headless budget.
 ## 5) Larger-grid (40x40) `PathGrid.reachable()` multi-unit turn burst and `GridOverlay`
 ##    single-mesh rebuilds stay well within the 16.67 ms frame budget.
+## 6) Character sprites in a live fight keep one `ShaderMaterial` each, all on one shared
+##    `Shader`, and a hit flash recolours that material rather than swapping it. Draw calls
+##    per frame (windowed runs only) stay bounded by the sprite count.
 ##
 ## Run from the project root:
 ##     godot --headless --path . common/tests/perf_budget_contract.tscn
@@ -18,12 +21,19 @@ extends Node
 
 const TARGET_FPS: int = 60
 const FRAME_BUDGET_MS: float = 16.67
-const HEADLESS_AVG_FRAME_BUDGET_MS: float = FRAME_BUDGET_MS
 const MAX_GRID_RENDERER_SURFACES: int = 1
 const MAX_GRID_OVERLAY_SURFACES: int = 1
 const MAX_WORLD_SCENE_NODES: int = 32
 const MAX_COMBAT_SCENE_NODES: int = 32
 const MAX_LIVE_NODE_COUNT: int = 250
+## Godot's 3D renderer does not batch: each visible mesh surface is one draw call, and sprites
+## cannot be merged because `hit_flash` and the sheet `albedo` are per-material uniforms. So
+## the sprite cost is one draw per sprite, plus up to one more for its shadow pass, plus the
+## fixed scene (grid, overlay, props). A windowed Compatibility run with one visible sprite
+## measured 19 draw calls in total, so the fixed part is about 17; 40 leaves room for growth.
+const MAX_FIXED_DRAW_CALLS: int = 40
+const MAX_DRAW_CALLS_PER_SPRITE: int = 2
+const SPRITE_SHADER_PATH := "res://common/shaders/billboard_sprite.gdshader"
 
 const WARMUP_FRAMES: int = 5
 const SAMPLE_FRAMES: int = 30
@@ -82,6 +92,7 @@ func _ready() -> void:
 	await _check_single_mesh_and_scene_budgets()
 	_check_process_hot_path_audit()
 	await _check_measured_frame_step_baseline()
+	await _check_sprite_material_sharing()
 	await _check_large_grid_and_overlay_benchmarks()
 	if _failures == 0:
 		print("perf budget contract: all checks passed")
@@ -493,27 +504,32 @@ func _check_measured_frame_step_baseline() -> void:
 	await get_tree().process_frame
 
 
-func _report_baseline(phase: String, stats: Dictionary, nodes: int, is_headless: bool) -> void:
+## The asserted figure is the wall-clock step measured here with `Time.get_ticks_usec()`,
+## in both modes, because that is the frame cost a player feels and it is measured directly.
+## `Performance.TIME_PROCESS` is printed but never asserted on: the docs define it as "time
+## it took to complete one frame, in seconds" and warn that some monitors lag by up to a
+## second without saying which, and in a windowed run here it reports ~46 ms per frame while
+## the frames it is describing measurably take 6.9 ms. Whatever it is counting in this
+## harness, it is not a per-frame CPU cost, and it used to fail this contract windowed at
+## 16.86 ms against a 16.67 ms budget for that reason.
+func _report_baseline(phase: String, stats: Dictionary, nodes: int, _is_headless: bool) -> void:
 	print(
-		"  [Baseline] %-11s | cpu_ms=%.3f | wall_avg_ms=%.3f | wall_max_ms=%.3f | nodes=%d | frames=%d"
+		"  [Baseline] %-11s | wall_avg_ms=%.3f | wall_max_ms=%.3f | nodes=%d | frames=%d | TIME_PROCESS_avg_ms=%.3f (not asserted)"
 		% [
 			phase,
-			stats["cpu_ms"],
 			stats["wall_avg_ms"],
 			stats["wall_max_ms"],
 			nodes,
 			stats["frames"],
+			stats["monitor_avg_ms"],
 		]
 	)
 	_expect(
-		stats["cpu_ms"] <= FRAME_BUDGET_MS,
-		"%s cpu_ms %.3f ms <= %.2f ms" % [phase, stats["cpu_ms"], FRAME_BUDGET_MS]
+		stats["wall_avg_ms"] <= FRAME_BUDGET_MS,
+		"%s wall_avg_ms %.3f ms <= %.2f ms (peak %.3f ms)" % [
+			phase, stats["wall_avg_ms"], FRAME_BUDGET_MS, stats["wall_max_ms"]
+		]
 	)
-	if is_headless:
-		_expect(
-			stats["wall_avg_ms"] <= HEADLESS_AVG_FRAME_BUDGET_MS,
-			"%s wall_avg_ms %.3f ms <= %.2f ms (headless)" % [phase, stats["wall_avg_ms"], HEADLESS_AVG_FRAME_BUDGET_MS]
-		)
 	_expect(
 		nodes <= MAX_LIVE_NODE_COUNT,
 		"%s live node count %d <= %d" % [phase, nodes, MAX_LIVE_NODE_COUNT]
@@ -530,6 +546,7 @@ func _measure_frames(min_warmup: int, min_samples: int) -> Dictionary:
 
 	var total_us: int = 0
 	var max_us: int = 0
+	var monitor_total_ms: float = 0.0
 	var sample_count: int = 0
 	var sample_start_us: int = Time.get_ticks_usec()
 	var prev_us: int = sample_start_us
@@ -542,10 +559,12 @@ func _measure_frames(min_warmup: int, min_samples: int) -> Dictionary:
 		sample_count += 1
 		if step_us > max_us:
 			max_us = step_us
+		# Carried for the log only -- see _report_baseline() for why it is not asserted on.
+		monitor_total_ms += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	return {
 		"wall_avg_ms": float(total_us) / (float(sample_count) * 1000.0),
 		"wall_max_ms": float(max_us) / 1000.0,
-		"cpu_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		"monitor_avg_ms": monitor_total_ms / float(sample_count),
 		"frames": sample_count,
 	}
 
@@ -562,6 +581,138 @@ func _wait_for_player_turn(main: Node) -> bool:
 			if actor != null and actor.is_player_side:
 				return true
 	return false
+
+
+# -- (d2) Character sprite materials and draw calls ---------------------------------------
+
+## Sprites cannot share a `ShaderMaterial`: `hit_flash` lives on it, so one shared material
+## would flash every fighter at once. What can and must be shared is the `Shader`, which keeps
+## the compiled pipeline count at one, and the material must survive a flash unchanged because
+## a fresh material per hit would recompile or at least reallocate GPU state every time.
+func _check_sprite_material_sharing() -> void:
+	print("-- character sprite materials and draw calls")
+	var main_packed := ResourceLoader.load(MAIN_SCENE_PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	_expect(main_packed != null, "loaded %s" % MAIN_SCENE_PATH)
+	if main_packed == null:
+		return
+
+	var main := main_packed.instantiate()
+	add_child(main)
+	await get_tree().process_frame
+	EventBus.encounter_started.emit({})
+	var entered_combat := await _wait_for_player_turn(main)
+	_expect(entered_combat, "encounter_started reaches COMBAT for the sprite material check")
+	if not entered_combat:
+		remove_child(main)
+		main.queue_free()
+		await get_tree().process_frame
+		return
+
+	var sprites: Array[GeometryInstance3D] = []
+	_collect_sprite_geometry(main, sprites)
+	_expect(sprites.size() >= 2, "live fight has %d character sprite(s) (need >= 2 to compare)" % sprites.size())
+
+	var materials: Dictionary[ShaderMaterial, bool] = {}
+	var shaders: Dictionary[Shader, bool] = {}
+	var missing: int = 0
+	for sprite: GeometryInstance3D in sprites:
+		var mat := sprite.material_override as ShaderMaterial
+		if mat == null:
+			missing += 1
+			continue
+		materials[mat] = true
+		shaders[mat.shader] = true
+		_expect(
+			mat.next_pass == null and not mat.resource_local_to_scene,
+			"%s material has no next_pass and is not local_to_scene" % sprite.get_path()
+		)
+	_expect(missing == 0, "every character sprite has a ShaderMaterial material_override (%d without)" % missing)
+	_expect(
+		materials.size() == sprites.size() - missing,
+		"%d sprite(s) hold %d distinct material(s): none shared, so one hit cannot flash a neighbour" % [sprites.size(), materials.size()]
+	)
+	_expect(
+		shaders.size() == 1,
+		"all sprite materials use %d distinct Shader resource(s) (want 1)" % shaders.size()
+	)
+	for shader: Shader in shaders:
+		_expect(
+			shader != null and shader.resource_path == SPRITE_SHADER_PATH,
+			"the shared Shader is %s" % SPRITE_SHADER_PATH
+		)
+
+	# A hit must recolour the existing material, not replace it.
+	var victim := _find_character(main)
+	if victim != null and victim.visuals != null:
+		var before := victim.visuals.sprite.material_override
+		victim.take_hit(1)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_expect(
+			victim.visuals != null and victim.visuals.sprite.material_override == before,
+			"hit flash leaves the sprite's material_override object in place"
+		)
+
+	if DisplayServer.get_name() == "headless":
+		print("  skip: draw-call measurement needs a rendering device (headless run); structural checks above still ran")
+	else:
+		# Let the fight settle and the shader pipelines compile before sampling.
+		for _i: int in WARMUP_FRAMES:
+			await get_tree().process_frame
+		var max_calls: int = 0
+		var max_objects: int = 0
+		for _i: int in SAMPLE_FRAMES:
+			await RenderingServer.frame_post_draw
+			var calls := int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+			var objects := int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
+			max_calls = maxi(max_calls, calls)
+			max_objects = maxi(max_objects, objects)
+		# The exploration-world Billboards stay in the tree but are hidden during a fight, so
+		# only visible sprites cost a draw call.
+		var drawn: int = 0
+		for sprite: GeometryInstance3D in sprites:
+			if sprite.is_visible_in_tree():
+				drawn += 1
+		var budget := MAX_FIXED_DRAW_CALLS + MAX_DRAW_CALLS_PER_SPRITE * drawn
+		print(
+			"  [Baseline] draw calls  | sprites=%d | visible=%d | materials=%d | shaders=%d | max_draw_calls=%d | max_objects=%d | budget=%d"
+			% [sprites.size(), drawn, materials.size(), shaders.size(), max_calls, max_objects, budget]
+		)
+		_expect(max_calls > 0, "renderer reported %d draw call(s) (a zero would mean the counter is not live)" % max_calls)
+		_expect(
+			max_calls <= budget,
+			"COMBAT max draw calls %d <= %d (%d fixed + %d per sprite x %d visible sprites)" % [max_calls, budget, MAX_FIXED_DRAW_CALLS, MAX_DRAW_CALLS_PER_SPRITE, drawn]
+		)
+
+	if GameManager.can_change_to(GameManager.State.EXPLORATION):
+		GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	remove_child(main)
+	main.queue_free()
+	await get_tree().process_frame
+
+
+## Collects every node drawn by the billboard sprite shader, which covers `IsoSprite3D` and
+## the older `Billboard` alike.
+func _collect_sprite_geometry(node: Node, into: Array[GeometryInstance3D]) -> void:
+	var geo := node as GeometryInstance3D
+	if geo != null:
+		var mat := geo.material_override as ShaderMaterial
+		if mat != null and mat.shader != null and mat.shader.resource_path == SPRITE_SHADER_PATH:
+			into.append(geo)
+	for child: Node in node.get_children():
+		_collect_sprite_geometry(child, into)
+
+
+func _find_character(node: Node) -> Character:
+	var found := node as Character
+	if found != null and found.visuals != null:
+		return found
+	for child: Node in node.get_children():
+		var hit := _find_character(child)
+		if hit != null:
+			return hit
+	return null
 
 
 # -- (e) 40x40 PathGrid BFS flood & GridOverlay rebuild benchmarks -------------------------
