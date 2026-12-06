@@ -9,8 +9,9 @@ const TRAIL_SHADER := preload("res://common/shaders/grid_overlay.gdshader")
 const LIFT := GridOverlay.LIFT
 
 var route: Array[Vector2i] = []
-var _panel: PanelContainer
+var _panel: Panel
 var _instructions: Label
+var _instruction_width := 0.0
 var _exit_cell := Vector2i(-1, -1)
 var _exit_label: Label
 var _ground: MeshInstance3D
@@ -31,7 +32,8 @@ func _ready() -> void:
 	_ground.material_override = material
 	add_child(_ground)
 	visibility_changed.connect(_update_ground_visibility)
-	_panel = PanelContainer.new()
+	_panel = Panel.new()
+	_panel.theme_type_variation = &"PanelContainer"
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_panel)
 	_instructions = Label.new()
@@ -73,8 +75,7 @@ func update_route(
 	if _panel.visible and not loading:
 		instructions += "\nPress Q or E to rotate the camera."
 		instructions += "\nScroll to zoom in or out."
-	_instructions.text = instructions
-	_panel.reset_size()
+	_size_instructions(instructions)
 
 
 func _process(_delta: float) -> void:
@@ -117,11 +118,7 @@ func _place_panels() -> void:
 		obstacles.append(_exit_label.get_global_rect().grow(3.0))
 	var margin := ExplorationHudLayout.MARGIN
 	if _panel.is_visible_in_tree():
-		var style := _panel.get_theme_stylebox(&"panel")
-		var width := minf(280.0, maxf(1.0, viewport.size.x - 2.0 * margin - style.get_minimum_size().x))
-		if not is_equal_approx(_instructions.custom_minimum_size.x, width):
-			_instructions.custom_minimum_size.x = width
-			_panel.reset_size()
+		_size_instructions(_instructions.text)
 	if _party_hud != null and _party_hud.is_visible_in_tree():
 		_party_hud.position = ExplorationHudLayout.place(
 			viewport, _party_hud.size, Vector2.ONE * margin, _party_hud.position, obstacles)
@@ -129,6 +126,28 @@ func _place_panels() -> void:
 	if _panel.is_visible_in_tree():
 		var preferred := Vector2(viewport.end.x - _panel.size.x - margin, margin)
 		_panel.position = ExplorationHudLayout.place(viewport, _panel.size, preferred, _panel.position, obstacles)
+
+
+func _size_instructions(text: String) -> void:
+	var style := _panel.get_theme_stylebox(&"panel")
+	var padding := style.get_minimum_size()
+	var width := floorf(clampf(get_viewport_rect().size.x - 2.0 * ExplorationHudLayout.MARGIN
+		- padding.x, 1.0, 280.0))
+	if _instruction_width == width and _instructions.text == text:
+		return
+	_instruction_width = width
+	# Set a definite line width before breaking the text. A wrapping Label in a
+	# PanelContainer can size itself from a zero-width first layout pass.
+	_instructions.position = style.get_offset()
+	_instructions.size.x = width
+	_instructions.text = text
+	var font := _instructions.get_theme_font(&"font")
+	var font_size := _instructions.get_theme_font_size(&"font_size")
+	var lines := _instructions.get_line_count()
+	var line_spacing := _instructions.get_theme_constant(&"line_spacing")
+	var height := lines * font.get_height(font_size) + maxi(0, lines - 1) * line_spacing
+	_instructions.size = Vector2(width, ceilf(height))
+	_panel.size = _instructions.size + padding
 
 
 func _update_ground_visibility() -> void:

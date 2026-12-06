@@ -34,6 +34,7 @@ func _ready() -> void:
 	_check_exploration_panel_placement(hud)
 	hud.hide()
 	await _check_live_exploration_panels()
+	await _check_narrow_guidance()
 
 	PartyManager.reset()
 	if _failures == 0:
@@ -298,4 +299,35 @@ func _check_live_exploration_panels() -> void:
 		and not guidance._panel.get_global_rect().has_point(Vector2(40, 30)),
 		"neither live panel covers the player sprite when it crosses the roster's corner")
 	main.queue_free()
+	await get_tree().process_frame
+
+
+func _check_narrow_guidance() -> void:
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 240)
+	viewport.own_world_3d = true
+	add_child(viewport)
+	var main := MAIN.instantiate()
+	main.get_node(^"World/DungeonLoader").free()
+	viewport.add_child(main)
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	for frame in 3:
+		await get_tree().process_frame
+	var guidance := main.get_node(^"World/WorldEntities/EncounterGuidance")
+	var label: Label = guidance._instructions
+	var panel: Panel = guidance._panel
+	var client := Rect2(Vector2.ZERO, Vector2(viewport.size))
+	_expect(label.get_line_count() > 2 and label.get_visible_line_count() == label.get_line_count()
+		and client.encloses(panel.get_global_rect()),
+		"narrow startup keeps visible tutorial text and its panel inside the viewport")
+	var starting_height := panel.size.y
+	var route: Array[Vector2i] = [Vector2i.ZERO, Vector2i.RIGHT]
+	guidance.update_route(route, "Fight")
+	for frame in 3:
+		await get_tree().process_frame
+	_expect(panel.size.y < starting_height and label.get_visible_line_count() == label.get_line_count()
+		and client.encloses(panel.get_global_rect()),
+		"the tutorial panel shrinks to fit shorter route text")
+	viewport.queue_free()
 	await get_tree().process_frame
