@@ -89,6 +89,22 @@ func run() -> void:
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
 	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
 		"the encounter trail bends around the wall on a newly installed floor")
+	var ground := guidance.get_node(^"GroundTrail") as MeshInstance3D
+	_expect(ground.visible and ground.mesh != null
+		and (ground.material_override as ShaderMaterial).shader == GridOverlay.OVERLAY_SHADER,
+		"the route renders with the depth-tested world overlay material")
+	var vertices: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var cue_cells: Array[Vector2i] = []
+	for vertex in vertices:
+		var cell := IsoMetrics.world_to_cell(vertex)
+		if not cue_cells.has(cell):
+			cue_cells.append(cell)
+	_expect(cue_cells == [Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
+		and Array(vertices).all(func(vertex: Vector3) -> bool: return is_equal_approx(vertex.y, GridOverlay.LIFT)),
+		"the arrow geometry follows the route on the floor and stays out of wall cells")
+	_expect(is_equal_approx(colors[0].a, 1.0) and colors[-1].a < colors[0].a,
+		"world-space arrows fade by route distance")
 	_expect(not guidance._instructions.text.contains("adventurers"),
 		"a floor without available recruits shows only the directions to the fight")
 	var blocker := party_follow.followers[0] as ExplorationCharacter
@@ -164,7 +180,7 @@ func run() -> void:
 		"the route stops when the hero steps on an encounter")
 	_expect(_fights.size() == 2 and _fights[1] == EncounterData.slime_default().to_dict(),
 		"the first regular fight is the original single Slime even after an NPC fight")
-	_expect(not guidance.visible, "the exploration trail hides during combat")
+	_expect(not guidance.visible and not ground.visible, "the exploration trail hides during combat")
 	combat._finish(false)
 	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat enters Game Over")
 	main.request_retry()

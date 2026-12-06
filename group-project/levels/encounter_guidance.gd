@@ -1,19 +1,30 @@
 extends Node2D
-## A short trail on the current camera view, pointing toward the next encounter.
+## An objective panel and a short floor trail pointing toward the next encounter.
 
 const CUE_STEPS := 6
 const FAR_ARROW_OPACITY := 0.35
 const GOLD := Color("#f6cf79")
 const SHADOW := Color("#212033")
+const TRAIL_SHADER := preload("res://common/shaders/grid_overlay.gdshader")
+const LIFT := GridOverlay.LIFT
 
 var route: Array[Vector2i] = []
 var _panel: PanelContainer
 var _instructions: Label
 var _exit_cell := Vector2i(-1, -1)
 var _exit_label: Label
+var _ground: MeshInstance3D
 
 
 func _ready() -> void:
+	_ground = MeshInstance3D.new()
+	_ground.name = &"GroundTrail"
+	_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := ShaderMaterial.new()
+	material.shader = TRAIL_SHADER
+	_ground.material_override = material
+	add_child(_ground)
+	visibility_changed.connect(_update_ground_visibility)
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_panel)
@@ -33,8 +44,11 @@ func update_route(
 	path: Array[Vector2i], target_name: String, exit_cell := Vector2i(-1, -1),
 	loading := false, suggest_recruiting := false,
 ) -> void:
+	var ground_changed := route != path or _exit_cell != exit_cell
 	route = path
 	_exit_cell = exit_cell
+	if ground_changed:
+		_rebuild_ground()
 	_panel.visible = loading or suggest_recruiting or not route.is_empty() or _exit_cell.x >= 0
 	visible = _panel.visible
 	var instructions := ""
@@ -66,36 +80,62 @@ func _process(_delta: float) -> void:
 		_exit_label.visible = (
 			not camera.is_position_behind(world) and get_viewport_rect().has_point(point))
 		_exit_label.position = point - Vector2(_exit_label.size.x / 2.0, _exit_label.size.y + 12.0)
-	queue_redraw()
 
 
-func _draw() -> void:
-	var camera := get_viewport().get_camera_3d()
-	if camera == null:
+func _update_ground_visibility() -> void:
+	_ground.visible = is_visible_in_tree()
+
+
+func _rebuild_ground() -> void:
+	if route.size() < 2 and _exit_cell.x < 0:
+		_ground.mesh = null
 		return
-	var viewport_size := get_viewport_rect().size
-	if _exit_label.visible:
-		var point := IsoMetrics.camera_to_screen(
-			camera.unproject_position(IsoMetrics.cell_to_world(_exit_cell)), viewport_size)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if _exit_cell.x >= 0:
+		var center := Vector2(_exit_cell) + Vector2(0.5, 0.5)
 		var diamond := PackedVector2Array([
-			point + Vector2(0, -7), point + Vector2(9, 0), point + Vector2(0, 7),
-			point + Vector2(-9, 0), point + Vector2(0, -7),
+			center + Vector2(0.0, -0.22), center + Vector2(0.28, 0.0),
+			center + Vector2(0.0, 0.22), center + Vector2(-0.28, 0.0),
 		])
-		draw_polyline(diamond, SHADOW, 5.0)
-		draw_polyline(diamond, GOLD, 3.0)
+		_add_stroke(surface, diamond, 0.08, SHADOW, true)
+		_add_stroke(surface, diamond, 0.05, GOLD, true)
 	for i in range(1, mini(route.size(), CUE_STEPS + 1)):
-		var start := IsoMetrics.cell_to_world(route[i - 1])
-		var end := IsoMetrics.cell_to_world(route[i])
-		if camera.is_position_behind(start) or camera.is_position_behind(end):
+		if route[i] == _exit_cell:
 			continue
-		var from := IsoMetrics.camera_to_screen(camera.unproject_position(start), viewport_size)
-		var to := IsoMetrics.camera_to_screen(camera.unproject_position(end), viewport_size)
-		var direction := (to - from).normalized()
-		var tip := from.lerp(to, 0.6) + direction * 2.0
-		var base := tip - direction * 5.0
-		var wing := direction.orthogonal() * 4.0
+		var direction := Vector2(route[i] - route[i - 1]).normalized()
+		var center := Vector2(route[i]) + Vector2(0.5, 0.5)
+		var tip := center + direction * 0.08
+		var base := center - direction * 0.08
+		var wing := direction.orthogonal() * 0.13
 		var arrow := PackedVector2Array([base + wing, tip, base - wing])
 		var progress := float(i - 1) / (CUE_STEPS - 1)
 		var opacity := lerpf(1.0, FAR_ARROW_OPACITY, progress)
-		draw_polyline(arrow, Color(SHADOW, opacity), 4.0)
-		draw_polyline(arrow, Color(GOLD, opacity), 2.0)
+		_add_stroke(surface, arrow, 0.065, Color(SHADOW, opacity))
+		_add_stroke(surface, arrow, 0.034, Color(GOLD, opacity))
+	_ground.mesh = surface.commit()
+
+
+static func _add_stroke(
+	surface: SurfaceTool, points: PackedVector2Array, half_width: float, color: Color,
+	closed := false,
+) -> void:
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	var count := points.size()
+	for i in range(count):
+		var prev := i - 1 if i > 0 else (count - 1 if closed else i)
+		var next := i + 1 if i < count - 1 else (0 if closed else i)
+		var incoming := (points[i] - points[prev]).normalized().orthogonal()
+		var outgoing := (points[next] - points[i]).normalized().orthogonal()
+		var normal := (incoming + outgoing).normalized()
+		var segment_normal := outgoing if outgoing != Vector2.ZERO else incoming
+		var offset := normal * half_width / maxf(normal.dot(segment_normal), 0.5)
+		left.append(points[i] + offset)
+		right.append(points[i] - offset)
+	for i in range(count if closed else count - 1):
+		var next := (i + 1) % count
+		for point in [left[i], right[i], right[next], left[i], right[next], left[next]]:
+			surface.set_color(color)
+			surface.set_uv(Vector2(0.5, 0.5))
+			surface.add_vertex(Vector3(point.x * IsoMetrics.CELL, LIFT, point.y * IsoMetrics.CELL))
