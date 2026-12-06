@@ -35,6 +35,8 @@ var _last_position: int = -1
 var _move_history: Array[Dictionary] = []
 ## Adds waiting on an enemy's HP, by that enemy: at (fraction of its max HP) and enemies (entries to spawn)
 var _pending_adds: Dictionary[Character, Dictionary] = {}
+## Forms waiting on an enemy's HP, by that enemy: each a below (fraction of max HP) and stats to take, highest first
+var _pending_forms: Dictionary[Character, Array] = {}
 
 
 func _ready() -> void:
@@ -94,6 +96,8 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		current_actor = null
 		# Between turns, so adds never arrive in the middle of someone's move
 		_call_adds()
+		# After the adds, which judge the threshold on the HP the blow left, before a new form's rounding moves it
+		_take_forms()
 		EventBus.combat_state_changed.emit()
 		# process_always=false: the timer freezes while the game is paused.
 		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
@@ -290,6 +294,10 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 		var actor := _spawn_enemy(spec, Vector2i(col, 3))
 		if spec.has("adds"):
 			_pending_adds[actor] = {"at": float(spec.get("adds_at", 0.5)), "enemies": spec["adds"]}
+		if spec.has("phases"):
+			var forms: Array = spec["phases"].duplicate()
+			forms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["below"] > b["below"])
+			_pending_forms[actor] = forms
 		col += 1
 
 
@@ -314,6 +322,8 @@ func _call_adds() -> void:
 		_pending_adds.erase(caller)
 		var joined: Array[Character] = []
 		for spec in call["enemies"]:
+			if spec.get("unless_recruited", false) and _recruited(spec):
+				continue
 			var cell: Variant = _free_cell_near(caller.cell)
 			if cell == null:
 				break
@@ -328,7 +338,39 @@ func _call_adds() -> void:
 			EventBus.fighters_joined.emit(joined)
 
 
-## Nearest walkable cell to center that no living fighter stands on, within ADD_REACH steps, null if none
+## Moves any enemy whose HP has dropped past a phase threshold into that phase's form, once per threshold
+## A blow past several thresholds at once goes straight to the deepest, so each change plays once
+func _take_forms() -> void:
+	for caller in _pending_forms.keys():
+		if not is_instance_valid(caller) or caller.is_knocked_out():
+			_pending_forms.erase(caller)
+			continue
+		var forms: Array = _pending_forms[caller]
+		var share: float = float(caller.data.hp) / caller.data.max_hp
+		var reached: Variant = null
+		while not forms.is_empty() and share <= forms[0]["below"]:
+			reached = forms.pop_front()
+		if forms.is_empty():
+			_pending_forms.erase(caller)
+		if reached == null:
+			continue
+		caller.take_form(reached["stats"])
+		print("[Combat] %s takes %s" % [caller.name, reached["stats"].display_name])
+		EventBus.form_changed.emit(caller, reached["stats"])
+
+
+## Whether the party already has the character an enemy entry names, for adds that only join if they weren't recruited
+func _recruited(spec: Dictionary) -> bool:
+	var character: CharacterDefinition = spec.get("character")
+	if character == null:
+		return false
+	for member in PartyManager.members:
+		if member.id == character.id:
+			return true
+	return false
+
+
+## Nearest walkable cell to center that no fighter stands or lies on, within ADD_REACH steps, null if none
 func _free_cell_near(center: Vector2i) -> Variant:
 	# Every fighter's cell, knocked out or not, since a downed body still lies where it fell
 	var taken := {}
@@ -380,3 +422,4 @@ func _clear_fighters() -> void:
 	_party.clear()
 	_enemies.clear()
 	_pending_adds.clear()
+	_pending_forms.clear()

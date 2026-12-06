@@ -1,7 +1,7 @@
 extends SceneTree
 ## Plays one fight through the real game and prints each step, both sides AI-driven
 ## Run: godot --headless --path group-project --script res://tests/watch_fight.gd -- <matchup>
-## matchup indexes FightStage.MATCHUPS: 0 Hero v slimes, 1 Party v slimes, 2 Party v boss (default), 3 Hero v boss
+## matchup indexes FightStage.MATCHUPS: 0 Hero v monsters, 1 Party v monsters, 2 Party v boss (default), 3 Hero v boss
 
 ## Frames to wait for the fight to end before giving up, about a minute at 60 fps
 const MAX_FRAMES := 3600

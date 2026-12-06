@@ -162,6 +162,14 @@ func heal(amount: int) -> void:
 	hp_changed.emit(data.hp, data.max_hp)
 
 
+## Takes another class sheet mid-fight, keeping its share of HP, and reports the HP it lands on
+func take_form(form: CharacterStats) -> void:
+	if data == null:
+		return
+	data.take_form(form)
+	hp_changed.emit(data.hp, data.max_hp)
+
+
 func start_turn() -> void:
 	has_action = true
 	has_bonus_action = true

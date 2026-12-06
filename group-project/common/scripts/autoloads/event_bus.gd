@@ -10,6 +10,8 @@ signal encounter_started(encounter_data: Dictionary)
 signal combat_ended(won: bool)
 ## Combat: fighters joining a fight already under way, such as a boss's adds, already in the turn order
 signal fighters_joined(fighters: Array)
+## Combat: actor took another class sheet mid-fight, such as the changeling boss's next form, keeping its share of HP
+signal form_changed(actor: Node, form: Resource)
 signal dialogue_started(npc_id: StringName)
 signal dialogue_finished(outcome: StringName)
 ## A dialogue line to show: { speaker, text, choices: Array[String], portrait }. The dialogue box listens.

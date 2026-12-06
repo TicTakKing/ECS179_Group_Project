@@ -6,5 +6,5 @@
 [resource]
 script = ExtResource("1_def")
 id = &"slime"
-display_name = "Slime"
+display_name = "Monster"
 stats = ExtResource("2_stats")

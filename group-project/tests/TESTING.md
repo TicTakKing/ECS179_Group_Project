@@ -224,7 +224,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 ## Watching a fight
 
 Both sides are AI-driven, through the real game loop, in four matchups: the Hero alone or with
-Rook and Mira, against two slimes or the boss.
+Rook and Mira, against two monsters or the boss.
 
 - Open `tests/fight_viewer.tscn` and press F6. The fight plays on the grid at a watchable pace,
   with a log alongside, and the buttons along the top restart it as any matchup.
@@ -257,7 +257,7 @@ Rook and Mira, against two slimes or the boss.
 - [ ] Retry with no snapshot errors safely.
 - [ ] Retry ignored unless state is `GAME_OVER`.
 
-## Boss adds (#56)
+## Boss fight (#56)
 
 - [x] An enemy entry with `adds` and `adds_at` calls its adds once, at the end of the turn that
   drops it to that fraction of its HP. They land on free cells beside it, never on a fighter
@@ -266,6 +266,10 @@ Rook and Mira, against two slimes or the boss.
   knocked out from above the threshold brings none (`test_boss.gd`).
 - [x] The HUD's turn bar shows adds in their turn order places, with downed fighters kept
   (`test_boss.gd`).
+- [x] The boss takes the archer, mage and healer forms at 75, 50 and 25% HP, keeping its share
+  of HP rounded up, never knocked out by a change, and a blow past several thresholds goes
+  straight to the deepest form. Rook and Mira join it at half HP unless the party recruited
+  them (`test_boss.gd`).
 
 ## Character
 

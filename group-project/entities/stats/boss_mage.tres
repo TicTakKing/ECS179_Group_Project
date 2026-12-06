@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Resource" path="res://combat/abilities/zap.tres" id="2_zap"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="3_stats"]
+
+[resource]
+script = ExtResource("3_stats")
+display_name = "Mage Form"
+base_hp = 48
+strength = -1
+dexterity = 1
+intelligence = 3
+move_range = 3
+armor = 1
+abilities = Array[ExtResource("1_ability")]([ExtResource("2_zap")])
