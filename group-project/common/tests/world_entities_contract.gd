@@ -20,6 +20,7 @@ func run() -> void:
 	var world := main.get_node("World")
 	var input := main.get_node("InputController") as InputController
 	var mover := world.get_node("UnitMover") as UnitMover
+	var world_entities := world.get_node("WorldEntities")
 	var tiles := world.get_node("TileController") as TileController
 	var hero := world.get_node("Characters/Hero") as Billboard
 	var party_follow := world.get_node("PartyFollow") as PartyFollow
@@ -30,6 +31,7 @@ func run() -> void:
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
 
 	GameManager.change_state(GameManager.State.EXPLORATION)
+	_expect(world_entities._encounters.size() == 2, "the authored floor has two regular encounters")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "preview Rook opens dialogue")
 	dialogue.choose_recruit()
@@ -55,14 +57,25 @@ func run() -> void:
 	_expect(parking.size() == 2 and parking[0] != parking[1]
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
+	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
+
+	var terrain := DungeonData.new()
+	for x in range(7):
+		terrain.walkable_cells.append(Vector2i(x, 0))
+	GameManager.load_dungeon(terrain)
+	await get_tree().process_frame
+	_expect(world_entities._encounters.has(Vector2i(4, 0))
+		and world_entities._encounters.has(Vector2i(5, 0)) and world_entities._boss.cell == Vector2i(6, 0),
+		"terrain-only layouts have two distinct encounters before the boss when space permits")
 
 	var data := DungeonData.new()
+	data.seed_value = 1
 	for y in range(3):
 		for x in range(8):
 			data.walkable_cells.append(Vector2i(x, y))
 	data.player_spawn = Vector2i(1, 1)
 	data.npc_spawns = [{"id": &"mira", "cell": Vector2i(2, 0)}, {"id": &"vella", "cell": Vector2i(5, 0)}]
-	data.encounter_cells = [Vector2i(4, 1)]
+	data.encounter_cells = [Vector2i(4, 1), Vector2i(6, 1)]
 	data.boss_cell = Vector2i(7, 1)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
@@ -100,12 +113,28 @@ func run() -> void:
 	_expect(_fights.size() == 3 and _fights[1] == _fights[2], "retry starts the original encounter")
 	combat._finish(true)
 	await get_tree().process_frame
-	_expect(world.get_node_or_null("Characters/Encounter") == null, "victory removes the encounter marker")
+	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
+
+	_click(input, hero.cell)
+	_click(input, data.encounter_cells[1])
+	await mover.move_finished
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == data.encounter_cells[1],
+		"a second ordinary encounter starts through movement")
+	var enemy_types := {}
+	if _fights.size() == 4:
+		for fight in [_fights[1], _fights[3]]:
+			for enemy in fight.get("enemies", []):
+				var definition := enemy.get("character") as CharacterDefinition
+				if definition != null:
+					enemy_types[definition.id] = true
+	_expect(enemy_types.size() >= 2, "the ordinary encounters expose multiple enemy types")
+	combat._finish(true)
+	await get_tree().process_frame
 
 	_click(input, hero.cell)
 	_click(input, data.boss_cell)
 	await mover.move_finished
-	_expect(_fights.size() == 4 and _fights[-1].get("is_boss", false),
+	_expect(_fights.size() == 5 and _fights[-1].get("is_boss", false),
 		"stepping onto the boss cell starts a boss encounter")
 	combat._finish(true, true)
 	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")

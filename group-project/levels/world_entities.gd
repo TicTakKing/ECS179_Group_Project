@@ -12,6 +12,8 @@ var _dialogue: Node
 var _world_grid: GridModel
 var _npcs: Dictionary[Vector2i, Billboard] = {}
 var _encounters: Dictionary[Vector2i, Billboard] = {}
+var _encounter_rng := RandomNumberGenerator.new()
+var _needs_enemy_variety := false
 var _boss: Billboard
 var _talking_to: Billboard
 var _pending_fight: Billboard
@@ -71,7 +73,7 @@ func _on_grid_ready(grid: GridModel) -> void:
 
 
 func _install_preview() -> void:
-	# The authored test floor is also the playable map until the generator is integrated.
+	# Keep the authored floor playable when WFC cannot provide a layout.
 	_spawn_npc(&"rook", Vector2i(11, 6))
 	_spawn_npc(&"mira", Vector2i(13, 6))
 	_spawn_npc(&"vella", Vector2i(14, 8))
@@ -80,6 +82,10 @@ func _install_preview() -> void:
 	placeholder_enemy.grid = null
 	_encounters[encounter_cell] = placeholder_enemy
 	_label_body(placeholder_enemy, &"Encounter")
+	var second_cell := Vector2i(16, 8)
+	if _can_spawn(second_cell):
+		_encounters[second_cell] = _spawn_body(&"Encounter", second_cell)
+	_seed_encounters(0)
 	_boss = _spawn_body(&"Boss", Vector2i(18, 9))
 
 
@@ -120,7 +126,12 @@ func _install(data: DungeonData) -> void:
 				{"id": &"mira", "cell": cells[2]},
 				{"id": &"vella", "cell": cells[3]},
 			]
-			encounter_cells = [cells[maxi(4, cells.size() >> 1)]]
+			var first_encounter := maxi(4, cells.size() >> 1)
+			encounter_cells = [cells[first_encounter]]
+			if cells.size() >= 7:
+				var second_encounter := clampi((cells.size() * 3) >> 2,
+						first_encounter + 1, cells.size() - 2)
+				encounter_cells.append(cells[second_encounter])
 			boss_cell = cells[-1]
 			has_boss = true
 
@@ -131,6 +142,7 @@ func _install(data: DungeonData) -> void:
 	for cell: Vector2i in encounter_cells:
 		if _can_spawn(cell):
 			_encounters[cell] = _spawn_body(&"Encounter", cell)
+	_seed_encounters(data.seed_value)
 	if has_boss and _can_spawn(boss_cell):
 		_boss = _spawn_body(&"Boss", boss_cell)
 
@@ -236,7 +248,26 @@ func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 		GameManager.start_boss_encounter()
 	elif _encounters.has(cell):
 		_pending_fight = _encounters[cell]
-		EventBus.encounter_started.emit(EncounterData.slime_default().to_dict())
+		EventBus.encounter_started.emit(_next_regular_encounter().to_dict())
+
+
+func _seed_encounters(seed_value: int) -> void:
+	_encounter_rng.seed = seed_value
+	_needs_enemy_variety = _encounters.size() > 1
+
+
+func _next_regular_encounter() -> EncounterData:
+	var encounter := EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
+	if not _needs_enemy_variety:
+		return encounter
+	for enemy in encounter.enemies:
+		if enemy.get("character") != EncounterData.SLIME_CHARACTER:
+			_needs_enemy_variety = false
+			return encounter
+	if _encounters.size() == 1:
+		# The third pool entry is the first mixed encounter and is eligible for a solo hero.
+		return EncounterData.regular_pool()[2]
+	return encounter
 
 
 func _on_dialogue_finished(outcome: StringName) -> void:
