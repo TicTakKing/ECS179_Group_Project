@@ -44,6 +44,15 @@ static func slime_default() -> EncounterData:
 static func boss_stub() -> EncounterData:
 	return EncounterData.new(
 		&"boss",
-		[{"id": &"boss", "character": BOSS_CHARACTER}],
+		[{
+			"id": &"boss",
+			"character": BOSS_CHARACTER,
+			# Two slimes join once the boss is down to half HP (#56)
+			"adds_at": 0.5,
+			"adds": [
+				{"id": &"boss_slime_1", "character": SLIME_CHARACTER},
+				{"id": &"boss_slime_2", "character": SLIME_CHARACTER},
+			],
+		}],
 		true,
 	)

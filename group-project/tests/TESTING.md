@@ -224,6 +224,13 @@ Rook and Mira, against two slimes or the boss.
 - [ ] Retry with no snapshot errors safely.
 - [ ] Retry ignored unless state is `GAME_OVER`.
 
+## Boss adds (#56)
+
+- [x] An enemy entry with `adds` and `adds_at` calls its adds once, at the end of the turn that
+  drops it to that fraction of its HP. They land on free cells beside it and slot into the turn
+  order by initiative, without starting a new round early. A caller knocked out from above the
+  threshold brings none (`test_boss.gd`).
+
 ## Character
 
 - [ ] `setup(data, cell, player_side)` wires stats + grid cell.
@@ -265,6 +272,13 @@ the commands below work.
 Run **both** every `*_contract.tscn` scene and `tests/test_flow.gd` together when verifying a change. Running only the `.tscn` contract scenes misses `SceneTree` game-flow regressions (ability commands, status expiry, AI pathing, pause/retry/restart, menus, dialogue):
 
 ```bash
+Godot --headless --path group-project --script res://tests/test_flow.gd
+Godot --headless --path group-project --script res://tests/test_rules.gd
+Godot --headless --path group-project --script res://tests/test_dice.gd
+Godot --headless --path group-project --script res://tests/test_ai.gd
+Godot --headless --path group-project --script res://tests/test_boss.gd
+Godot --headless --path group-project ui/tests/theme_contract.tscn
+Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 # From the repository root (substitute `/Applications/Godot.app/Contents/MacOS/Godot` on macOS if `Godot` is not on PATH):
 set -e
 Godot --headless --path group-project --script tests/test_flow.gd
@@ -373,11 +387,16 @@ resolves a cell under the cursor and checks that picking it moves whoever is act
 `PartyFollow` on `levels/world.tscn` walks each follower into the cell the unit ahead of it
 just left, stepping through `UnitMover` so followers face and tween like any walk.
 
-- [x] The line follows one cell at a time; a follower out of line walks back into place once
-  the leader stops, and the ones behind follow its steps; no two units ever share a cell; a
-  recruit added with `add_follower` joins the back; and catching up holds input, giving it
-  back when it ends, when exploration ends, or when a follower is walled in. Covered
-  automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
+- [x] The line follows one cell at a time, and no two units ever share a cell. A follower out
+  of line walks back into place once the leader stops, and the ones behind follow its steps.
+  A recruit added with `add_follower` joins the back, and one freed without
+  `remove_follower` drops out.
+- [x] Only a catch-up holds input, so a walk with the line intact gives it straight back. A
+  catch-up gives input back when it ends, when exploration ends, or when a follower is walled
+  in, and leaves followers standing idle.
+- [x] A walk cut short by a change of state, such as a fight or a conversation starting
+  mid-walk, sets nobody off, during it or once back in exploration.
+- Covered automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
   failure.
 
 ## Test hooks: F1-F4 (#38)
