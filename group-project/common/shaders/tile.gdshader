@@ -13,7 +13,7 @@ render_mode cull_back, depth_draw_opaque, specular_disabled;
 uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
 
 void vertex() {
-	POSITION = iso_clip(VIEW_MATRIX, PROJECTION_MATRIX, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	POSITION = iso_clip(VIEW_MATRIX, PROJECTION_MATRIX, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, IN_SHADOW_PASS);
 }
 
 void fragment() {

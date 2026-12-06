@@ -6,7 +6,12 @@
 // environment's flat ambient term, so only an actually shadowed sprite darkens
 // further, toward ambient-only.
 shader_type spatial;
-render_mode cull_disabled, depth_draw_opaque, specular_disabled;
+// `world_vertex_coords` so the billboarded position can be written back into `VERTEX`.
+// Without it the engine keeps deriving its own view-space vertex from the untouched local
+// quad -- which lies flat in the node's XY and is never rotated -- and that stale position
+// is what it uses for fog depth, for the shadow-map lookup and for an omni light's
+// falloff. The card was being drawn in one place and lit as if it stood in another (#101).
+render_mode cull_disabled, depth_draw_opaque, specular_disabled, world_vertex_coords;
 
 #include "res://common/shaders/iso_stretch.gdshaderinc"
 
@@ -29,11 +34,19 @@ void vertex() {
 	vec3 up = vec3(0.0, 1.0, 0.0);
 
 	vec3 origin = MODEL_MATRIX[3].xyz;
-	float scale_x = length(MODEL_MATRIX[0].xyz);
-	float scale_y = length(MODEL_MATRIX[1].xyz);
+	// Under `world_vertex_coords` VERTEX arrives already through MODEL_MATRIX, so the offset
+	// from the node's origin is the quad's own corner with the node's scale already in it --
+	// which is why this no longer reads the scale off the matrix columns by hand. The quad
+	// is authored flat in XY and the node is never rotated, so x is across and y is up.
+	vec3 offset = VERTEX - origin;
 
-	vec3 world = origin + right * (VERTEX.x * scale_x) + up * (VERTEX.y * scale_y);
-	POSITION = iso_clip(VIEW_MATRIX, PROJECTION_MATRIX, world);
+	vec3 world = origin + right * offset.x + up * offset.y;
+	// Written back so the engine lights and shadows the card where it is actually drawn.
+	VERTEX = world;
+	// Faces the camera: for a camera basis (right, up) the view direction is
+	// cross(up, right), so the side turned toward it is the opposite one.
+	NORMAL = normalize(cross(right, up));
+	POSITION = iso_clip(VIEW_MATRIX, PROJECTION_MATRIX, world, IN_SHADOW_PASS);
 }
 
 void fragment() {
