@@ -19,8 +19,8 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
 - [x] `AbilityCommand`: range check, uses per dungeon, heals capped, failed condition spends nothing (`test_flow.gd`).
 - [x] Status effects tick once per turn and expire after `duration_turns` (`test_flow.gd`).
-- [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
-- [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in, and steps a `SpriteFrames` at the timing the resource declares, including a frame held longer than its neighbours and a one-shot that stops on its last frame. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
+- [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Also verifies end-to-end `CameraRig` zoom (`camera_zoom_in` / `camera_zoom_out` clamping to `[ZOOM_MIN, ZOOM_MAX]`) and yaw rotation (`camera_rotate_left` / `camera_rotate_right` holding `CameraRig.LOCK_ROTATE` until `yaw_landed`), plus external `InputController` locks blocking camera zoom and rotation. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
+- [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in, steps a `SpriteFrames` at the timing the resource declares (including a frame held longer than its neighbours), stops one-shots (`attack_down`) on their last frame and emits `animation_finished` once, keeps all four archer idle facings (`idle_down`, `idle_left`, `idle_right`, `idle_up`) at the same 1.5s cycle duration, and starts looped idles at reproducible cell-hashed phases (`phase_from_cell`) while unphased billboards and one-shots start on frame 0. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
 - [x] The UI theme is the project's custom theme, agrees with the numbers in
   `ui/theme/ui_design.gd`, has all five button states visually distinct from each other,
   carries frame margins that match the border width the 9-patch art will imply, and no
@@ -29,10 +29,13 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   which exits non-zero on failure.
 - [x] Ability tooltips read their figures from the same data the command layer checks, are
   composed per hover rather than cached (spending a use moves the next tooltip), never
-  report an ability as available when `use_ability()` would refuse it, and drop the uses
-  line entirely for an unlimited ability. Covered automatically by
-  `ui/tests/tooltip_contract.tscn` — run `godot --headless --path . ui/tests/tooltip_contract.tscn`,
-  which exits non-zero on failure.
+  report an ability as available when `use_ability()` would refuse it, drop the uses
+  line entirely for an unlimited ability, autowrap long `Description` and `Unavailable`
+  text within `GameTooltip.MAX_WIDTH`, and refresh live on open `AbilityButton` tooltips
+  across spent costs, spent uses, `why_not()` refusals, and freed actor/combat
+  references. Covered automatically by `ui/tests/tooltip_contract.tscn` — run
+  `godot --headless --path . ui/tests/tooltip_contract.tscn`, which exits non-zero on
+  failure.
 - [x] The combat HUD drives a real battle through `CombatManager` and nothing else: the
   turn order is initiative order, the unit panel follows the actor's own data, each ability
   button is enabled exactly when `use_ability` would accept it, an out-of-reach swing
@@ -68,10 +71,14 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   Covered automatically by `common/tests/combat_view_contract.tscn` — run
   `godot --headless --path . common/tests/combat_view_contract.tscn`, which exits non-zero on
   failure. Run it with a window as well and it measures the rendered frame and saves it.
-- [x] The combat HUD fits the 640x480 design viewport and its panels do not overlap.
-  This is the check that catches a font or margin change. Covered automatically by
-  `ui/tests/layout_contract.tscn` — run `godot --headless --path . ui/tests/layout_contract.tscn`,
-  which exits non-zero on failure.
+- [x] Every shipping UI surface fits the 640x480 design viewport without overlapping
+  panels or controls and stays exclusively visible in its own state: `MainMenu`,
+  `PartyHud` (1 member, 3 members, and 0-member `"No party"` row), `PauseMenu` (buttons,
+  title, and visible `PartyPanel` children), `VictoryMenu`, `CombatHud` (turn order, unit
+  info, ability bar, and `HoverInfo`), and `GameOverMenu`. This is the check that catches
+  a font or margin change. Covered automatically by `ui/tests/layout_contract.tscn` — run
+  `godot --headless --path . ui/tests/layout_contract.tscn`, which exits non-zero on
+  failure.
 - [x] The camera/grid contract (`IsoMetrics`) holds: orthogonal 45-degree rig configuration
   is checked headless and windowed, and windowed runs verify 20x15 cells across/down, 32px
   tile pitch, 32px sprite bounds, and 32px riser walls (`common/tests/camera_contract.tscn`
@@ -83,9 +90,13 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   on to measure; run `world.tscn` or `main.tscn` directly to inspect the real art).
 - [x] No `.tscn` or `.tres` file carries `#` comments (Godot's text parser does not treat
   `#` as a comment — it silently drops the following property or `[node]` header, or fails
-  to parse before a section header), and `world.tscn` + `combat.tscn` `SunLight` both load
-  with single-split shadows (`directional_shadow_mode == 0`, not default `2`). Covered
-  automatically by `common/tests/scene_contract.tscn` — run
+  to parse before a section header), every `.tscn` parses cleanly as a `PackedScene`,
+  `world.tscn` + `combat.tscn` `SunLight` both load with single-split shadows
+  (`directional_shadow_mode == 0`, not default `2`), and shipped 3D scenes (`main.tscn`,
+  `world.tscn`, `combat.tscn`, `Character.tscn`) carry zero `StandardMaterial3D`,
+  `ORMMaterial3D`, or `Label3D` while every 3D `ShaderMaterial` (serialized and live)
+  uses `iso_stretch.gdshaderinc` or `iso_clip(`. Covered automatically by
+  `common/tests/scene_contract.tscn` — run
   `godot --headless --path . common/tests/scene_contract.tscn`, which exits non-zero on
   failure.
 - [x] Screen transitions (`TransitionController` + `common/shaders/transition.gdshader`)
@@ -96,16 +107,20 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   `godot --headless --path . common/tests/transition_contract.tscn`, which exits non-zero
   on failure.
 - [x] Hit and damage feedback (`HitFeedback` + `billboard_sprite.gdshader` `hit_flash`)
-  suppresses `Character.setup()`'s initial `hp_changed`, flashes `Billboard` and
-  `SpriteBase3D` targets, triggers hitstop on damage and restores `Engine.time_scale`
-  cleanly across overlaps and state exits, and projects floating damage/heal numbers via
-  `IsoMetrics.camera_to_screen()` with zero `theme_override_*` properties. Covered
-  automatically by `common/tests/hit_feedback_contract.tscn` — run
-  `godot --headless --path . common/tests/hit_feedback_contract.tscn`, which exits non-zero
-  on failure.
+  suppresses `Character.setup()`'s initial `hp_changed`, flashes `Billboard` targets and
+  mounted `SpriteBase3D` (`AnimatedSprite3D`) children, triggers hitstop on damage and
+  restores `Engine.time_scale` cleanly across overlaps, `state_changed` exits, and
+  `_exit_tree()`, projects floating damage/heal numbers via
+  `IsoMetrics.camera_to_screen()` with zero `theme_override_*` properties, and scales
+  label `scale`, centered `pivot_offset`, and `float_distance_px` with `CameraRig.zoom`
+  (with bare orthogonal `Camera3D.size` fallback). Covered automatically by
+  `common/tests/hit_feedback_contract.tscn` — run
+  `godot --headless --path . common/tests/hit_feedback_contract.tscn`, which exits
+  non-zero on failure.
 - [x] Performance budget and Web export filter (`export_presets.cfg`, `GridRenderer`,
-  `GridOverlay`, runtime `_process` hot paths, and `EXPLORATION` / `COMBAT` CPU frame
-  step budgets <= 16.67 ms at 60 FPS) are covered automatically by
+  `GridOverlay`, runtime `_process` hot paths, `EXPLORATION` / `COMBAT` CPU frame step
+  budgets <= 16.67 ms at 60 FPS, plus 40x40 `PathGrid.reachable()` multi-unit burst and
+  40x40 `GridOverlay.rebuild()` single-mesh benchmarks) are covered automatically by
   `common/tests/perf_budget_contract.tscn` — run
   `godot --headless --path . common/tests/perf_budget_contract.tscn`, which exits non-zero
   on failure.
@@ -128,10 +143,13 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [x] `GridModel` bounds, terrain, area queries (diamond / square / cross), the occupant
   registry, `from_dungeon_data`, and `Pathfinder` over the grid are all covered by
   `common/tests/grid_contract.tscn`. That includes routing around walls, `blocked`, occupants,
-  terrain changes, and the no-grid open-floor fallback (one cell per step). The same test covers the world wiring:
-  renderer mesh, character registration, `dungeon_loaded` swapping the grid, and click
-  resolution. Run `godot --headless --path . common/tests/grid_contract.tscn`, which exits
-  non-zero on failure.
+  terrain changes, and the no-grid open-floor fallback (one cell per step). The same test
+  covers `GridOverlay` layer priority / clearing, the world wiring (renderer mesh,
+  character registration, `dungeon_loaded` swapping the grid, click resolution), and
+  `CellCursor.active_state` gating and state isolation (clearing hover on `state_changed`,
+  ignoring hover/click outside `active_state`, and default `-1` active across states). Run
+  `godot --headless --path . common/tests/grid_contract.tscn`, which exits non-zero on
+  failure.
 - [x] `find_path(a, a)` → `[a]`. `distance` is Manhattan.
 - [x] The real grid landed without changing `MoveCommand` call sites.
 - [x] `Pathfinder` routes through `PathGrid`, so its BFS is covered by `tests/test_ai.gd` and
@@ -250,9 +268,10 @@ Run **both** every `*_contract.tscn` scene and `tests/test_flow.gd` together whe
 # From the repository root (substitute `/Applications/Godot.app/Contents/MacOS/Godot` on macOS if `Godot` is not on PATH):
 set -e
 Godot --headless --path group-project --script tests/test_flow.gd
+Godot --headless --path group-project --script tests/test_rules.gd
 Godot --headless --path group-project --script tests/test_dice.gd
 Godot --headless --path group-project --script tests/test_ai.gd
-for scene in group-project/common/tests/*_contract.tscn group-project/ui/tests/*_contract.tscn; do
+for scene in group-project/common/tests/*_contract.tscn group-project/ui/party/party_hud_contract.tscn group-project/ui/tests/*_contract.tscn; do
   Godot --headless --path group-project "${scene#group-project/}"
 done
 ```
@@ -262,9 +281,9 @@ Individual automated targets (all exit non-zero on failure):
 ```bash
 # SceneTree test scripts
 Godot --headless --path group-project --script tests/test_flow.gd
+Godot --headless --path group-project --script tests/test_rules.gd
 Godot --headless --path group-project --script tests/test_dice.gd
 Godot --headless --path group-project --script tests/test_ai.gd
-Godot --headless --path group-project --script tests/test_rules.gd  # currently fails 4 combat-loop checks (needs auto_play_party / drive_player_turns)
 
 # Headless contract scenes
 Godot --headless --path group-project common/tests/billboard_contract.tscn
@@ -281,6 +300,7 @@ Godot --headless --path group-project common/tests/perf_budget_contract.tscn
 Godot --headless --path group-project common/tests/scene_contract.tscn
 Godot --headless --path group-project common/tests/transition_contract.tscn
 Godot --headless --path group-project common/tests/unit_mover_contract.tscn
+Godot --headless --path group-project ui/party/party_hud_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
 Godot --headless --path group-project ui/tests/layout_contract.tscn
 Godot --headless --path group-project ui/tests/main_menu_contract.tscn
@@ -306,25 +326,26 @@ hosting the real `common/scenes/main.tscn` so each state shows the shipping UI:
 godot --path . ui/tests/state_rig.tscn
 ```
 
-The drawer on the right drives it. A state more than one hop away is reached by walking
-the shortest legal route through `GameManager.TRANSITIONS` — the rig never writes
-`current_state`, so anything illegal in the game is illegal there. Its Sheets tab shows
-Macie's combat, dialogue and pause sheets with every region the code names boxed over the
-art, read live out of the project `Theme` and `TurnOrderBar`.
+The drawer on the right drives it (including `Preview dialogue`, which routes to `EXPLORATION`
+and starts Rook's conversation in `DialogueRunner`). A state more than one hop away is
+reached by walking the shortest legal route through `GameManager.TRANSITIONS` — the rig
+never writes `current_state`, so anything illegal in the game is illegal there. Its Sheets
+tab shows Macie's combat, dialogue and pause sheets with every region the code names boxed
+over the art, read live out of the project `Theme` and `TurnOrderBar`.
 
 - [x] Routing reaches every state, proposes no transition the table disallows, and never
   routes a state to itself; the sheet overlay reads its regions off the live theme and
-  every one falls inside the sheet it came from. Covered automatically by
-  `ui/tests/state_rig_contract.tscn` — run
-  `godot --headless --path . ui/tests/state_rig_contract.tscn`, which exits non-zero on
-  failure.
+  every one falls inside the sheet it came from; every sheet in `SHEETS` resolves and
+  loads; and `STATE_NOTES` / `SHEETS` cover every `GameManager.State` with no stale
+  missing-surface claims. Covered automatically by `ui/tests/state_rig_contract.tscn` —
+  run `godot --headless --path . ui/tests/state_rig_contract.tscn`, which exits non-zero
+  on failure.
 - `ui/tests/state_rig_look.tscn` saves a frame of each mode to `user://state_rig_*.png`,
   for the parts no assertion can judge: whether the drawer leaves room for the game, and
   whether a boxed region sits over the art it names. Needs a window.
 
-The dialogue and pause sheets are vijit's and land with PR #33. The rig resolves each
-sheet across `ui/assets/` and `common/assets/ui/` and reports a missing one rather than
-failing, so it needs no edit at that merge.
+All three sheets (`combat_sheet.png`, `dialogue_sheet.png`, `pause_sheet.png`) live in
+`ui/assets/` and are resolved there by `state_rig.gd`.
 
 ## Click to select, click to move (#36)
 
