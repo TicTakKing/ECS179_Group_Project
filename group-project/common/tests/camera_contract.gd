@@ -67,6 +67,7 @@ func _ready() -> void:
 	# back on the grid centre -- because the frame measurements below are taken through it.
 	await _check_yaw(world)
 	await _check_bounds(world)
+	_check_follow_and_snap()
 
 	if DisplayServer.get_name() == "headless":
 		print("rendered frame: SKIPPED (headless display cannot draw into a viewport)")
@@ -426,10 +427,101 @@ func _check_bounds(world: Node) -> void:
 	)
 
 
-## Whether every axis of `world_pos` lands on a whole artwork pixel at 1x.
-static func _is_pixel_aligned(world_pos: Vector3) -> bool:
+## `focus_on_cell()` pixel snapping across yaws/zooms, damped `follow()`, and `teleport_distance`.
+func _check_follow_and_snap() -> void:
+	print("camera follow and snap")
+	var rig := CameraRig.new()
+	var rig_camera := Camera3D.new()
+	rig_camera.name = "Camera3D"
+	rig.add_child(rig_camera)
+	add_child(rig)
+
+	var cell := Vector2i(3, 7)
+	var cell_world: Vector3 = IsoMetrics.cell_to_world(cell)
+	var zoom_levels: Array[float] = [0.5, 1.0, 2.0]
+	for step: int in range(CameraRig.YAW_STEPS):
+		rig.yaw_steps = step
+		for z: float in zoom_levels:
+			rig.zoom = z
+			rig.focus_on_cell(cell)
+			_expect_true(
+				"focus_on_cell centers on cell at yaw %d, zoom %.1f" % [step, z],
+				rig.focus.is_equal_approx(cell_world)
+			)
+			_expect_true(
+				"focus_on_cell lands on whole artwork pixels at yaw %d, zoom %.1f" % [step, z],
+				_is_pixel_aligned(rig.position, z)
+			)
+			var artwork_px: float = IsoMetrics.CELL / (float(IsoMetrics.TILE_PX) * z)
+			rig.focus = cell_world + Vector3(artwork_px * 0.37, 0.0, artwork_px * 0.63)
+			_expect_true(
+				"sub-pixel focus snaps to whole artwork pixels at yaw %d, zoom %.1f" % [step, z],
+				_is_pixel_aligned(rig.position, z)
+				and not rig.position.is_equal_approx(rig.focus)
+				and absf(rig.position.x - rig.focus.x) <= artwork_px * 0.5 + 0.0001
+				and absf(rig.position.z - rig.focus.z) <= artwork_px * 0.5 + 0.0001
+			)
+
+	rig.yaw_steps = 0
+	rig.zoom = 1.0
+	var target := Node3D.new()
+	add_child(target)
+
+	var start_focus := Vector3(2.0, 0.0, 2.0)
+	rig.focus = start_focus
+	target.position = start_focus
+	rig.follow(target)
+	_expect_true("follow attaches target", rig.follow_target() == target)
+
+	var near_target := start_focus + Vector3(rig.teleport_distance - 0.5, 0.0, 0.0)
+	target.position = near_target
+	rig._process(0.016)
+	var after_step: Vector3 = rig.focus
+	_expect_true(
+		"follow moves focus toward target on _process(dt)",
+		after_step.x > start_focus.x and after_step.x < near_target.x
+	)
+	_expect_true(
+		"follow does not teleport when target step < teleport_distance",
+		rig.is_panning() and not after_step.is_equal_approx(near_target)
+	)
+	_expect_true(
+		"damped follow position stays pixel-aligned",
+		_is_pixel_aligned(rig.position, rig.zoom)
+	)
+
+	for _i: int in range(60):
+		rig._process(0.05)
+	_expect_true(
+		"damped follow converges onto target",
+		rig.focus.is_equal_approx(near_target) and not rig.is_panning()
+	)
+
+	var far_target := near_target + Vector3(rig.teleport_distance + 1.01, 0.0, 0.52)
+	target.position = far_target
+	rig._process(0.016)
+	var px_size: float = IsoMetrics.CELL / (float(IsoMetrics.TILE_PX) * rig.zoom)
+	_expect_true(
+		"moving target >= teleport_distance snaps focus immediately",
+		rig.focus.is_equal_approx(far_target) and not rig.is_panning()
+	)
+	_expect_true(
+		"teleport snap lands on target's pixel-snapped position",
+		rig.position.is_equal_approx(far_target.snappedf(px_size))
+		and _is_pixel_aligned(rig.position, rig.zoom)
+	)
+
+	rig.clear_follow()
+	remove_child(target)
+	target.free()
+	remove_child(rig)
+	rig.free()
+
+
+## Whether every axis of `world_pos` lands on a whole artwork pixel at `at_zoom`.
+static func _is_pixel_aligned(world_pos: Vector3, at_zoom: float = 1.0) -> bool:
 	for axis: float in [world_pos.x, world_pos.y, world_pos.z]:
-		var px: float = axis * IsoMetrics.PX_PER_UNIT
+		var px: float = axis * IsoMetrics.PX_PER_UNIT * at_zoom
 		if absf(px - roundf(px)) > 0.001:
 			return false
 	return true
