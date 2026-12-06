@@ -3,16 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://j2w4438t78mn"
-path.s3tc="res://.godot/imported/hero_walk.png-75471c368d59a71c39b1c05504ac269b.s3tc.ctex"
+path="res://.godot/imported/hero_walk.png-75471c368d59a71c39b1c05504ac269b.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://common/assets/characters/hero/sprite_sheets/hero_walk.png"
-dest_files=["res://.godot/imported/hero_walk.png-75471c368d59a71c39b1c05504ac269b.s3tc.ctex"]
+dest_files=["res://.godot/imported/hero_walk.png-75471c368d59a71c39b1c05504ac269b.ctex"]
 
 [params]
 

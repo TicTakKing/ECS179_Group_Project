@@ -3,16 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bpf6x3qp6fkps"
-path.s3tc="res://.godot/imported/hero_hurt.png-bf3116f755cc9850eaaa15233c9d3448.s3tc.ctex"
+path="res://.godot/imported/hero_hurt.png-bf3116f755cc9850eaaa15233c9d3448.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://common/assets/characters/hero/sprite_sheets/hero_hurt.png"
-dest_files=["res://.godot/imported/hero_hurt.png-bf3116f755cc9850eaaa15233c9d3448.s3tc.ctex"]
+dest_files=["res://.godot/imported/hero_hurt.png-bf3116f755cc9850eaaa15233c9d3448.ctex"]
 
 [params]
 
