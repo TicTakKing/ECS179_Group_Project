@@ -3,6 +3,7 @@ extends Node
 
 const ENCOUNTER_GUIDANCE := preload("res://levels/encounter_guidance.gd")
 const FLOOR_CHANGE_LOCK := &"floor_change"
+const TUTORIAL_ALLIES := [&"rook", &"mira", &"vella"]
 
 @export var tiles: TileController
 @export var hero: ExplorationCharacter
@@ -47,6 +48,8 @@ func _ready() -> void:
 	EventBus.dialogue_finished.connect(_on_dialogue_finished)
 	EventBus.combat_ended.connect(_on_combat_ended)
 	EventBus.state_changed.connect(_on_state_changed)
+	EventBus.party_changed.connect(_mark_guidance_dirty)
+	mover.selection_changed.connect(func(_unit: Node) -> void: _mark_guidance_dirty())
 	# Placement runs before PartyFollow resets on a new grid. For a walking step,
 	# let it begin the followers' same-step movement before an encounter takes over.
 	_connect_step_listener.call_deferred()
@@ -60,6 +63,10 @@ func _ready() -> void:
 func _connect_step_listener() -> void:
 	mover.step_taken.connect(_on_step_taken)
 	mover.move_finished.connect(func(_unit: Node, _cell: Vector2i) -> void: _guidance_dirty = true)
+
+
+func _mark_guidance_dirty() -> void:
+	_guidance_dirty = true
 
 
 func _process(_delta: float) -> void:
@@ -128,6 +135,16 @@ func _ally_availability() -> Dictionary[Vector2i, bool]:
 
 
 func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
+	var gogo_selected := mover.selected() == hero
+	var all_recruited := TUTORIAL_ALLIES.all(func(id: StringName) -> bool: return _party_has(id))
+	if not gogo_selected or not all_recruited:
+		var steps := PackedStringArray()
+		if not gogo_selected:
+			steps.append("Select %s to follow the trail." % PartyManager.HERO.display_name)
+		if not all_recruited and not _npcs.is_empty():
+			steps.append("Talk to nearby adventurers.\nInvite all three to join to reveal the trail.")
+		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps))
+		return
 	var passable_allies: Dictionary[Vector2i, bool] = {}
 	for cell in ally_availability:
 		if ally_availability[cell]:
@@ -161,8 +178,7 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 		if best_route.is_empty():
 			best_route = Pathfinder.find_path(hero.cell, _exit_cell, {}, passable_allies)
 		best_name = "Exit to Floor 2"
-	var suggest_recruiting := not _intro_fight_started and not _npcs.is_empty()
-	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending, suggest_recruiting)
+	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending)
 
 
 func _install_preview() -> void:
@@ -266,12 +282,16 @@ func _can_spawn(cell: Vector2i) -> bool:
 			and not _npcs.has(cell) and not _encounters.has(cell)
 
 
-func _spawn_npc(id: StringName, cell: Vector2i) -> void:
-	if id.is_empty() or not _can_spawn(cell):
-		return
+func _party_has(id: StringName) -> bool:
 	for member in PartyManager.members:
 		if member.id == id:
-			return
+			return true
+	return false
+
+
+func _spawn_npc(id: StringName, cell: Vector2i) -> void:
+	if id.is_empty() or not _can_spawn(cell) or _party_has(id):
+		return
 	var art := ExplorationCharacter.Art.ARCHER
 	match id:
 		&"mira":

@@ -42,14 +42,14 @@ func _ready() -> void:
 
 func update_route(
 	path: Array[Vector2i], target_name: String, exit_cell := Vector2i(-1, -1),
-	loading := false, suggest_recruiting := false,
+	loading := false, setup_hint := "",
 ) -> void:
 	var ground_changed := route != path or _exit_cell != exit_cell
 	route = path
 	_exit_cell = exit_cell
 	if ground_changed:
 		_rebuild_ground()
-	_panel.visible = loading or suggest_recruiting or not route.is_empty() or _exit_cell.x >= 0
+	_panel.visible = loading or not setup_hint.is_empty() or not route.is_empty() or _exit_cell.x >= 0
 	visible = _panel.visible
 	var instructions := ""
 	var hero_name: String = PartyManager.HERO.display_name
@@ -61,9 +61,8 @@ func update_route(
 		instructions = "Follow the arrows with %s.\nStep onto Exit to Floor 2." % hero_name
 	elif not route.is_empty():
 		instructions = "Follow the arrows with %s.\nStep onto %s to fight." % [hero_name, target_name]
-	if suggest_recruiting and not loading:
-		var hint := "Talk to nearby adventurers.\nInvite them to join before your first fight."
-		instructions = hint if instructions.is_empty() else hint + "\n" + instructions
+	if not setup_hint.is_empty() and not loading:
+		instructions = setup_hint if instructions.is_empty() else setup_hint + "\n" + instructions
 	if _panel.visible and not loading:
 		instructions += "\nPress Q or E to rotate the camera."
 	_instructions.text = instructions

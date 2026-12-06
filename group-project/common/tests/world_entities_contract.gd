@@ -34,12 +34,18 @@ func run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var guidance := world_entities.get_node(^"EncounterGuidance")
-	_expect(guidance.visible and guidance._instructions.text.begins_with("Talk to nearby adventurers.")
-		and guidance._instructions.text.contains("Follow the arrows with Gogo")
-		and not guidance.route.is_empty(),
-		"the opening objective suggests recruiting before pointing toward a fight")
+	var hero_name := PartyManager.HERO.display_name
+	_expect(guidance.visible and guidance._instructions.text.contains("Talk to nearby adventurers.")
+		and guidance._instructions.text.contains("Select %s" % hero_name)
+		and guidance.route.is_empty(),
+		"the opening objective shows both prerequisites and hides the route")
 	_expect(guidance._instructions.text.contains("Press Q or E to rotate the camera."),
 		"the opening objective teaches the camera rotation keys")
+	_click(input, hero.cell)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(mover.selected() == hero and guidance.route.is_empty(),
+		"selecting the hero without all three recruits keeps the trail hidden")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
@@ -90,8 +96,18 @@ func run() -> void:
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
+	# The fixture retains only two follower bodies to test parking in a narrow map.
+	# Add Vella to the roster for the trail prerequisite, then remove her before her hostile fixture.
+	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(mover.selected() == null and guidance.route.is_empty(),
+		"recruiting all three without selecting the hero keeps the trail hidden")
+	_click(input, hero.cell)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
-		"the encounter trail bends around the wall on a newly installed floor")
+		"the trail appears after recruitment and selection and bends around the wall")
 	var ground := guidance.get_node(^"GroundTrail") as MeshInstance3D
 	_expect(ground.visible and ground.mesh != null
 		and (ground.material_override as ShaderMaterial).shader == GridOverlay.OVERLAY_SHADER,
@@ -121,6 +137,8 @@ func run() -> void:
 	_expect(guidance.visible and guidance.route.has(blocker.cell),
 		"the trail refreshes when that ally finishes stepping and can yield")
 	mover.seconds_per_step = 0.01
+	PartyManager.members.pop_back()
+	EventBus.party_changed.emit()
 
 	var terrain := DungeonData.new()
 	for x in range(7):
@@ -154,7 +172,7 @@ func run() -> void:
 		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
 	_check_class_art(world_entities._boss, "m_enemy")
 	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
-	_expect(world_entities._labels[hero].text == "Gogo" and fight_label.text == "Fight",
+	_expect(world_entities._labels[hero].text == hero_name and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
 	await _check_concurrent_party_input(mover, hero, party_follow.followers)
 	GameManager.load_dungeon(data)
@@ -192,8 +210,8 @@ func run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
-	_expect(guidance.visible and not guidance.route.is_empty() and guidance.route[-1] == data.encounter_cells[1],
-		"winning a fight recomputes the trail to the next ordinary encounter")
+	_expect(guidance.route.is_empty(),
+		"winning while a recruit is missing does not reveal locked route arrows")
 
 	_click(input, hero.cell)
 	_click(input, data.encounter_cells[1])
