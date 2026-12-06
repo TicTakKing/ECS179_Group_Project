@@ -16,5 +16,7 @@ extends Resource
 @export var limited_use_cost := 5.0
 ## Subtracted per grid step moved, so units don't wander for no gain
 @export var step_cost := 0.1
+## Score per step kept between where it ends up and the nearest foe, so frail ranged fighters attack from far back
+@export var keep_away_weight := 0.0
 ## Picks randomly among this many best turns, 1 always takes the best
 @export_range(1, 10) var top_choices := 1

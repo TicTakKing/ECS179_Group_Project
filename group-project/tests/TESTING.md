@@ -223,6 +223,12 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   both ask `AbilityData.reaches()`, so an archer behind a pillar steps out before it shoots.
   The line reads the same from either end (`test_ai.gd`).
 - [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
+- [x] A class sheet can carry its own `AIProfile`, which `AIPort` plays it by. The Spitter backs off
+  to the edge of its range before it spits, and the Shaman mends allies from three quarters HP, where
+  the shared profile waits for half (`test_ai.gd`).
+- [x] `EncounterData.regular_pool()` holds five ordinary fights, easiest first, each with distinct
+  ids. `random_regular()` gives a lone Hero only the three easiest, and each member opens one more
+  (`test_rules.gd`).
 
 ## Watching a fight
 

@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_hex"]
+
+[resource]
+script = ExtResource("1_hex")
+id = &"hex"
+display_name = "Hex"
+max_range = 5
+needs_clear_line = true
+stat = 3

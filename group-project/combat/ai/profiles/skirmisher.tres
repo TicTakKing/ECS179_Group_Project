@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="AIProfile" format=3]
+
+[ext_resource type="Script" path="res://combat/ai/ai_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+focus_wounded_weight = 3.0
+keep_away_weight = 1.0
