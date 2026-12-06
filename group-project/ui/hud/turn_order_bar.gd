@@ -45,6 +45,18 @@ func set_combatants(combatants: Array[Character]) -> void:
 	mark_current(null)
 
 
+## Draws one more combatant at index, for a fighter joining a fight already under way
+## index counts knocked-out entries too, since they keep their place on the bar, as in CombatManager.turn_position
+func add_combatant(actor: Character, index: int) -> void:
+	var at := clampi(index, 0, _actors.size())
+	_actors.insert(at, actor)
+	var entry := _build_entry(actor)
+	_entries.insert(at, entry)
+	move_child(entry, at)
+	if _current >= at:
+		_current += 1
+
+
 ## Marks whose turn it is, who has already had one this round, and who is still waiting,
 ## and fades whoever has been knocked out since the last turn.
 func mark_current(actor_raw: Variant) -> void:
