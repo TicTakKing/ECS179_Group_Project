@@ -65,6 +65,7 @@ func update_route(
 		instructions = setup_hint if instructions.is_empty() else setup_hint + "\n" + instructions
 	if _panel.visible and not loading:
 		instructions += "\nPress Q or E to rotate the camera."
+		instructions += "\nScroll to zoom in or out."
 	_instructions.text = instructions
 	_panel.reset_size()
 
