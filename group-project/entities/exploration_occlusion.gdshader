@@ -1,8 +1,9 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-global uniform vec4 dungeon_sprite_fog;
+#include "res://common/shaders/dungeon_fog.gdshaderinc"
 
+uniform float fog_depth;
 uniform int wall_count;
 uniform vec3 wall_cells[25];
 uniform float half_cell = 0.5;
@@ -41,5 +42,5 @@ void fragment() {
 			discard;
 		}
 	}
-	COLOR.rgb = mix(COLOR.rgb, dungeon_sprite_fog.rgb, dungeon_sprite_fog.a);
+	COLOR.rgb = dungeon_fog_canvas(COLOR.rgb, fog_depth);
 }

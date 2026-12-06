@@ -165,7 +165,11 @@ renderer/rendering_method.mobile="gl_compatibility"
 
 [shader_globals]
 
-dungeon_sprite_fog={
+dungeon_fog_color={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
+}
+dungeon_fog_range={
+"type": "vec2",
+"value": Vector2(0, 1)
 }

@@ -35,6 +35,7 @@ const REQUIRED_UNIFORMS: Array[String] = [
 ]
 const WORLD_SCENE := preload("res://levels/world.tscn")
 const COMBAT_SCENE := preload("res://combat/combat.tscn")
+const CYCLE_SCRIPT := preload("res://common/scripts/day_night_cycle.gd")
 
 var _failures: int = 0
 
@@ -244,13 +245,9 @@ func _check_scene_wiring() -> void:
 	add_child(world)
 	await get_tree().process_frame
 	var environment := (world.get_node(^"WorldLighting") as WorldEnvironment).environment
-	# Finishing the ramp near the camera keeps the orthographic board evenly hazy.
 	_expect(
-		environment.fog_enabled and environment.fog_mode == Environment.FOG_MODE_DEPTH
-		and is_zero_approx(environment.fog_depth_begin)
-		and is_equal_approx(environment.fog_depth_end, IsoMetrics.CELL)
-		and environment.fog_density >= 0.15 and environment.fog_density <= 0.25,
-		"depth fog reaches a light, uniform haze before the dungeon board"
+		environment.fog_enabled and is_zero_approx(environment.fog_density),
+		"the environment enables shader fog without adding distance-based fog"
 	)
 	var hero := world.get_node(^"Characters/Hero") as ExplorationCharacter
 	var hero_shadow := hero.get_node_or_null(^"ActorShadow") as ActorShadow
@@ -435,16 +432,26 @@ func _check_depth_fog() -> void:
 	floor.material_override = material
 	vp.add_child(floor)
 
-	environment.fog_enabled = false
+	var tint := environment.fog_light_color.srgb_to_linear()
+	RenderingServer.global_shader_parameter_set(CYCLE_SCRIPT.FOG_COLOR_PARAMETER, Vector4.ZERO)
+	RenderingServer.global_shader_parameter_set(
+		CYCLE_SCRIPT.FOG_RANGE_PARAMETER, CYCLE_SCRIPT.visible_floor_fog_range(camera))
 	await _settle_viewport()
 	var clear := vp.get_texture().get_image()
-	environment.fog_enabled = true
+	RenderingServer.global_shader_parameter_set(
+		CYCLE_SCRIPT.FOG_COLOR_PARAMETER, Vector4(tint.r, tint.g, tint.b, 0.38))
 	await _settle_viewport()
 	var foggy := vp.get_texture().get_image()
 	var near_delta := _color_difference(clear.get_pixel(64, 96), foggy.get_pixel(64, 96))
 	var far_delta := _color_difference(clear.get_pixel(64, 20), foggy.get_pixel(64, 20))
-	_expect(near_delta > 0.03 and far_delta > 0.03 and absf(far_delta - near_delta) < 0.03,
-		"fog changes both nearby and distant floor by a similar amount (%.3f vs %.3f)" % [near_delta, far_delta])
+	var left_delta := _color_difference(clear.get_pixel(30, 20), foggy.get_pixel(30, 20))
+	var right_delta := _color_difference(clear.get_pixel(98, 20), foggy.get_pixel(98, 20))
+	_expect(far_delta > near_delta + 0.05,
+		"view-depth fog changes distant floor more than nearby floor (%.3f vs %.3f)" % [far_delta, near_delta])
+	_expect(absf(left_delta - far_delta) < 0.03 and absf(right_delta - far_delta) < 0.03,
+		"fog amount stays constant across a row at the same depth")
+	RenderingServer.global_shader_parameter_set(CYCLE_SCRIPT.FOG_COLOR_PARAMETER, Vector4.ZERO)
+	RenderingServer.global_shader_parameter_set(CYCLE_SCRIPT.FOG_RANGE_PARAMETER, Vector2(0.0, 1.0))
 	vp.queue_free()
 	await get_tree().process_frame
 

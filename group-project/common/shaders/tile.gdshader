@@ -7,6 +7,7 @@ render_mode cull_back, depth_draw_opaque;
 
 #include "res://common/shaders/iso_stretch.gdshaderinc"
 #include "res://common/shaders/lighting.gdshaderinc"
+#include "res://common/shaders/dungeon_fog.gdshaderinc"
 
 uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
 uniform float specular_strength : hint_range(0.0, 1.0) = 0.10;
@@ -29,6 +30,7 @@ void fragment() {
 	vec3 torch_fog;
 	lighting_eval_torches(world_pos, normalize(world_normal), shape, TIME, torch_diff, torch_fog);
 	EMISSION = tex_rgb * torch_diff + torch_fog;
+	FOG = vec4(dungeon_fog_color.rgb, dungeon_fog_amount(-VERTEX.z));
 }
 
 void light() {

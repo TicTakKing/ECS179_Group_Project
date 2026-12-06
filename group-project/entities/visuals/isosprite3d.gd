@@ -71,6 +71,9 @@ func _update_artwork() -> void:
 	var foot := IsoMetrics.camera_to_screen(camera.unproject_position(global_position), viewport_size)
 	artwork.position = foot.round()
 	artwork.scale = Vector2.ONE * viewport_size.x / (camera.size * IsoMetrics.PX_PER_UNIT)
+	var camera_transform := camera.get_camera_transform()
+	(artwork.material as ShaderMaterial).set_shader_parameter(&"fog_depth",
+		camera_transform.basis.z.normalized().dot(camera_transform.origin - global_position))
 	artwork.z_index = clampi(roundi(foot.y) - roundi(viewport_size.y), -4096, -1)
 
 

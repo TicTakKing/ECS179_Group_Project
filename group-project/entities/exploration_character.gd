@@ -112,6 +112,9 @@ func _update_projection() -> void:
 	var pixel_scale := viewport_size.x / (camera.size * IsoMetrics.PX_PER_UNIT)
 	_sprite.position = foot.round()
 	_sprite.scale = Vector2.ONE * pixel_scale * artwork_scale
+	var camera_transform := camera.get_camera_transform()
+	_occlusion.set_shader_parameter(&"fog_depth",
+		camera_transform.basis.z.normalized().dot(camera_transform.origin - global_position))
 	# Foreground feet draw over background sprites. World labels use z = 0.
 	_sprite.z_index = clampi(roundi(foot.y) - roundi(viewport_size.y), -4096, -1)
 	_update_occlusion(camera, foot, pixel_scale)

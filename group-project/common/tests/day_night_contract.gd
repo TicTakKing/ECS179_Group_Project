@@ -27,6 +27,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_expect(cycle.elapsed > 0.0, "clock advances during normal gameplay")
 	cycle.set_process(false)
+	_check_fog_range(main)
 
 	cycle._process(45.0 - cycle.elapsed)
 	var noon_color := world_light.light_color
@@ -52,13 +53,15 @@ func _ready() -> void:
 		and combat_environment.environment.fog_light_color.is_equal_approx(night_fog),
 		"fog shifts from warm twilight to cool night in both branches")
 	var can_read_shader_globals := DisplayServer.get_name() != "headless"
-	_expect(ProjectSettings.has_setting("shader_globals/dungeon_sprite_fog"),
-		"projected actors declare a shared fog parameter")
+	_expect(ProjectSettings.has_setting("shader_globals/dungeon_fog_color")
+		and ProjectSettings.has_setting("shader_globals/dungeon_fog_range"),
+		"projected actors and spatial materials share fog parameters")
 	if can_read_shader_globals:
-		var night_haze: Variant = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SPRITE_FOG_PARAMETER)
+		var tint := night_fog.srgb_to_linear()
+		var night_haze: Variant = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
 		_expect(night_haze is Vector4 and night_haze.is_equal_approx(
-			Vector4(night_fog.r, night_fog.g, night_fog.b, world_environment.environment.fog_density)),
-			"projected actors receive the dungeon's fog tint and strength")
+			Vector4(tint.r, tint.g, tint.b, cycle.far_fog_opacity)),
+			"projected actors and spatial materials receive the same fog tint and strength")
 	_expect(GameManager.request_pause(), "combat pauses")
 	cycle._process(30.0)
 	_expect(is_equal_approx(cycle.elapsed, 135.0), "pause holds the clock still")
@@ -94,11 +97,46 @@ func _ready() -> void:
 	main.queue_free()
 	await get_tree().process_frame
 	if can_read_shader_globals:
-		_expect(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SPRITE_FOG_PARAMETER)
-			== Vector4.ZERO, "freeing the current run clears the shared sprite fog")
+		_expect(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
+			== Vector4.ZERO, "freeing the current run clears the shared fog")
 
 	print("day/night contract: %d failures" % failures)
 	get_tree().quit(1 if failures else 0)
+
+
+func _check_fog_range(main: Node) -> void:
+	var rig := main.get_node(^"World/CameraRig") as CameraRig
+	var camera := rig.get_node(^"Camera3D") as Camera3D
+	var initial_zoom := rig.zoom
+	var initial_yaw := rig.yaw_steps
+	rig.zoom = 1.0
+	var normal := CYCLE_SCRIPT.visible_floor_fog_range(camera)
+	rig.zoom = 0.5
+	var wide := CYCLE_SCRIPT.visible_floor_fog_range(camera)
+	_expect(wide.x < normal.x and wide.y > normal.y,
+		"zooming out spreads the fog ramp across the newly visible floor")
+	for yaw in CameraRig.YAW_STEPS:
+		rig.yaw_steps = yaw
+		var after_yaw := CYCLE_SCRIPT.visible_floor_fog_range(camera)
+		_expect(after_yaw.is_equal_approx(wide),
+			"rotating to yaw %d keeps the same front-to-back fog span" % yaw)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(800, 400)
+	add_child(viewport)
+	var aspect_camera := Camera3D.new()
+	aspect_camera.keep_aspect = Camera3D.KEEP_WIDTH
+	aspect_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	aspect_camera.size = camera.size
+	viewport.add_child(aspect_camera)
+	aspect_camera.global_transform = camera.global_transform
+	var short_view := CYCLE_SCRIPT.visible_floor_fog_range(aspect_camera)
+	viewport.size = Vector2i(800, 800)
+	var tall_view := CYCLE_SCRIPT.visible_floor_fog_range(aspect_camera)
+	_expect(tall_view.x < short_view.x and tall_view.y > short_view.y,
+		"a taller viewport expands the visible ground depth span")
+	viewport.queue_free()
+	rig.zoom = initial_zoom
+	rig.yaw_steps = initial_yaw
 
 
 func _press_preview(echo := false) -> void:

@@ -4,7 +4,8 @@ extends Node
 const CYCLE_SECONDS := 180.0
 const PREVIEW_CYCLE_SECONDS := 10.0
 const LIGHT_UPDATE_SECONDS := 0.15
-const SPRITE_FOG_PARAMETER := &"dungeon_sprite_fog"
+const FOG_COLOR_PARAMETER := &"dungeon_fog_color"
+const FOG_RANGE_PARAMETER := &"dungeon_fog_range"
 
 # RGB temperatures apply with the Compatibility renderer's default (nonphysical) lights.
 const LIGHT_COLORS := [
@@ -16,17 +17,19 @@ const DAY_FOG := Color("#74869c")
 const NIGHT_FOG := Color("#36486e")
 const TWILIGHT_FOG := Color("#846957")
 
-static var _sprite_fog_owner: DayNightCycle
+static var _fog_owner: DayNightCycle
 
 @export var world_light: DirectionalLight3D
 @export var combat_light: DirectionalLight3D
 @export var world_environment: WorldEnvironment
 @export var combat_environment: WorldEnvironment
+@export_range(0.0, 1.0, 0.01) var far_fog_opacity := 0.38
 
 var elapsed := 0.0
 var preview_enabled := false
 var _until_light_update := 0.0
 var _environment: Environment
+var _fog_range := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -35,17 +38,20 @@ func _ready() -> void:
 	world_environment.environment = _environment
 	combat_environment.environment = _environment
 	EventBus.state_changed.connect(_on_state_changed)
-	_sprite_fog_owner = self
+	_fog_owner = self
 	_apply_lighting()
+	_sync_fog_range()
 
 
 func _exit_tree() -> void:
-	if _sprite_fog_owner == self:
-		RenderingServer.global_shader_parameter_set(SPRITE_FOG_PARAMETER, Vector4.ZERO)
-		_sprite_fog_owner = null
+	if _fog_owner == self:
+		RenderingServer.global_shader_parameter_set(FOG_COLOR_PARAMETER, Vector4.ZERO)
+		RenderingServer.global_shader_parameter_set(FOG_RANGE_PARAMETER, Vector2(0.0, 1.0))
+		_fog_owner = null
 
 
 func _process(delta: float) -> void:
+	_sync_fog_range()
 	match GameManager.current_state:
 		GameManager.State.EXPLORATION, GameManager.State.DIALOGUE, GameManager.State.COMBAT:
 			var cycle_step := delta * CYCLE_SECONDS / PREVIEW_CYCLE_SECONDS if preview_enabled else delta
@@ -85,11 +91,41 @@ func _apply_lighting() -> void:
 	var twilight := 1.0 - absf(daylight * 2.0 - 1.0)
 	_environment.fog_light_color = NIGHT_FOG.lerp(DAY_FOG, daylight).lerp(
 		TWILIGHT_FOG, twilight * twilight)
-	if _sprite_fog_owner == self:
-		var haze := _environment.fog_light_color
-		var amount := _environment.fog_density if _environment.fog_enabled else 0.0
+	if _fog_owner == self:
+		var haze := _environment.fog_light_color.srgb_to_linear()
+		var amount := far_fog_opacity if _environment.fog_enabled else 0.0
 		RenderingServer.global_shader_parameter_set(
-			SPRITE_FOG_PARAMETER, Vector4(haze.r, haze.g, haze.b, amount))
+			FOG_COLOR_PARAMETER, Vector4(haze.r, haze.g, haze.b, amount))
+
+
+func _sync_fog_range() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if _fog_owner != self or camera == null:
+		return
+	var depth_range := visible_floor_fog_range(camera)
+	if not depth_range.is_equal_approx(_fog_range):
+		_fog_range = depth_range
+		RenderingServer.global_shader_parameter_set(FOG_RANGE_PARAMETER, _fog_range)
+
+
+static func visible_floor_fog_range(camera: Camera3D) -> Vector2:
+	var viewport_size := camera.get_viewport().get_visible_rect().size
+	var transform := camera.get_camera_transform()
+	var back := transform.basis.z.normalized()
+	if absf(back.y) < 0.001:
+		return Vector2(camera.near, camera.far)
+
+	# Intersect the top and bottom of the stretched view with the dungeon floor.
+	var screen_x := viewport_size.x * 0.5
+	var top := camera.project_ray_origin(
+		IsoMetrics.screen_to_camera(Vector2(screen_x, 0.0), viewport_size))
+	var bottom := camera.project_ray_origin(
+		IsoMetrics.screen_to_camera(Vector2(screen_x, viewport_size.y), viewport_size))
+	var top_depth := back.dot(transform.origin - top) + top.y / back.y
+	var bottom_depth := back.dot(transform.origin - bottom) + bottom.y / back.y
+	var near_depth := clampf(minf(top_depth, bottom_depth), camera.near, camera.far - 0.01)
+	var far_depth := clampf(maxf(top_depth, bottom_depth), near_depth + 0.01, camera.far)
+	return Vector2(lerpf(near_depth, far_depth, 0.12), lerpf(near_depth, far_depth, 0.98))
 
 
 func _apply_light(
