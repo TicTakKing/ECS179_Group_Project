@@ -39,7 +39,7 @@ func _ready() -> void:
 	_check_transition_exists()
 	await _check_show_for()
 	await _check_fits()
-	_check_start_button()
+	await _check_start_button()
 	_check_no_overrides()
 	if _failures == 0:
 		print("main menu contract: all checks passed")
@@ -170,6 +170,9 @@ func _check_start_button() -> void:
 	var start := _menus.get_node("MainMenu/Box/VBox/Start") as Button
 	_expect(start.pressed.get_connections().size() > 0, "Start has something connected")
 	start.pressed.emit()
+	var deadline := Time.get_ticks_msec() + 5000
+	while GameManager.is_state(GameManager.State.MAIN_MENU) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
 	_expect(
 		GameManager.is_state(GameManager.State.EXPLORATION),
 		"Start leaves the game in EXPLORATION, got %s"

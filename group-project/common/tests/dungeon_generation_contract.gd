@@ -18,6 +18,7 @@ func _run() -> void:
 	var default_floor := await _check_shipped_world()
 	var other_floor := await _check_shipped_world(11)
 	_expect(default_floor != other_floor, "different seeds produce different floors")
+	_check_fallback()
 	print("Dungeon generation contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
 
@@ -53,7 +54,17 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 		loader.generation_seed = seed_override
 	var expected_seed := loader.generation_seed
 	add_child(main)
+	var start := main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
+	var world := main.get_node("World") as Node3D
+	start.pressed.emit()
+	start.pressed.emit()
+	_expect(start.disabled and GameManager.is_state(GameManager.State.MAIN_MENU)
+		and not world.visible, "early Start keeps the world hidden while loading")
 	var data: DungeonData = await EventBus.dungeon_loaded
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
+		and world.visible and GameManager.current_dungeon == data,
+		"early Start only reveals exploration after the generated dungeon is installed")
 	_expect(data != null and data.seed_value == expected_seed, "shipped loader publishes seed %d" % expected_seed)
 	if data == null:
 		main.queue_free()
@@ -76,7 +87,24 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 
 	main.queue_free()
 	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.MAIN_MENU)
 	return data.walkable_cells
+
+
+func _check_fallback() -> void:
+	GameManager.current_dungeon = null
+	var main := MAIN.instantiate()
+	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
+	loader.template = null
+	add_child(main)
+	var start := main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
+	_expect(not loader.is_generating and not main.get_node("World").visible,
+		"failed generation settles at a hidden world")
+	start.pressed.emit()
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
+		and main.get_node("World").visible and GameManager.current_dungeon == null,
+		"Start reveals the authored fallback when generation has failed")
+	main.queue_free()
 
 
 func _walk_to_boss(main: Node, data: DungeonData, hero: Billboard) -> void:
@@ -94,7 +122,6 @@ func _walk_to_boss(main: Node, data: DungeonData, hero: Billboard) -> void:
 	var encounters: Array[Dictionary] = []
 	var record := func(payload: Dictionary) -> void: encounters.append(payload)
 	EventBus.encounter_started.connect(record)
-	GameManager.change_state(GameManager.State.EXPLORATION)
 	var initial_view := get_viewport().get_visible_rect()
 	var initial_focus := rig.focus
 	var reached_new_floor := false

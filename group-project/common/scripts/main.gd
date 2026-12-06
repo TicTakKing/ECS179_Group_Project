@@ -40,6 +40,7 @@ func _ready() -> void:
 	var menus := get_node_or_null(^"UI/Menus")
 	if menus != null and menus.has_method(&"bind_input"):
 		menus.bind_input(input_controller)
+		menus.bind_dungeon_loader(world.get_node_or_null(^"DungeonLoader") as DungeonLoader)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)

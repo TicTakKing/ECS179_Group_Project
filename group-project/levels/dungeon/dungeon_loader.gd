@@ -1,5 +1,7 @@
 class_name DungeonLoader extends Node
 
+signal generation_finished
+
 const MIN_PLAYABLE_CELLS := 7
 const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 
@@ -11,9 +13,13 @@ const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 
 var _initial_dungeon: DungeonData
 var _pending_layout: DungeonData
+var is_generating := true
 
 
 func _ready() -> void:
+	if GameManager.next_dungeon_seed != 0:
+		generation_seed = GameManager.next_dungeon_seed
+		GameManager.next_dungeon_seed = 0
 	_initial_dungeon = GameManager.current_dungeon as DungeonData
 	EventBus.state_changed.connect(_on_state_changed)
 	var processor := get_child(0) as WFCProcessor
@@ -24,12 +30,15 @@ func _ready() -> void:
 
 func _postprocess(output: Image) -> void:
 	if GameManager.current_dungeon != _initial_dungeon:
+		_finish_generation()
 		return
 	if output == null or output.get_size() != Vector2i(map_width, map_height):
 		push_warning("Dungeon generation failed. Keeping the existing map.")
+		_finish_generation()
 		return
 	if color_palette == null or color_palette.get_width() * color_palette.get_height() < 4:
 		push_warning("Dungeon color palette is incomplete. Keeping the existing map.")
+		_finish_generation()
 		return
 
 	var palette := color_palette.duplicate() as Image
@@ -37,6 +46,7 @@ func _postprocess(output: Image) -> void:
 	var data := _build_layout(output, palette.get_data().to_color_array())
 	if data == null:
 		push_warning("Generated dungeon has too little walkable terrain. Keeping the existing map.")
+		_finish_generation()
 		return
 	_pending_layout = data
 	_install_pending_layout()
@@ -51,6 +61,8 @@ func _install_pending_layout() -> void:
 	# An explicit load supersedes this worker. Never swap the live grid during a fight or dialogue.
 	if GameManager.current_dungeon != _initial_dungeon:
 		_pending_layout = null
+		_finish_generation()
+		return
 	if _pending_layout != null and (
 		GameManager.is_state(GameManager.State.MAIN_MENU)
 		or GameManager.is_state(GameManager.State.EXPLORATION)
@@ -58,6 +70,14 @@ func _install_pending_layout() -> void:
 		var data := _pending_layout
 		_pending_layout = null
 		GameManager.load_dungeon(data)
+		_finish_generation()
+
+
+func _finish_generation() -> void:
+	if not is_generating:
+		return
+	is_generating = false
+	generation_finished.emit()
 
 
 func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:

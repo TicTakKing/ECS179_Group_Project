@@ -60,9 +60,10 @@ The camera follows the hero as you walk, so floor beyond the starting view becom
 Unrecruited NPCs leave the route open if you end the conversation. If they turn hostile,
 their combat sprite comes from the same character definition used for recruitment.
 
-The dungeon loader runs WFC in the background and joins disconnected floor sections with
-corridors. The default 48×48 seed generates a connected map with two regular encounters
-and a boss cell at the farthest walking distance from the start. The authored floor is
+The title screen stays visible while the dungeon loader runs WFC in the background.
+Start opens the dungeon once its floor and encounters are ready. The 48×48 map has two
+regular encounters and a boss cell at the farthest walking distance from the start.
+Restart clears the old dungeon and chooses a different seed. The authored floor is
 available if generation fails.
 
 The slime uses the melee enemy sprite. The boss uses the archer sprite
@@ -199,6 +200,7 @@ flowchart TB
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   CM -->|"waits until the animation queue drains"| CA
   DL -->|"load_dungeon(data) after validation"| GM
+  DL -->|"generation_finished after the floor is installed"| MEN
 ```
 
 ## The path a click takes
@@ -274,7 +276,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `52e8a11` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `5ba05da` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

@@ -16,8 +16,11 @@ const NINE_MARGIN := 8
 @onready var _pause: Control = $PauseMenu
 @onready var _game_over: Control = $GameOverMenu
 @onready var _victory: Control = $VictoryMenu
+@onready var _start_button: Button = $MainMenu/Box/VBox/Start
 
 var _input: InputController = null
+var _dungeon_loader: DungeonLoader
+var _start_pending := false
 
 
 func _ready() -> void:
@@ -26,7 +29,7 @@ func _ready() -> void:
 	_dress_main_menu()
 	_link_focus_rings()
 	EventBus.state_changed.connect(_show_for)
-	$MainMenu/Box/VBox/Start.pressed.connect(_start_game)
+	_start_button.pressed.connect(_start_game)
 	$PauseMenu/Buttons/Resume.pressed.connect(GameManager.resume_from_pause)
 	$PauseMenu/Buttons/Restart.pressed.connect(GameManager.restart_game)
 	$GameOverMenu/VBox/Retry.pressed.connect(func(): get_tree().current_scene.request_retry())
@@ -56,7 +59,23 @@ func _dress_main_menu() -> void:
 
 ## The one transition MAIN_MENU allows.
 func _start_game() -> void:
+	if _start_pending or not GameManager.is_state(GameManager.State.MAIN_MENU):
+		return
+	if _dungeon_loader != null and _dungeon_loader.is_generating:
+		_start_pending = true
+		_start_button.text = "Loading..."
+		_start_button.disabled = true
+		await _dungeon_loader.generation_finished
+		_start_button.text = "Start"
+		_start_button.disabled = false
+		_start_pending = false
+		if not GameManager.is_state(GameManager.State.MAIN_MENU):
+			return
 	GameManager.change_state(GameManager.State.EXPLORATION)
+
+
+func bind_dungeon_loader(loader: DungeonLoader) -> void:
+	_dungeon_loader = loader
 
 
 ## Esc toggles pause where the state machine allows it, and the pad's B button closes an

@@ -30,7 +30,7 @@ func run(tree: SceneTree) -> int:
 	MoveCommandScript = load("res://combat/commands/move_command.gd")
 	AbilityCommandScript = load("res://combat/commands/ability_command.gd")
 	AIPortScript = load("res://combat/ai_port.gd")
-	_check_main_menu_and_start()
+	await _check_main_menu_and_start()
 	_let_the_ai_play_the_party()
 
 	_test_ability_rules()
@@ -167,7 +167,8 @@ func _test_turn_resources() -> void:
 	_check(not sword.can_execute(), "only one action per turn")
 	_check(AbilityCommandScript.new(a, a, POTION).can_execute(), "bonus action still free after attacking")
 
-	# Open floor on the world's placeholder grid, clear of its wall blocks.
+	var world_grid: GridModel = pathfinder.get_grid()
+	pathfinder.set_grid(GridModel.new(Rect2i(0, 9, 7, 5)))
 	a.cell = Vector2i(0, 9)
 	_check(not MoveCommandScript.new(a, Vector2i(5, 9)).can_execute(), "can't move 5 with move range 4")
 	var walked := []
@@ -180,6 +181,7 @@ func _test_turn_resources() -> void:
 	_check(walked.size() == 2 and walked[0].size() == 3 and walked[0][0] == Vector2i(0, 9) and walked[1][-1] == Vector2i(2, 11),
 			"each move reports the route it walked, starting where it left")
 	_check(not MoveCommandScript.new(a, Vector2i(2, 12)).can_execute(), "no moves left")
+	pathfinder.set_grid(world_grid)
 	a.free()
 	b.free()
 
@@ -414,6 +416,7 @@ func _test_pause_mid_fight_resumes() -> void:
 
 func _test_retry_refights_same_enemy() -> void:
 	var hp_before: int = party.members[0].hp
+	var dungeon: DungeonData = gm.current_dungeon
 	bus.encounter_started.emit(_ogre())
 	await _wait_until_not_combat()
 	_check(gm.current_state == gm.State.GAME_OVER, "hero loses to ogre")
@@ -422,6 +425,7 @@ func _test_retry_refights_same_enemy() -> void:
 	await _tree.process_frame
 	var enemies: Array = _tree.current_scene.get_node("Combat")._enemies
 	_check(enemies.size() == 1 and enemies[0].data.display_name == "Ogre", "retry re-fights the ogre")
+	_check(gm.current_dungeon == dungeon, "retry keeps the current dungeon")
 
 
 func _wait_until_not_combat() -> bool:
@@ -446,16 +450,21 @@ func _test_menus_follow_state() -> void:
 
 func _test_restart_game() -> void:
 	party.members[0].hp = 3
+	var old_dungeon: DungeonData = gm.current_dungeon
 	var old_main := _tree.current_scene
 	var restart := old_main.get_node("UI/Menus/GameOverMenu/VBox/Restart") as Button
 	restart.pressed.emit()
+	_check(gm.current_dungeon == null, "restart clears the old dungeon immediately")
 	await _tree.process_frame
 	await _tree.process_frame
 	_check(_tree.current_scene != old_main and _tree.current_scene.name == "Main", "restart reloads main scene")
 	_check(party.members.size() == 1 and party.members[0].hp == party.members[0].max_hp, "restart resets the party")
 	var menus := _tree.current_scene.get_node("UI/Menus")
 	_check(not menus.get_node("GameOverMenu").visible, "game over menu hidden after restart")
-	_check_main_menu_and_start()
+	await _check_main_menu_and_start()
+	_check(old_dungeon != null and gm.current_dungeon != null and gm.current_dungeon != old_dungeon
+		and gm.current_dungeon.seed_value != old_dungeon.seed_value,
+		"restart loads a fresh dungeon with a different seed")
 	# The reload built a fresh `Combat` on the scene's own defaults.
 	_let_the_ai_play_the_party()
 
@@ -468,6 +477,9 @@ func _check_main_menu_and_start() -> void:
 		"world and combat are hidden at the main menu")
 	var start := panel.get_node("Box/VBox/Start") as Button
 	start.pressed.emit()
+	var deadline := Time.get_ticks_msec() + 5000
+	while gm.current_state == gm.State.MAIN_MENU and Time.get_ticks_msec() < deadline:
+		await _tree.process_frame
 	_check(gm.current_state == gm.State.EXPLORATION and not panel.visible,
 		"Start hides the main menu and enters exploration")
 	_check(main.get_node("World").visible, "world is visible after Start")
