@@ -76,7 +76,7 @@ const STICK_STEP_RELEASE: float = 0.35
 ## the UI's focus away from somebody playing with a mouse.
 const PAD_WAKE_PUSH: float = 0.5
 
-## Movement blocks new world input, but the camera can still rotate while it plays.
+## Exploration clicks and camera turns can pass these movement locks.
 const WALK_LOCK := &"unit_mover"
 const FOLLOW_LOCK := &"party_follow"
 
@@ -301,12 +301,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event.is_action_pressed(&"camera_rotate_left") or event.is_action_pressed(&"camera_rotate_right"):
-		if _can_rotate_camera():
+		if _accepts_input_during_movement():
 			camera_rotate_requested.emit(-1 if event.is_action_pressed(&"camera_rotate_left") else 1)
 			get_viewport().set_input_as_handled()
 		return
 
 	if is_locked():
+		if context == Context.EXPLORATION and _accepts_input_during_movement() \
+				and event is InputEventMouseButton and event.is_action_pressed(&"select"):
+			_select_pointer_cell(event.position)
 		return
 
 	# Confirm and cancel are the two intents every context wants -- advancing dialogue,
@@ -363,17 +366,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_hover(event.position)
 		return  # Motion is not a decision; leave it for anyone else watching the cursor.
 	elif event.is_action_pressed(&"select") and event is InputEventMouseButton:
-		# Pointer-only on purpose, and `select` still has no gamepad binding: the pad picks
-		# a cell by stepping the cursor onto it and pressing `confirm`, which is handled
-		# above. A second binding on the pad's confirm button would be dead code, since
-		# `confirm` consumes the press first.
-		var cell = _pointer_cell_at_screen(event.position)
-		if cell == null:
-			return
-		cell_selected.emit(cell)
+		_select_pointer_cell(event.position)
+		return
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+func _select_pointer_cell(screen: Vector2) -> void:
+	var cell = _pointer_cell_at_screen(screen)
+	if cell != null:
+		cell_selected.emit(cell)
+		get_viewport().set_input_as_handled()
 
 
 ## One discrete step from `event`, or zero. Steps a menu row or a cell, depending on the
@@ -443,7 +447,7 @@ func _accepts_world_input() -> bool:
 	return not is_locked() and _has_world_focus()
 
 
-func _can_rotate_camera() -> bool:
+func _accepts_input_during_movement() -> bool:
 	if not _has_world_focus():
 		return false
 	for reason in _locks:

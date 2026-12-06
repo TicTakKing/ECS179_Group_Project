@@ -23,6 +23,7 @@ var _labels: Dictionary[Billboard, Label] = {}
 func _ready() -> void:
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
 	_world_grid = tiles.model
+	_label_body(hero, &"Hero", TurnOrderBar.ALLY_COLOR)
 	EventBus.grid_ready.connect(_on_grid_ready)
 	EventBus.cell_clicked.connect(_on_cell_clicked)
 	EventBus.dialogue_finished.connect(_on_dialogue_finished)
@@ -50,12 +51,30 @@ func _process(_delta: float) -> void:
 	if camera == null:
 		return
 	var viewport_rect := viewport.get_visible_rect()
+	var occupied_labels: Array[Rect2] = []
 	for body: Billboard in _labels:
 		var label := _labels[body]
 		var anchor := body.global_position + Vector3.UP * 1.1
 		var point := IsoMetrics.camera_to_screen(camera.unproject_position(anchor), viewport_rect.size)
 		label.visible = viewport_rect.has_point(point) and not camera.is_position_behind(anchor)
-		label.position = point - Vector2(label.size.x * 0.5, label.size.y)
+		if not label.visible:
+			continue
+		var position := point - Vector2(label.size.x * 0.5, label.size.y)
+		position.x = clampf(position.x, viewport_rect.position.x, viewport_rect.end.x - label.size.x)
+		var area := Rect2(position, label.size).grow(2)
+		for attempt in occupied_labels.size():
+			var collision := false
+			for other in occupied_labels:
+				if area.intersects(other):
+					area.position.y = other.position.y - area.size.y
+					collision = true
+					break
+			if not collision:
+				break
+		label.position = area.position + Vector2(2, 2)
+		label.visible = viewport_rect.has_point(label.position)
+		if label.visible:
+			occupied_labels.append(area)
 
 
 func _on_state_changed(state: int) -> void:
@@ -74,6 +93,7 @@ func _on_grid_ready(grid: GridModel) -> void:
 
 func _install_preview() -> void:
 	# Keep the authored floor playable when WFC cannot provide a layout.
+	_label_body(placeholder_follower, &"Ally", TurnOrderBar.ALLY_COLOR)
 	_spawn_npc(&"rook", Vector2i(11, 6))
 	_spawn_npc(&"mira", Vector2i(13, 6))
 	_spawn_npc(&"vella", Vector2i(14, 8))
@@ -81,7 +101,7 @@ func _install_preview() -> void:
 	tiles.model.remove_occupant(placeholder_enemy)
 	placeholder_enemy.grid = null
 	_encounters[encounter_cell] = placeholder_enemy
-	_label_body(placeholder_enemy, &"Encounter")
+	_label_body(placeholder_enemy, &"Fight", TurnOrderBar.ENEMY_COLOR)
 	var second_cell := Vector2i(16, 8)
 	if _can_spawn(second_cell):
 		_encounters[second_cell] = _spawn_body(&"Encounter", second_cell)
@@ -189,15 +209,19 @@ func _spawn_body(label: StringName, cell: Vector2i) -> Billboard:
 	body.frames = hero.frames
 	body.cell = cell
 	tiles.characters.add_child(body)
-	_label_body(body, label)
+	if label == &"Encounter" or label == &"Boss":
+		_label_body(body, &"Fight" if label == &"Encounter" else label, TurnOrderBar.ENEMY_COLOR)
+	else:
+		_label_body(body, label)
 	return body
 
 
-func _label_body(body: Billboard, label: StringName) -> void:
+func _label_body(body: Billboard, label: StringName, color: Color = Color.WHITE) -> void:
 	var title := Label.new()
 	title.text = String(label).capitalize()
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.theme_type_variation = &"WorldLabel"
+	title.add_theme_color_override(&"font_color", color)
 	title.hide()
 	add_child(title)
 	_labels[body] = title
@@ -229,9 +253,12 @@ func _remove_body(body: Billboard) -> void:
 	body.queue_free()
 
 
-func _on_cell_clicked(cell: Vector2i, _info: Dictionary) -> void:
+func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 	if _dialogue == null or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
+	for unit in info.get("occupants", []):
+		if mover.is_controllable(unit):
+			return
 	if _npcs.has(cell):
 		_talking_to = _npcs[cell]
 		_dialogue.request_talk(_talking_to.get_meta(&"npc_id"))
@@ -279,6 +306,9 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 			body.grid = tiles.model
 			body.grid.move_occupant(body, body.cell)
 			party_follow.add_follower(body)
+			var label := _labels[body]
+			label.text += " (Ally)"
+			label.add_theme_color_override(&"font_color", TurnOrderBar.ALLY_COLOR)
 		&"combat":
 			_pending_fight = body
 

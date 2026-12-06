@@ -691,6 +691,7 @@ func _check_camera_rotation_while_walking(
 	_expect(controller.active_locks() == [UnitMover.LOCK_REASON, PartyFollow.LOCK_REASON],
 		"yaw releases only its own lock")
 	_click_screen(get_viewport().get_visible_rect().size * 0.5)
+	await get_tree().process_frame
 
 	controller.lock(&"test_transition")
 	_tap_camera_key(KEY_Q)
@@ -713,7 +714,7 @@ func _check_camera_rotation_while_walking(
 	_expect(await _await_yaw_landing(rig), "rotation finishes while the follower lock remains")
 	controller.release(PartyFollow.LOCK_REASON)
 	_expect(not controller.is_locked(), "releasing the follower lock unlocks input")
-	_expect(clicks.is_empty(), "destination clicks stay blocked during the walk")
+	_expect(clicks.size() == 1, "exploration clicks reach the mover during movement but not during camera yaw")
 
 
 func _tap_camera_key(keycode: Key) -> void:

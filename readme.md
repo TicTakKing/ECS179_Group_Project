@@ -57,6 +57,8 @@ onto an encounter cell or the boss cell to start a fight. Regular encounters dra
 pool of enemy groups based on party size. Victory clears the encounter and Retry restores
 the same fight after a defeat.
 The camera follows the hero as you walk, so floor beyond the starting view becomes clickable.
+Select Hero or a recruited ally and click a destination. Another ally can start walking
+before the first arrives. Fight and Boss labels mark combat entry points.
 The view expands to fit the window and keeps the hero in frame while you turn the camera.
 Unrecruited NPCs leave the route open if you end the conversation. If they turn hostile,
 their combat sprite comes from the same character definition used for recruitment.
@@ -159,7 +161,7 @@ flowchart TB
       GR["GridRenderer"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>click a unit, click a cell"]
+      UM["UnitMover<br/>per-party-member exploration walks"]
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
       DL["DungeonLoader / WFCProcessor<br/>generates connected terrain and encounter positions"]
@@ -197,6 +199,7 @@ flowchart TB
   MAIN -->|"shown in COMBAT"| fight
   MAIN -->|"binds cursor, mover, follow, rig, and menus"| IN
   MAIN -->|"follows Hero and refreshes bounds on world grid_ready"| CR1
+  UM -->|"move_started / step_taken / move_finished"| PFW
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
@@ -279,7 +282,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `3e402c2` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `89f6dd8` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

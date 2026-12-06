@@ -19,6 +19,7 @@ extends Node3D
 
 ## Emitted when the selection changes, `unit` null when it is cleared.
 signal selection_changed(unit: Node)
+signal move_started(unit: Node)
 ## One step of a walk has landed, with the cell just arrived on. Animation and VFX hang
 ## off this rather than off the walk as a whole.
 signal step_taken(unit: Node, cell: Vector2i)
@@ -57,9 +58,9 @@ var _input: InputController = null
 ## The last non-PAUSE state seen, so a pause round trip can be told from a real move to
 ## somewhere else. `PAUSE -> MAIN_MENU` is a real move and still clears.
 var _context_state: int = -1
-var _walking: bool = false
-## Bumped per walk so a walk abandoned by a context change cannot keep stepping a unit
-## that a later walk is already moving.
+var _can_control: Callable
+var _walks: Dictionary[int, int] = {}
+var _steps: Dictionary[int, Tween] = {}
 var _walk_id: int = 0
 
 
@@ -73,10 +74,31 @@ func _ready() -> void:
 
 
 ## Called by whoever owns both this world and the `InputController`, the same way
-## `CellCursor` is bound. Only used to hold input still during a walk; the cells
-## themselves arrive already resolved against the grid, on `EventBus.cell_clicked`.
+## `CellCursor` is bound. Movement locks keep other inputs gated while clicks can
+## still select and direct another controllable unit.
 func bind_input(input: InputController) -> void:
 	_input = input
+
+
+func bind_controllable(check: Callable) -> void:
+	_can_control = check
+
+
+func is_controllable(unit: Node) -> bool:
+	return is_instance_valid(unit) and _can_control.is_valid() and _can_control.call(unit)
+
+
+func is_walking(unit: Node) -> bool:
+	return is_instance_valid(unit) and _walks.has(unit.get_instance_id())
+
+
+func is_stepping(unit: Node) -> bool:
+	return is_instance_valid(unit) and _steps.has(unit.get_instance_id())
+
+
+func _process(_delta: float) -> void:
+	if _marker.visible:
+		_update_marker()
 
 
 # -- Selection -----------------------------------------------------------------
@@ -88,7 +110,7 @@ func selected() -> Node:
 ## Selects `unit`, or clears the selection when given null. A unit that has left the tree
 ## clears instead, so a freed character cannot stay selected.
 func select(unit: Node) -> void:
-	if unit != null and not is_instance_valid(unit):
+	if unit != null and not is_controllable(unit):
 		unit = null
 	if unit == _selected:
 		return
@@ -101,11 +123,7 @@ func _update_marker() -> void:
 	var show := _selected != null and is_instance_valid(_selected)
 	_marker.visible = show
 	if show:
-		_marker.position = _marker_position(_selected.cell)
-
-
-func _marker_position(cell: Vector2i) -> Vector3:
-	return IsoMetrics.cell_to_world(cell) + Vector3(0.0, marker_lift, 0.0)
+		_marker.global_position = (_selected as Node3D).global_position + Vector3.UP * marker_lift
 
 
 func _build_marker() -> MeshInstance3D:
@@ -133,63 +151,67 @@ func _build_marker() -> MeshInstance3D:
 func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 	if not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
-	if _walking:
-		return
 	var occupants: Array = info.get("occupants", [])
-	var unit: Node = occupants[0] if not occupants.is_empty() else null
-	if unit != null:
-		# Clicking the selected unit again puts it down, which is the only way to clear a
-		# selection with a mouse -- cancel is the keyboard's way and is bound below.
-		select(null if unit == _selected else unit)
-		return
-	if _selected == null or not info.get("walkable", false):
+	for unit in occupants:
+		if is_controllable(unit):
+			select(null if unit == _selected else unit)
+			return
+	if not occupants.is_empty() or _selected == null or not info.get("walkable", false):
 		return
 	walk(_selected, cell)
 
 
-## Walks `unit` to `to` along the `Pathfinder` route, one cell at a time. Returns false if
-## there is no route, if the unit is already there, or if a walk is already running.
-##
-## The path is taken once, at the start. A unit that steps into a route being blocked
-## behind it is a problem for the day something else moves during exploration; until then
-## re-pathing every step would be cost for nothing.
+## Each unit owns its walk. An occupied destination is refused; an occupied
+## intermediate cell can be routed around as other party members move.
 func walk(unit: Node, to: Vector2i) -> bool:
-	if _walking or unit == null or not is_instance_valid(unit):
+	if not GameManager.is_state(GameManager.State.EXPLORATION) or not is_controllable(unit) or is_walking(unit):
+		return false
+	var grid := Pathfinder.get_grid()
+	if grid != null and grid.is_occupied(to):
 		return false
 	var path := Pathfinder.find_path(unit.cell, to)
 	if path.size() < 2:
 		return false
-	_walk(unit, path)
+	_walk(unit, to, path)
 	return true
 
 
-func _walk(unit: Node, path: Array[Vector2i]) -> void:
-	_walking = true
+func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
+	var id := unit.get_instance_id()
 	_walk_id += 1
-	var walk := _walk_id
-	# Everything that tweens holds input still while it owns the screen
-	# (SHARED_INTERFACES). Without this a second click lands mid-walk and the unit is
-	# being moved by two routes at once.
+	var walk_id := _walk_id
+	_walks[id] = walk_id
 	if _input != null:
 		_input.lock(LOCK_REASON)
-	for i in range(1, path.size()):
-		if walk != _walk_id or not is_instance_valid(unit):
+	move_started.emit(unit)
+	# Finish an automatic follower step already in progress before taking over.
+	if _steps.has(id):
+		await _steps[id].finished
+	var direction := Vector2i.DOWN
+	var index := 1
+	while _walks.get(id) == walk_id and is_instance_valid(unit) and index < path.size():
+		var grid := Pathfinder.get_grid()
+		var next := path[index]
+		if grid != null and grid.is_occupied(next):
+			if grid.is_occupied(destination):
+				break
+			path = Pathfinder.find_path(unit.cell, destination)
+			if path.size() < 2:
+				break
+			index = 1
+			next = path[index]
+		direction = next - unit.cell
+		await _step(unit, next)
+		if _walks.get(id) != walk_id or not is_instance_valid(unit):
 			break
-		await _step(unit, path[i])
-		if walk != _walk_id or not is_instance_valid(unit):
-			break
-		step_taken.emit(unit, path[i])
-	if is_instance_valid(unit):
-		_face(unit, &"idle", _last_direction(unit, path))
-	# The walk is put away before anyone is told it finished. Emitting first resumes every
-	# listener while this node still reads as busy, so a listener that answers
-	# `move_finished` by starting the next walk -- a patrol, a queued order, a test -- is
-	# refused by a walk that is already over.
-	if walk == _walk_id:
-		_walking = false
+		step_taken.emit(unit, next)
+		index += 1
+	if _walks.get(id) == walk_id:
+		_walks.erase(id)
 		if _input != null:
 			_input.release(LOCK_REASON)
-	if is_instance_valid(unit):
+	if is_instance_valid(unit) and not is_walking(unit):
+		_face(unit, &"idle", direction)
 		move_finished.emit(unit, unit.cell)
 
 
@@ -201,19 +223,14 @@ func _step(unit: Node, to: Vector2i) -> void:
 	_face(unit, &"walk", to - unit.cell)
 	var tween := CellStep.start(unit as Node3D, to, seconds_per_step)
 	if tween == null:
-		# Nothing to catch up, so the step is already finished. A `Pathfinder` route never
-		# repeats a cell, so this is a unit that has left the tree mid-walk.
 		_update_marker()
 		return
-	# The marker rides along rather than snapping a cell at a time, so the mark and the
-	# unit it marks are never a cell apart mid-stride.
-	if unit == _selected:
-		tween.parallel().tween_property(
-			_marker, ^"position", _marker_position(to), seconds_per_step
-		)
+	var id := unit.get_instance_id()
+	_steps[id] = tween
 	await tween.finished
-	if is_instance_valid(unit):
-		_update_marker()
+	if _steps.get(id) == tween:
+		_steps.erase(id)
+	_update_marker()
 
 
 ## One cell for a unit something else is moving, such as a follower, with the same facing, tween and marker as a walk
@@ -247,15 +264,6 @@ func _face(unit: Node, prefix: StringName, direction: Vector2i) -> void:
 		unit.animation = wanted
 
 
-## Which way the unit finished facing, so it idles looking where it walked rather than
-## snapping back to `idle_down`.
-static func _last_direction(unit: Node, path: Array[Vector2i]) -> Vector2i:
-	for i in range(path.size() - 1, 0, -1):
-		if path[i] == unit.cell:
-			return path[i] - path[i - 1]
-	return Vector2i(0, 1)
-
-
 # -- Context -------------------------------------------------------------------
 
 ## The selection is per-context and does not survive leaving it: a unit still marked on
@@ -278,13 +286,22 @@ func _on_state_changed(new_state: int) -> void:
 ## A new grid is a new map: nothing on the old one is still standing where it was.
 func _on_grid_ready(_grid: GridModel) -> void:
 	_abandon_walk()
+	for id in _steps.keys():
+		var tween := _steps[id]
+		tween.kill()
+		var unit := instance_from_id(id) as Node3D
+		if unit != null:
+			unit.cell = unit.cell
+		# Finish the canceled walk once other grid listeners have reset their state.
+		var resume_step := func() -> void: tween.finished.emit()
+		resume_step.call_deferred()
+	_steps.clear()
 	select(null)
 
 
 func _abandon_walk() -> void:
-	if not _walking:
-		return
-	_walk_id += 1
-	_walking = false
+	var count := _walks.size()
+	_walks.clear()
 	if _input != null:
-		_input.release(LOCK_REASON)
+		for _walk_index in count:
+			_input.release(LOCK_REASON)

@@ -38,6 +38,7 @@ func _ready() -> void:
 	await _check_steps_are_reported()
 	await _check_unreachable_is_refused()
 	await _check_selection_gesture()
+	await _check_concurrent_party_walks()
 	await _check_context_gating()
 	await _check_pause_round_trip()
 	await _check_combat_turns_do_not_reach_the_world()
@@ -78,6 +79,7 @@ func _build() -> void:
 		unit.grid = _grid
 		unit.cell = entry[1]
 		_units[entry[0]] = unit
+	_mover.bind_controllable(func(unit: Node) -> bool: return _units.values().has(unit))
 	await get_tree().process_frame
 	_enter(GameManager.State.EXPLORATION)
 
@@ -210,6 +212,24 @@ func _check_selection_gesture() -> void:
 	await get_tree().process_frame
 	if _hero().cell != Vector2i(2, 1):
 		_fail("clicking a floor cell did not walk the selection there")
+
+
+func _check_concurrent_party_walks() -> void:
+	_reset_hero(Vector2i(1, 1))
+	var ally: Node = _units["other"]
+	ally.cell = Vector2i(3, 3)
+	_click(_hero().cell)
+	_click(Vector2i(3, 1))
+	_click(ally.cell)
+	_click(Vector2i(3, 0))
+	if _mover.selected() != ally or not _mover.is_walking(_hero()) or not _mover.is_walking(ally):
+		_fail("could not select and walk an ally during the hero's walk")
+	while _mover.is_walking(_hero()) or _mover.is_walking(ally):
+		await get_tree().process_frame
+		if _hero().cell == ally.cell:
+			_fail("two party members occupied the same cell")
+	if _hero().cell != Vector2i(3, 1) or ally.cell != Vector2i(3, 0):
+		_fail("concurrent walks did not reach both destinations")
 
 
 ## The gesture is exploration's. In combat the same two clicks are `CombatHud`'s, spent

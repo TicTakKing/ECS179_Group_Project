@@ -83,6 +83,7 @@ party_follow = NodePath("../PartyFollow")
 
 [node name="UnitMover" type="Node3D" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734502]
 script = ExtResource("7_mover")
+seconds_per_step = 0.15
 tile_controller = NodePath("../TileController")
 
 [node name="PartyFollow" type="Node" parent="." node_paths=PackedStringArray("mover", "leader", "followers")]

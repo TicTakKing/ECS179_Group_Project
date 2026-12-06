@@ -98,6 +98,12 @@ func run() -> void:
 		and tiles.model.has_occupant(party_follow.followers[1]),
 		"both recruited followers are placed and the placeholder follower is removed")
 	_expect(world.get_node_or_null("Characters/Enemy") == null, "the placeholder enemy is removed")
+	var fight_label := world_entities._labels[world_entities._encounters[data.encounter_cells[0]]] as Label
+	_expect(world_entities._labels[hero].text == "Hero" and fight_label.text == "Fight",
+		"the hero and encounter use distinct world labels")
+	await _check_concurrent_party_input(mover, hero, party_follow.followers)
+	GameManager.load_dungeon(data)
+	await get_tree().process_frame
 
 	_click(input, Vector2i(5, 0))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "generated Vella opens dialogue")
@@ -153,6 +159,46 @@ func run() -> void:
 	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")
 	print("World entities contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
+
+
+func _check_concurrent_party_input(mover: UnitMover, hero: Billboard, followers: Array[Node3D]) -> void:
+	if followers.size() != 2:
+		return
+	var ally := followers[0] as Billboard
+	var other := followers[1] as Billboard
+	ally.cell = Vector2i(5, 2)
+	other.cell = Vector2i(4, 2)
+	var speed := mover.seconds_per_step
+	mover.seconds_per_step = 0.15
+	_click_visible_cell(hero.cell)
+	_click_visible_cell(Vector2i(3, 2))
+	await get_tree().process_frame
+	_click_visible_cell(ally.cell)
+	_click_visible_cell(Vector2i(6, 2))
+	await get_tree().process_frame
+	_expect(mover.selected() == ally and mover.is_walking(hero) and mover.is_walking(ally),
+		"mouse input selects and moves an ally during the hero's walk")
+	while mover.is_walking(hero) or mover.is_walking(ally):
+		await get_tree().process_frame
+		if hero.cell == ally.cell or hero.cell == other.cell or ally.cell == other.cell:
+			_expect(false, "the party never shares a cell during concurrent walks")
+			break
+	await get_tree().create_timer(mover.seconds_per_step * 2).timeout
+	_expect(hero.cell == Vector2i(3, 2) and ally.cell == Vector2i(6, 2),
+		"both commands reach their destinations without overlap")
+	mover.seconds_per_step = speed
+
+
+func _click_visible_cell(cell: Vector2i) -> void:
+	var viewport := get_viewport()
+	var projected := viewport.get_camera_3d().unproject_position(IsoMetrics.cell_to_world(cell))
+	var screen := IsoMetrics.camera_to_screen(projected, viewport.get_visible_rect().size)
+	for pressed: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		click.position = screen
+		Input.parse_input_event(click)
 
 
 func _click(input: InputController, cell: Vector2i) -> void:

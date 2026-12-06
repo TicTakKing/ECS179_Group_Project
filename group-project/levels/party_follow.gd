@@ -19,6 +19,8 @@ var _left: Dictionary[int, Vector2i] = {}
 var _leader_at := Vector2i.ZERO
 ## Last step each follower took, by instance id, so it idles facing the way it walked
 var _last_step: Dictionary[int, Vector2i] = {}
+## A manually positioned ally stays put until the player sends the leader on a new walk.
+var _manual_followers: Dictionary[int, bool] = {}
 var _input: InputController = null
 var _settling := false
 ## Bumped when a catch-up is dropped or replaced, so a pending one stops at its next beat
@@ -33,6 +35,8 @@ var _walk_context := -1
 
 func _ready() -> void:
 	_context_state = GameManager.current_state
+	mover.bind_controllable(_is_party_member)
+	mover.move_started.connect(_on_move_started)
 	mover.step_taken.connect(_on_step_taken)
 	mover.move_finished.connect(_on_move_finished)
 	EventBus.state_changed.connect(_on_state_changed)
@@ -46,6 +50,10 @@ func bind_input(input: InputController) -> void:
 
 
 ## Puts unit at the back of the line, for an NPC recruited in the world
+func _is_party_member(unit: Node) -> bool:
+	return unit == leader or followers.has(unit)
+
+
 func add_follower(unit: Node3D) -> void:
 	if unit != leader and not followers.has(unit):
 		followers.append(unit)
@@ -56,11 +64,22 @@ func remove_follower(unit: Node3D) -> void:
 	followers.erase(unit)
 	_left.erase(unit.get_instance_id())
 	_last_step.erase(unit.get_instance_id())
+	_manual_followers.erase(unit.get_instance_id())
 
 
 ## True while followers are walking back into line after the leader stopped
 func is_settling() -> bool:
 	return _settling
+
+
+func _on_move_started(unit: Node) -> void:
+	if unit == leader:
+		_manual_followers.clear()
+		_cancel_settle()
+	elif followers.has(unit):
+		var id := unit.get_instance_id()
+		_manual_followers[id] = true
+		_left.erase(id)
 
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
@@ -119,20 +138,23 @@ func _anyone_out_of_line() -> bool:
 	_prune()
 	var ahead: Node = leader
 	for follower in followers:
-		if _next_cell(follower, ahead, true) != null:
+		if _next_cell(follower, ahead, true, true) != null:
 			return true
 		ahead = follower
 	return false
 
 
 ## The cell follower steps to this beat behind ahead, null when it stays put
-func _next_cell(follower: Node, ahead: Node, catch_up: bool) -> Variant:
+func _next_cell(follower: Node, ahead: Node, catch_up: bool, allow_active_step := false) -> Variant:
+	if _manual_followers.has(follower.get_instance_id()) or mover.is_walking(follower) \
+			or (not allow_active_step and mover.is_stepping(follower)):
+		return null
 	var ahead_id := ahead.get_instance_id()
 	if not _left.has(ahead_id) or follower.cell == _left[ahead_id]:
 		return null
 	var next: Vector2i = _left[ahead_id]
 	if PathGrid.distance(follower.cell, next) != 1:
-		# Mid-walk a longer route could cross the leader's, which UnitMover took once at the start and won't recheck
+		# Take longer routes only once the leader has stopped.
 		if not catch_up:
 			return null
 		var route: Array[Vector2i] = Pathfinder.find_path(follower.cell, next)
@@ -174,7 +196,7 @@ func _idle() -> void:
 	_prune()
 	for follower in followers:
 		var id := follower.get_instance_id()
-		if _last_step.has(id):
+		if _last_step.has(id) and not _manual_followers.has(id) and not mover.is_walking(follower):
 			mover.face(follower, &"idle", _last_step[id])
 
 
@@ -207,6 +229,7 @@ func _abandon() -> void:
 func _restart() -> void:
 	_abandon()
 	_left.clear()
+	_manual_followers.clear()
 	_walk_context = -1
 	if is_instance_valid(leader):
 		_leader_at = leader.cell
