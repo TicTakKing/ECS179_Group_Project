@@ -159,7 +159,7 @@ flowchart TB
     subgraph world["World: levels/world.tscn"]
       TC["TileController<br/>owns the world GridModel"]
       GR["GridRenderer"]
-      DOORS["Doorways<br/>open wooden frames on walkable cells"]
+      DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
       UM["UnitMover<br/>per-party-member exploration walks and route notices"]
@@ -206,7 +206,7 @@ flowchart TB
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
-  TC -->|"installs fixed world door frames with the grid"| DOORS
+  TC -->|"installs fixed world door meshes with the grid"| DOORS
   WE -->|"places recruits and encounter markers on grid cells"| CHS
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"presents ability_rolled before attack impact"| DICE
@@ -288,7 +288,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `c0cc303` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `c7035d4` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

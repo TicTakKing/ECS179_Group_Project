@@ -152,14 +152,21 @@ func _check_doorway_art(tiles: TileController, data: DungeonData) -> void:
 		if frame == null:
 			continue
 		var expected_yaw := PI / 2.0 if data.doorways[cell] == Vector2i.RIGHT else 0.0
-		_expect(is_equal_approx(frame.rotation.y, expected_yaw), "the art faces across the passage")
-		var leaf := frame.get_child(3) as MeshInstance3D
+		_expect(is_equal_approx(frame.rotation.y, expected_yaw), "the hinge lines up with the passage")
+		var leaf := frame.get_node_or_null("Leaf") as MeshInstance3D
+		_expect(leaf != null and frame.get_child_count() == 1, "the opening contains only the door leaf")
+		if leaf == null:
+			continue
 		var material := leaf.material_override as ShaderMaterial
 		var texture := material.get_shader_parameter("albedo") as Texture2D
-		_expect(frame.is_visible_in_tree() and leaf.mesh is QuadMesh
+		_expect(frame.is_visible_in_tree() and leaf.mesh is ArrayMesh
 			and material.shader.resource_path.ends_with("/iso_mesh.gdshader")
 			and texture != null and texture.get_size() == Vector2(64, 81),
 			"the visible door leaf uses the existing artwork on a fixed world mesh")
+		var leaf_bounds := leaf.get_aabb()
+		var opening_bounds := leaf.transform * leaf_bounds
+		_expect(leaf_bounds.size.z > 0.05 and opening_bounds.end.x < 0.0,
+			"the leaf has depth and occupies only one side of the passage")
 
 
 func _uses_hostile_art(body: ExplorationCharacter) -> bool:
