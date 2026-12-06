@@ -8,6 +8,8 @@ func _ready() -> void:
 signal state_changed(new_state: int)
 signal encounter_started(encounter_data: Dictionary)
 signal combat_ended(won: bool)
+## Combat: fighters joining a fight already under way, such as a boss's adds, already in the turn order
+signal fighters_joined(fighters: Array)
 signal dialogue_started(npc_id: StringName)
 signal dialogue_finished(outcome: StringName)
 ## A dialogue line to show: { speaker, text, choices: Array[String], portrait }. The dialogue box listens.

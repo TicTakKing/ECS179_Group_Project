@@ -23,6 +23,22 @@ func reset(combatants: Array[Character]) -> void:
 	_index = 0
 
 
+## Slots actor into the order by initiative, behind any it ties with, answering the position it took
+## Slotted ahead of the next fighter up it waits for the next round, otherwise it acts this round
+func add(actor: Character) -> int:
+	var position := _order.size()
+	for i in _order.size():
+		var other := _order[i]
+		if other != null and is_instance_valid(other) and other.initiative < actor.initiative:
+			position = i
+			break
+	_order.insert(position, actor)
+	# Keeps the pointer on the same next fighter
+	if position < _index:
+		_index += 1
+	return position
+
+
 func next_actor() -> Character:
 	if _order.is_empty():
 		return null

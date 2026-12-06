@@ -206,6 +206,13 @@ Rook and Mira, against two slimes or the boss.
 - [ ] Retry with no snapshot errors safely.
 - [ ] Retry ignored unless state is `GAME_OVER`.
 
+## Boss adds (#56)
+
+- [x] An enemy entry with `adds` and `adds_at` calls its adds once, at the end of the turn that
+  drops it to that fraction of its HP. They land on free cells beside it and slot into the turn
+  order by initiative, without starting a new round early. A caller knocked out from above the
+  threshold brings none (`test_boss.gd`).
+
 ## Character
 
 - [ ] `setup(data, cell, player_side)` wires stats + grid cell.
@@ -247,6 +254,13 @@ the commands below work.
 Run **both** every `*_contract.tscn` scene and `tests/test_flow.gd` together when verifying a change. Running only the `.tscn` contract scenes misses `SceneTree` game-flow regressions (ability commands, status expiry, AI pathing, pause/retry/restart, menus, dialogue):
 
 ```bash
+Godot --headless --path group-project --script res://tests/test_flow.gd
+Godot --headless --path group-project --script res://tests/test_rules.gd
+Godot --headless --path group-project --script res://tests/test_dice.gd
+Godot --headless --path group-project --script res://tests/test_ai.gd
+Godot --headless --path group-project --script res://tests/test_boss.gd
+Godot --headless --path group-project ui/tests/theme_contract.tscn
+Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 # From the repository root (substitute `/Applications/Godot.app/Contents/MacOS/Godot` on macOS if `Godot` is not on PATH):
 set -e
 Godot --headless --path group-project --script tests/test_flow.gd
