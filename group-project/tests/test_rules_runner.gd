@@ -294,6 +294,7 @@ func _test_combat_loop_still_runs() -> void:
 	if hud != null:
 		hud.drive_player_turns = false
 	main.get_node("Combat").auto_play_party = true
+	main.get_node("Combat").pace_to_animations = false
 	await _tree.process_frame
 	var bus := _tree.root.get_node("EventBus")
 	var outcome := []

@@ -13,8 +13,10 @@ var _combat: Node
 var _round := 0
 
 
-func _init(bus: Node, main: Node) -> void:
+## paced plays each turn out before the next, for watching, and off resolves at once for a printed log
+func _init(bus: Node, main: Node, paced := true) -> void:
 	_combat = main.get_node("Combat")
+	_combat.pace_to_animations = paced
 	# Both sides AI-driven, the party handed back the way F4 does, whatever the shipped scenes set
 	var hud := main.get_node_or_null(^"UI/CombatHud")
 	if hud != null:
