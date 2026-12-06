@@ -3,11 +3,13 @@
 [ext_resource type="Texture2D" uid="uid://b2vv6h42ar650" path="res://common/assets/characters/mage/mage_portrait.png" id="1_2cj1v"]
 [ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_4e8ko"]
 [ext_resource type="Resource" path="res://entities/stats/mage.tres" id="3_ynacv"]
+[ext_resource type="PackedScene" uid="uid://btupfo4igtkm7" path="res://entities/visuals/mage_visuals.tscn" id="4_ynacv"]
 
 [resource]
 script = ExtResource("1_4e8ko")
 id = &"vella"
 display_name = "Vella"
 portrait = ExtResource("1_2cj1v")
+visual = ExtResource("4_ynacv")
 stats = ExtResource("3_ynacv")
 metadata/_custom_type_script = "uid://cq50r685fehlp"
