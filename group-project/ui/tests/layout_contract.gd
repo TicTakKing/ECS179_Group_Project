@@ -209,6 +209,9 @@ func _check_party_hud_rows(party_hud: PartyHud, expected_count: int, label: Stri
 
 func _check_pause_menu() -> void:
 	print("-- pause menu")
+	PartyManager.add_member(ROOK_DEF.create_member())
+	var recruit := PartyManager.members[1]
+	recruit.hp = recruit.max_hp - 3
 	_expect(GameManager.request_pause(), "transitions to PAUSE")
 	await get_tree().process_frame
 	_expect(GameManager.is_state(GameManager.State.PAUSE), "state is PAUSE")
@@ -220,7 +223,11 @@ func _check_pause_menu() -> void:
 	var resume := _main.get_node("UI/Menus/PauseMenu/Buttons/Resume") as Control
 	var restart := _main.get_node("UI/Menus/PauseMenu/Buttons/Restart") as Control
 	var title := _main.get_node("UI/Menus/PauseMenu/Title") as Control
-	var party_panel := _main.get_node("UI/Menus/PauseMenu/PartyPanel") as Control
+	var party_panel := _main.get_node("UI/Menus/PauseMenu/PartyPanel") as PartyPanel
+	_expect(
+		party_panel.open_slot() == 0 and party_panel._boxes[0].is_visible_in_tree(),
+		"opening pause immediately shows the first party member's stats"
+	)
 	_fits(buttons, "PauseMenu/Buttons")
 	_fits(resume, "PauseMenu Resume button")
 	_fits(restart, "PauseMenu Restart button")
@@ -235,9 +242,39 @@ func _check_pause_menu() -> void:
 		_no_overlap(buttons, ctrl, "PauseMenu/Buttons", "PartyPanel/%s" % ctrl.name)
 		_no_overlap(title, ctrl, "PauseMenu/Title", "PartyPanel/%s" % ctrl.name)
 
+	var slots := party_panel.slot_buttons()
+	_expect(slots.size() == 2 and party_panel._slot_buttons[2].disabled,
+		"only occupied party slots are selectable")
+	_expect(resume.get_node(resume.focus_neighbor_left) == slots[1],
+		"pause focus ring reaches the recruited member")
+	_no_overlap(party_panel._boxes[0], slots[0], "open stats card", "party slot")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = slots[1].get_global_rect().get_center()
+	click.pressed = true
+	get_viewport().push_input(click)
+	click = click.duplicate()
+	click.pressed = false
+	get_viewport().push_input(click)
+	_expect(party_panel.open_slot() == 1 and not party_panel._boxes[0].visible,
+		"clicking a recruit replaces the first party card")
+	_expect(party_panel._stat_labels[1][0].text == "HP: %d/%d" % [recruit.hp, recruit.max_hp],
+		"recruited member's card shows current HP")
+	slots[0].grab_focus()
+	var confirm := InputEventAction.new()
+	confirm.action = &"ui_accept"
+	confirm.pressed = true
+	get_viewport().push_input(confirm)
+	confirm = confirm.duplicate()
+	confirm.pressed = false
+	get_viewport().push_input(confirm)
+	_expect(party_panel.open_slot() == 0, "keyboard or controller confirm opens the focused card")
+
 	_expect(GameManager.resume_from_pause(), "resumes from PAUSE to EXPLORATION")
 	await get_tree().process_frame
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "back in EXPLORATION after resume")
+	_expect(party_panel.open_slot() == -1, "resuming closes the selected card")
+	PartyManager.reset()
 
 
 func _check_victory_menu() -> void:

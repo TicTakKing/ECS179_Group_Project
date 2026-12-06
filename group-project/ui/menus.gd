@@ -14,6 +14,7 @@ const NINE_MARGIN := 8
 
 @onready var _main_menu: Control = $MainMenu
 @onready var _pause: Control = $PauseMenu
+@onready var _pause_party: PartyPanel = $PauseMenu/PartyPanel
 @onready var _game_over: Control = $GameOverMenu
 @onready var _victory: Control = $VictoryMenu
 @onready var _start_button: Button = $MainMenu/Box/VBox/Start
@@ -43,6 +44,8 @@ func _show_for(state: int) -> void:
 	_pause.visible = state == GameManager.State.PAUSE
 	_game_over.visible = state == GameManager.State.GAME_OVER
 	_victory.visible = state == GameManager.State.VICTORY
+	if _pause.visible:
+		_link_ring(_panel_buttons(_pause), false)
 	_sync_focus()
 
 
@@ -170,7 +173,11 @@ func _panel_buttons(panel: Control) -> Array[Button]:
 	if panel == _main_menu:
 		return [$MainMenu/Box/VBox/Start as Button]
 	if panel == _pause:
-		return [$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button]
+		var buttons: Array[Button] = [
+			$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button,
+		]
+		buttons.append_array(_pause_party.slot_buttons())
+		return buttons
 	if panel == _game_over:
 		return [$GameOverMenu/VBox/Retry as Button, $GameOverMenu/VBox/Restart as Button]
 	if panel == _victory:

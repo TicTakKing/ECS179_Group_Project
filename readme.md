@@ -192,6 +192,7 @@ flowchart TB
       HUD["CombatHud<br/>turn order, abilities, hover and optional autoplay"]
       PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu / pause / game over / victory"]
+      STATS["PauseMenu / PartyPanel<br/>live stats and selectable roster"]
       DB["DialogueBox"]
     end
 
@@ -218,6 +219,7 @@ flowchart TB
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
   IN -->|"confirm_pressed on the title screen"| MEN
+  MEN -->|"opens the first occupied stat card on pause"| STATS
 ```
 
 ## The path a click takes
@@ -295,7 +297,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `7bc0e95` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `0349fbc` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
