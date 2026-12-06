@@ -15,6 +15,7 @@
 ## 6) `combat_ended` / leaving `COMBAT` aborts queued events and active tweens cleanly on
 ##    freed actors; `PAUSE` preserves playback; `actor.queue_free()` mid-walk doesn't hang;
 ##    `undo_move()` cancels an active or queued move cleanly.
+## 7) Player dice show the command's actual roll before impact and release input on pause or exit.
 ##
 ## Run from group-project root:
 ##     godot --headless --path . common/tests/combat_animator_contract.tscn
@@ -43,6 +44,7 @@ func _ready() -> void:
 	await _check_attack_then_move_and_chained_move_undo()
 	await _check_ability_anim_selection_and_hit_timing()
 	await _check_command_feedback_at_impact()
+	await _check_player_roll_before_impact()
 	await _check_ability_interrupted_by_hurt_and_death()
 	await _check_stalled_attack()
 	await _check_fighters_joined()
@@ -128,6 +130,8 @@ func _check_combat_scene_wiring() -> void:
 	_expect(animator != null, "combat.tscn has a CombatAnimator node")
 	if animator != null:
 		_expect(animator.fighters == combat, "CombatAnimator.fighters points to Combat root")
+		_expect(animator.dice_overlay != null and animator.dice_overlay == combat.get_node_or_null("DiceLayer/DiceOverlay"),
+			"CombatAnimator owns the combat scene's dice overlay")
 		_expect(
 			is_equal_approx(animator.step_seconds, CellStep.SECONDS_PER_STEP),
 			"CombatAnimator.step_seconds defaults to CellStep.SECONDS_PER_STEP (%.2f)" % animator.step_seconds
@@ -454,6 +458,68 @@ func _check_command_feedback_at_impact() -> void:
 	_expect(target.visuals.state == &"death", "death plays at the final blow's impact")
 	labels = feedback.floating_labels()
 	_expect(labels.size() == 1 and labels[0].text == "-1", "overkill number reports only HP removed")
+	await _teardown_harness(harness)
+
+
+func _check_player_roll_before_impact() -> void:
+	print("-- player dice precede impact and release input on pause or combat end")
+	var harness := _make_harness()
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var attacker := _make_actor(root, &"rook", "Rook", ARCHER_STATS, ARCHER_VISUAL, Vector2i.ZERO)
+	var target := _make_actor(root, &"hero", "Hero", FIGHTER_STATS, HERO_VISUAL, Vector2i.RIGHT, false)
+	var overlay := DiceOverlay.new()
+	overlay.focus_mode = Control.FOCUS_ALL
+	overlay.reduced_motion = true
+	overlay.time_scale = 0.25
+	animator.add_child(overlay)
+	var input := InputController.new()
+	input.name = "DiceInput"
+	animator.add_child(input)
+	animator.input_path = ^"DiceInput"
+	animator.dice_overlay = overlay
+	animator.show_rolls = true
+	var hud_button := Button.new()
+	root.add_child(hud_button)
+
+	var events: Array[String] = []
+	overlay.finished.connect(func(total: int) -> void: events.append("roll %d" % total))
+	animator.hit_landed.connect(func(_a: Node, _t: Node, _ab: AbilityData, _amt: int) -> void:
+		events.append("impact")
+	)
+	attacker.start_turn()
+	var command := AbilityCommandScript.new(attacker, target, SWORD)
+	command.execute()
+	_expect(overlay.visible and input.is_locked() and events.is_empty(), "the player roll opens before any impact")
+	# The HUD can refocus the ability bar after the command spends the action.
+	hud_button.grab_focus()
+	await get_tree().process_frame
+	_expect(overlay.get_viewport().gui_get_focus_owner() == overlay, "the overlay owns focus during the roll")
+
+	get_tree().paused = true
+	EventBus.state_changed.emit(GameManager.State.PAUSE)
+	await get_tree().create_timer(0.35).timeout
+	_expect(not overlay.visible and not input.is_locked(), "pause leaves the pause menu visible and usable")
+	_expect(animator.is_playing() and events.is_empty(), "pause freezes dice and impact playback")
+	get_tree().paused = false
+	EventBus.state_changed.emit(GameManager.State.COMBAT)
+	_expect(overlay.visible and input.is_locked(), "resume restores the same roll")
+	var finished := await _wait_until(func() -> bool: return not animator.is_playing())
+	_expect(finished and events == ["roll %d" % command.roll.total, "impact"],
+		"the actual command roll completes exactly once before the impact")
+	_expect(not overlay.visible and not input.is_locked(), "completed roll hides its art and releases input")
+	_expect(hud_button.has_focus(), "roll completion restores focus to the ability bar")
+	EventBus.ability_rolled.emit(target, SWORD, command.roll)
+	_expect(not animator.is_playing(), "enemy rolls skip the dice cut-in")
+
+	EventBus.ability_rolled.emit(attacker, SWORD, command.roll)
+	EventBus.ability_used.emit(attacker, target, SWORD, 1)
+	EventBus.combat_ended.emit(false)
+	_expect(not animator.is_playing() and not overlay.visible and not input.is_locked(),
+		"combat end clears the roll, pending impact and input lock")
+	EventBus.ability_rolled.emit(attacker, SWORD, command.roll)
+	finished = await _wait_until(func() -> bool: return not animator.is_playing())
+	_expect(finished and events.size() == 3, "the next battle can present a roll after an abort")
 	await _teardown_harness(harness)
 
 

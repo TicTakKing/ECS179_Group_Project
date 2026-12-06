@@ -9,6 +9,11 @@ signal _aborted()
 
 @export var step_seconds: float = CellStep.SECONDS_PER_STEP
 @export var fighters: Node
+@export var dice_overlay: DiceOverlay
+@export var input_path: NodePath = ^"../../InputController"
+
+## Rules-only runs without a display don't need to wait for a dice cut-in.
+var show_rolls: bool = DisplayServer.get_name() != "headless"
 
 var _queue: Array[Dictionary] = []
 var _playing: bool = false
@@ -19,6 +24,9 @@ var _active_actor: Node = null
 var _active_move_dest: Vector2i = Vector2i.ZERO
 var _has_active_move_dest: bool = false
 var _ability_hp_snapshots: Dictionary[Character, Array] = {}
+var _dice_input: InputController
+var _dice_focus_gate: _WaitGate
+var _dice_previous_focus: Control
 
 
 class _WaitGate extends RefCounted:
@@ -54,6 +62,8 @@ func _connect_bus() -> void:
 		EventBus.fighter_moved.connect(_on_fighter_moved)
 	if not EventBus.ability_resolving.is_connected(_on_ability_resolving):
 		EventBus.ability_resolving.connect(_on_ability_resolving)
+	if not EventBus.ability_rolled.is_connected(_on_ability_rolled):
+		EventBus.ability_rolled.connect(_on_ability_rolled)
 	if not EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.connect(_on_ability_used)
 	if not EventBus.ability_area_used.is_connected(_on_ability_area_used):
@@ -73,6 +83,8 @@ func _disconnect_bus() -> void:
 		EventBus.fighter_moved.disconnect(_on_fighter_moved)
 	if EventBus.ability_resolving.is_connected(_on_ability_resolving):
 		EventBus.ability_resolving.disconnect(_on_ability_resolving)
+	if EventBus.ability_rolled.is_connected(_on_ability_rolled):
+		EventBus.ability_rolled.disconnect(_on_ability_rolled)
 	if EventBus.ability_used.is_connected(_on_ability_used):
 		EventBus.ability_used.disconnect(_on_ability_used)
 	if EventBus.ability_area_used.is_connected(_on_ability_area_used):
@@ -107,6 +119,14 @@ func _on_fighter_moved(actor: Node, path: Array[Vector2i]) -> void:
 		"actor": actor,
 		"path": path.duplicate(),
 	})
+
+
+func _on_ability_rolled(actor: Node, _ability: Resource, roll: Roll) -> void:
+	if not show_rolls or not is_instance_valid(dice_overlay) or roll == null or roll.faces.is_empty():
+		return
+	if not _is_valid_actor(actor) or not actor is Character or not actor.is_player_side:
+		return
+	_enqueue({"kind": &"roll", "actor": actor, "roll": roll})
 
 
 func _on_ability_resolving(actor: Node, target: Node) -> void:
@@ -178,6 +198,11 @@ func _on_combat_ended(_won: bool) -> void:
 
 func _on_state_changed(new_state: int) -> void:
 	if new_state == GameManager.State.COMBAT or new_state == GameManager.State.PAUSE:
+		if is_instance_valid(dice_overlay) and dice_overlay.is_playing():
+			dice_overlay.visible = new_state == GameManager.State.COMBAT
+			_set_dice_input_locked(dice_overlay.visible)
+			if dice_overlay.visible:
+				_grab_dice_focus.call_deferred(dice_overlay, _dice_focus_gate)
 		return
 	_abort_playback()
 
@@ -254,6 +279,8 @@ func _process_queue() -> void:
 		var kind: StringName = item["kind"]
 		if kind == &"move":
 			await _play_move(item, my_epoch)
+		elif kind == &"roll":
+			await _play_roll(item["roll"])
 		elif kind == &"ability":
 			await _play_ability(item, my_epoch)
 		if my_epoch != _epoch:
@@ -265,6 +292,56 @@ func _process_queue() -> void:
 		_active_actor = null
 		_has_active_move_dest = false
 		queue_drained.emit()
+
+
+func _play_roll(roll: Roll) -> void:
+	var overlay := dice_overlay
+	if not _is_valid_actor(_active_actor) or not is_instance_valid(overlay) or not overlay.is_inside_tree():
+		return
+	var gate := _WaitGate.new()
+	_dice_focus_gate = gate
+	var on_finished := func(_total: int) -> void: gate.emit_step()
+	overlay.finished.connect(on_finished)
+	overlay.tree_exiting.connect(gate.emit_step)
+	_aborted.connect(gate.emit_step)
+	overlay.start(roll)
+	# Ability signals can return gamepad focus to the HUD in the same call stack.
+	_grab_dice_focus.call_deferred(overlay, gate)
+	_set_dice_input_locked(true)
+	await gate.stepped
+	_dice_focus_gate = null
+	var previous_focus := _dice_previous_focus
+	_dice_previous_focus = null
+	_aborted.disconnect(gate.emit_step)
+	if is_instance_valid(overlay):
+		overlay.finished.disconnect(on_finished)
+		overlay.tree_exiting.disconnect(gate.emit_step)
+		overlay.clear()
+	_set_dice_input_locked(false)
+	if is_instance_valid(previous_focus) and previous_focus.is_visible_in_tree() \
+			and previous_focus.get_viewport().gui_get_focus_owner() == null:
+		previous_focus.grab_focus()
+
+
+func _grab_dice_focus(overlay: DiceOverlay, gate: _WaitGate) -> void:
+	if gate == null or gate != _dice_focus_gate or not is_instance_valid(overlay) \
+			or not overlay.is_visible_in_tree() or not overlay.is_playing():
+		return
+	var focused := overlay.get_viewport().gui_get_focus_owner()
+	if focused != null and focused != overlay:
+		_dice_previous_focus = focused
+	overlay.grab_focus()
+
+
+func _set_dice_input_locked(locked: bool) -> void:
+	if locked:
+		if not is_instance_valid(_dice_input):
+			_dice_input = get_node_or_null(input_path) as InputController
+			if _dice_input != null:
+				_dice_input.lock(&"dice_roll")
+	elif is_instance_valid(_dice_input):
+		_dice_input.release(&"dice_roll")
+		_dice_input = null
 
 
 func _play_move(item: Dictionary, my_epoch: int) -> void:
