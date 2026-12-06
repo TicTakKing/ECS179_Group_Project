@@ -595,37 +595,20 @@ func _check_targeting() -> void:
 		"and the panel follows it without being told (%s)" % resources.text
 	)
 
+	# Make the last blow deterministic. The prior move still has animation work queued.
+	enemy.data.hp = 1
 	sword_button.emit_signal("pressed")
-	before_hp = enemy.data.hp
 	_hud._on_cell_selected(enemy.cell)
-	_expect(enemy.data.hp < before_hp or enemy.is_knocked_out(), "in reach, the swing lands")
+	_expect(enemy.is_knocked_out(), "in reach, the swing defeats the last enemy")
 	_expect(not hero.has_action, "and the action is spent")
 	_expect(_bar().armed == null, "a landed ability disarms")
-	_expect(
-		sword_button.disabled,
-		"and its button greys out, because use_ability would now refuse it"
-	)
-	# The whole turn was spent on the board, so this is the press that would otherwise
-	# leave a pad player stranded there with the turn still running. A sword that killed
-	# the last enemy is the other case: CombatManager ends the turn immediately (`current_actor`
-	# becomes null while TURN_DELAY_SEC ticks down to `_finish`), and nothing should hold
-	# the keyboard at all.
-	if _combat.current_actor == hero and GameManager.is_state(GameManager.State.COMBAT):
-		# On a button the player can still press, rather than on one particular button:
-		# the swing has just greyed out the sword, and which ability is left depends on
-		# what the turn had already spent.
-		var holder := _focus_owner()
-		_expect(
-			holder != null and _bar().is_ancestor_of(holder) and not (holder as Button).disabled,
-			"and the keyboard comes back to a button that can still be pressed, so the turn can be ended (got %s, %s)"
-				% [_focus_name(), _bar_state()]
-		)
-	else:
-		_expect(
-			_focus_owner() == null,
-			"and the swing ended the turn, so nothing is left holding the keyboard (got %s)"
-				% [_focus_name()]
-		)
+	_expect(sword_button.disabled, "the spent sword action greys out its button")
+	_expect(_combat.pace_to_animations and GameManager.is_state(GameManager.State.COMBAT),
+		"combat remains on screen to play the finishing animations")
+	_expect(_combat.current_actor == null and not _bar().visible,
+		"the player controls close as soon as the finishing blow ends the turn")
+	_expect(_focus_owner() == null,
+		"nothing holds the keyboard during the finishing animations (got %s)" % _focus_name())
 
 
 ## An ability aimed at an enemy must not land on an ally, and one aimed at yourself must

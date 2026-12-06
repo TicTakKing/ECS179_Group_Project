@@ -267,6 +267,7 @@ func _is_player_turn() -> bool:
 		and actor != null
 		and actor.is_player_side
 		and combat != null
+		and combat.current_actor == actor
 		and not bool(combat.auto_play_party)
 	)
 
@@ -289,7 +290,7 @@ func _on_cell_selected(cell: Vector2i) -> void:
 		return
 	if combat.use_ability(armed, target):
 		_ability_bar.disarm()
-	_after_command()
+	_on_combat_state_changed()
 
 
 ## Cancel disarms before it does anything else, so backing out of a mis-click never ends
@@ -357,6 +358,7 @@ func end_turn() -> void:
 		return
 	_ability_bar.disarm()
 	combat.end_turn()
+	_on_combat_state_changed()
 
 
 func _on_cell_hovered(cell: Vector2i, info: Dictionary) -> void:
