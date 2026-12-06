@@ -626,9 +626,121 @@ Code evidence is pinned to 5ed8019e on origin/Logan. This project is private. Gi
 **GitHub:** `DommyMM`
 
 ### Main Role
+
+AI and Behavior Designer ([#13](https://github.com/TicTakKing/ECS179_Group_Project/issues/13)), plus the turn rules the AI plays by ([#11](https://github.com/TicTakKing/ECS179_Group_Project/issues/11)). Every enemy, the changeling boss, and the party when F4 hands it over plan their turns through the same rules and commands a player turn uses.
+
+- [`combat/ai/ai_controller.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/ai/ai_controller.gd#L20-L62) plans a whole turn. It scores every action and bonus action on every target from every cell the fighter can reach, then takes the best.
+- [`combat/ai/ai_profile.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/ai/ai_profile.gd) is how a kind of fighter weighs its options, as data. The Spitter keeps its distance and the Shaman heals early ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
+- [`common/scripts/roll.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/roll.gd#L39-L52) and [`character_stats.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/character_stats.gd) are the dice odds and class sheets ([#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20)).
+- [`common/scripts/path_grid.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/path_grid.gd) is the one route search combat, the AI and exploration all use, and it carries the line-of-sight check ([#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122)).
+- The changeling boss lives in [`combat_manager.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/combat_manager.gd#L314-L372). Between turns, the NPCs you didn't recruit join it at half HP, and it takes a new form at 75, 50 and 25% while keeping its share of HP ([`take_form`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/party_member_data.gd#L65-L89)).
+- [`levels/party_follow.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/levels/party_follow.gd) walks recruited followers behind the Hero in exploration ([#59](https://github.com/TicTakKing/ECS179_Group_Project/pull/59), [#83](https://github.com/TicTakKing/ECS179_Group_Project/pull/83)).
+
+How an AI turn is planned:
+
+```mermaid
+flowchart LR
+    start([AI turn]) --> reach[Cells it can reach]
+    reach --> score[Score each action and bonus on each target from the dice odds through armor]
+    score --> any{A cell both reach from?}
+    any -- yes --> pick[Best turn: value, less steps, plus distance kept for a skirmisher]
+    any -- no --> walk[Walk toward the nearest foe]
+    pick --> port[AIPort queues Move, Action, Bonus]
+    walk --> port
+    port --> rules[Each command re-checks the rules as it runs]
+```
+
+The engineering choice worth discussing: the AI scores over the exact odds of every dice total ([`Roll.distribution`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/roll.gd#L39-L52)), each run through the target's armor, instead of the average roll ([`_value`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/ai/ai_controller.gd#L126-L156)). An average hides armor's floor and the chance of a knockout, so an AI working from averages swings small dice at heavy armor and misses kills it could have taken. Vijit asked for scoring through armor in his [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20) review, and [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) took it to the full distribution.
+
+Where it connects: it plans on Vijit's `CombatManager`, `TurnQueue` and commands ([#16](https://github.com/TicTakKing/ECS179_Group_Project/issues/16)), and publishes `fighter_moved`, `ability_used`, `fighters_joined` and `form_changed` on `EventBus` for Logan's `CombatAnimator` and HUD. It reads `PartyManager` to know who you recruited, and Logan's `world_entities.gd` ([#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)) starts these fights from the map.
+
+Tuning notes, from AI-vs-AI fights through the real game, 20 per row:
+
+| The boss fight | Won | Rounds |
+|---|---|---|
+| Hero alone (Rook, Mira and Vella join the boss) | 0/20 | 4.5 |
+| Hero and Rook | 0/20 | 3.6 |
+| Hero, Rook and Mira | 17/20 | 5.1 |
+| All four (nobody joins) | 20/20 | 2.0 |
+
+A full party still beats the boss in about two rounds, so its HP is the first thing the festival playtests should settle. A lone Hero wins every ordinary pack except the Shaman's (17 of 20), and `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
+
 ### Sub-Role
+
+Analytics and Instrumentation. I built tools that play fights through the real game with both sides on the AI and record what happens, then used the numbers to make design calls.
+
+- [`tests/fight_viewer.tscn`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/tests/fight_viewer.tscn) shows a fight step by step, and [`tests/watch_fight.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/tests/watch_fight.gd) prints one headless. Both read the combat events through [`tests/fight_stage.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/tests/fight_stage.gd) ([#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48)).
+- **Can the party you have at each point win each fight?** The boss sweep showed a lone Hero can't, which is what makes recruiting matter. The pack sweep set the pool's order and which packs a lone Hero meets ([#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
+- **Does the screen keep up with the fight?** A probe counted turns that started while the animator was still playing earlier ones: 5 of 6 in the boss fight. [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) holds each turn until its animations finish, and `test_boss` checks it stays at 0.
+
 ### Contributions outside of roles.
+
+- [#116](https://github.com/TicTakKing/ECS179_Group_Project/issues/116) and [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120): the AI, rules and boss suites compiled before the project's autoloads existed in `--script` mode, so they failed on a fresh checkout. They now load their checks after startup and exit non-zero when they can't.
+- [#127](https://github.com/TicTakKing/ECS179_Group_Project/issues/127) and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128): the dialogue box padding from my [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33) review, plus a third line of text it silently dropped.
+- [#74](https://github.com/TicTakKing/ECS179_Group_Project/issues/74) and [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122): the line-of-sight rule, one check for the rules, the AI and Logan's range overlay.
+
 ### Joint contributions.
+
+- **Combat view split with Logan** ([#49](https://github.com/TicTakKing/ECS179_Group_Project/issues/49#issuecomment-7398301501)): he took the camera, floor and drawing fighters, and I kept the rules, turn loop and AI, connected through `fighter_moved` and `ability_used`. His `CombatAnimator` plays those, and [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) makes the turn loop wait for it.
+- **The boss** ([#56](https://github.com/TicTakKing/ECS179_Group_Project/issues/56)): when Macie asked on our Discord what the enemies and the boss could do, I proposed that Rook or Mira would join the boss if you didn't recruit them. Macie brought the team's boss story, a changeling that takes the party's forms and uses their skills, and the plan to make every enemy an adventurer from the CraftPix set instead of a slime. I turned the changeling into systems: forms at 75, 50 and 25%, one HP bar across them, and the NPCs you left behind joining at half HP.
+- **Integration with Logan** ([#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)): he folded my [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120) to [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124) into his MVP integration and wired the map to start my encounters and the boss. I reviewed where it meets my code.
+- **Merge order with Logan** ([#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570)): I ran our suites with his combat view merged, found the AI-vs-AI tests stalling on the party's turn, and fixed it in [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) so the two could land together.
+
+### Competency Claims
+
+#### Competency Claim: System Interrelations (Mastered)
+
+**Claim.** I can design systems that change each other's outcomes on purpose, and check the consequences. In our game, who you recruit changes the boss fight. The boss is a changeling that keeps its share of HP as it takes the archer, mage and healer forms, and every NPC you didn't recruit joins it at half HP. The enemy AI plans on the same rules and commands as the player, so a rule change reaches both sides at once.
+
+**Technical approach.**
+
+- The boss's thresholds run between turns in `CombatManager` ([`_call_adds`, `_take_forms`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/combat_manager.gd#L314-L362)), never in the middle of a move. Adds are judged before forms, on the HP the blow left, since a new form's rounding would move the share.
+- [`take_form`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/party_member_data.gd#L65-L89) swaps the class sheet and keeps HP as a share, rounding up and never knocking out a boss that was standing.
+- An add marked `unless_recruited` is skipped when its character is in `PartyManager` ([`_recruited`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/combat_manager.gd#L363-L372)), so the dialogue's recruit choice decides the fight. Joiners slot into `TurnQueue` by initiative ([`add`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/turn_queue.gd#L26-L39)) and announce themselves on `fighters_joined`, so the turn bar shows them where they'll actually act.
+- One line-of-sight check, `AbilityData.reaches()`, serves the command, the AI's scoring and the overlay, so the AI never plans a shot the rules refuse ([#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122)).
+- Alternatives: [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) first had the boss call two slimes at half HP. We had no slime art, Macie's plan made every enemy an adventurer, and generic slimes weren't unique or challenging. Inspired by Undertale's choices with consequences, I wanted recruiting to matter: leave Rook, Mira or Vella behind and they fight for the boss, recruit everyone and the fight is easier, as it should be. I also weighed a fresh HP bar for each form. With the NPCs you left behind already joining, four bars felt like fighting too many people and made the boss too strong, so it keeps one bar and its share carries across forms.
+
+**Development and iteration.** [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20) laid the stat presets and dice, and [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) put my AI on Vijit's real rules in place of the stub `AIPort`. [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) added the boss's adds. Logan's review of it found adds landing on downed bodies and the turn bar ordering two joiners wrong, which I fixed in [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99) with tests that fail on the old behavior. [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) turned the boss into the changeling, and [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121) added Vella to the NPCs who join it. With [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113), all of it runs in normal play.
+
+**Testing and evaluation.** `test_boss` checks that adds join once, that a knocked-out caller brings none, that forms follow the thresholds, and four recruit cases (nobody, Rook, Rook and Mira, all three). The balance table under Main Role shows the consequence I designed for: recruiting takes the boss fight from 0 wins in 20 to 20 in 20. Limits: a full party wins in about two rounds, the fight board has no walls yet so line of sight never blocks, and the numbers are AI against AI, not players.
+
+**My contribution and assistance.** The recruit-or-fight rule was mine, proposed on our Discord before the changeling story was settled. The changeling concept and the adventurer sprites were Macie's, and I turned the changeling into the systems above. Vijit built the character files and the `CombatManager` and commands I extended, and Logan wired the map triggers in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113). Claude Code wrote most of the code and tests from my direction and proposed where the line-of-sight check lives. I made the design decisions, reviewed the changes, and ran the fights.
+
+#### Competency Claim: Versioning and Team Development (Developed)
+
+**Claim.** I can work through a shared repo's branches, pull requests and issues, and keep my work mergeable while five other people change the same files.
+
+**How.** Each feature went on its own branch from `dev` and into a PR that links its issue: [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), [#59](https://github.com/TicTakKing/ECS179_Group_Project/pull/59), [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#83](https://github.com/TicTakKing/ECS179_Group_Project/pull/83), [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120) to [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124), [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128). Before opening one, I dry-ran the merge against teammates' open branches with `git merge-tree` and said in the PR whether it merged cleanly. When one PR depended on another I stacked them ([#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120), then [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), then [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122), then [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124), with [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) beside) and gave the merge order in each description.
+
+**What changed.** [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570) would have left dev's AI suites failing on their own, so I ran them with it merged, found why, and posted the order the two PRs needed. I closed issues with what shipped ([#11](https://github.com/TicTakKing/ECS179_Group_Project/issues/11), [#52](https://github.com/TicTakKing/ECS179_Group_Project/issues/52), [#56](https://github.com/TicTakKing/ECS179_Group_Project/issues/56)) and settled [#73](https://github.com/TicTakKing/ECS179_Group_Project/issues/73) with the format that was already in use. When the festival build had no way into a fight, I offered on [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) to take the triggers. Logan built them in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) and carried my seven commits into his integration unchanged.
+
+**Testing.** Every PR description lists the suites and contract scenes I ran on it and whether it merges cleanly with the other open PRs.
+
+**My contribution and assistance.** Claude Code ran the git and `gh` commands and drafted the PR descriptions. I chose how to split and stack the work and when to push and open each PR.
+
+#### Competency Claim: Code Standards and Review (Developed)
+
+**Claim.** I can give and use specific review feedback, and write code that the next person can change safely.
+
+- **Used:** Vijit's line comments on [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20), including scoring the AI through armor, which [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) did. Logan's review of [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), fixed in [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99).
+- **Gave:** my [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33) review flagged the dialogue box's tight padding. I filed [#127](https://github.com/TicTakKing/ECS179_Group_Project/issues/127) with measurements and fixed it in [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128): two spacing constants instead of six hand-placed positions, the text style in a Theme variation instead of per-label overrides, and a contract that fails if a long message loses a line again.
+- **Also gave:** three line comments on [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) where it meets my code: picking a fight by id rather than its spot in the pool, keeping a presentation marker out of the rules command, and moving world labels' styling into the Theme.
+- **Pending:** a teammate's review of [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), and Logan's replies on [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113).
+
+**My contribution and assistance.** Claude measured the dialogue box, found the hand-placed positions and the dropped third line, and drafted the [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) comments, which I edited before posting. The padding problem and the call to fix it were mine.
+
+#### Competency Claim: Interaction Loops (Mastered)
+
+**Claim.** The loop is: explore, recruit or fight the NPCs you meet, take on fights sized to your party, then face a boss whose fight depends on who you recruited. Inside a fight you act and the AI answers in ways you can read. The Spitter backs off, the Shaman heals early, the boss changes form, and the NPCs you left behind appear on the turn bar where they'll act. Each turn plays out before the next starts.
+
+- **Evidence:** [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) and [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99) (adds on the turn bar), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) (the forms), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) (pacing), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124) (readable enemy behavior), [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) (all of it in normal play).
+- **Pending:** festival observations. Do players notice the boss changing form and the adds joining, do they connect it to who they recruited, and do they react when the Spitter backs off?
+
+**My contribution and assistance.** The loop's consequence, recruit or face them at the boss, was my design. Claude Code wrote most of the code from my direction and proposed holding each turn until its animations finish ([#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123)).
+
+#### Evidence overlap
+
+System Interrelations owns how the systems connect: [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122). Interaction Loops owns what the player sees and how the game answers: [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124). Code Standards owns the reviews and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), and Versioning owns the process. The repo has to be public before graders can open these links.
 
 ## Alex Miller
 
