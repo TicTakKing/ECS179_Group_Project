@@ -141,6 +141,11 @@ func turn_order() -> Array[Character]:
 	return _queue.order()
 
 
+## Where actor sits in the full turn order, knocked-out fighters included, or -1
+func turn_position(actor: Character) -> int:
+	return _queue.position_of(actor)
+
+
 func turn_status(actor: Character) -> TurnStatus:
 	if actor == current_actor:
 		return TurnStatus.IN_PROGRESS
@@ -325,7 +330,11 @@ func _call_adds() -> void:
 
 ## Nearest walkable cell to center that no living fighter stands on, within ADD_REACH steps, null if none
 func _free_cell_near(center: Vector2i) -> Variant:
-	var taken := _cells_of_others(null)
+	# Every fighter's cell, knocked out or not, since a downed body still lies where it fell
+	var taken := {}
+	for fighter in _all_combatants():
+		if is_instance_valid(fighter):
+			taken[fighter.cell] = true
 	for distance in range(1, ADD_REACH + 1):
 		for dx in range(-distance, distance + 1):
 			var dy := distance - absi(dx)

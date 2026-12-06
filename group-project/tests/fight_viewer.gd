@@ -88,6 +88,9 @@ func _play(run: int) -> void:
 		match step.kind:
 			"start":
 				_set_up(step.fighters)
+			"join":
+				_join(step.fighters)
+				await _hold(TURN_SEC)
 			"turn":
 				_active = step.who
 				await _hold(TURN_SEC)
@@ -112,6 +115,16 @@ func _set_up(fighters: Dictionary) -> void:
 	var low := Vector2i(1 << 20, 1 << 20)
 	var high := -low
 	for id: int in fighters:
+		low = low.min(fighters[id].cell)
+		high = high.max(fighters[id].cell)
+	# Room around the fighters to walk into, since moves aren't known yet
+	_bounds = Rect2i(low - Vector2i(3, 3), high - low + Vector2i(7, 7))
+	_join(fighters)
+
+
+## Adds fighters arriving partway through, such as a boss's adds, growing the board to fit them
+func _join(fighters: Dictionary) -> void:
+	for id: int in fighters:
 		var fighter: Dictionary = fighters[id]
 		_shown[id] = {
 			"name": fighter.name,
@@ -120,10 +133,7 @@ func _set_up(fighters: Dictionary) -> void:
 			"hp": fighter.hp,
 			"max_hp": fighter.max_hp,
 		}
-		low = low.min(fighter.cell)
-		high = high.max(fighter.cell)
-	# Room around the fighters to walk into, since moves aren't known yet
-	_bounds = Rect2i(low - Vector2i(3, 3), high - low + Vector2i(7, 7))
+		_bounds = _bounds.expand(fighter.cell).expand(fighter.cell + Vector2i.ONE)
 
 
 func _walk(id: int, path: Array, run: int) -> void:

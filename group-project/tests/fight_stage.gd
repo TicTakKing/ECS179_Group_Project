@@ -1,6 +1,6 @@
 extends RefCounted
 ## Stages the fights fight_viewer.tscn and watch_fight.gd show, and turns combat's events into readable steps
-## A step is a Dictionary whose "kind" is start, round, turn, move, ability or end, emitted on stepped as it happens
+## A step is a Dictionary whose "kind" is start, join, round, turn, move, ability or end, emitted on stepped
 ## Takes the EventBus and Main as arguments, so watch_fight.gd can load it in --script mode
 
 signal stepped(step: Dictionary)
@@ -23,6 +23,7 @@ func _init(bus: Node, main: Node) -> void:
 	bus.turn_started.connect(_on_turn_started)
 	bus.fighter_moved.connect(_on_fighter_moved)
 	bus.ability_used.connect(_on_ability_used)
+	bus.fighters_joined.connect(_on_fighters_joined)
 	bus.combat_ended.connect(func(won: bool) -> void: stepped.emit({"kind": "end", "won": won}))
 
 
@@ -43,7 +44,10 @@ static func set_party(index: int, party: Node) -> void:
 ## The encounter_started payload for a matchup, index into MATCHUPS
 static func encounter(index: int) -> Dictionary:
 	if index >= 2:
-		return {"enemies": [{"id": &"boss", "character": EncounterData.BOSS_CHARACTER}]}
+		# The real boss fight, adds and all, but won as an ordinary fight so a run doesn't end on the victory screen
+		var boss := EncounterData.boss_stub().to_dict()
+		boss["is_boss"] = false
+		return boss
 	return {"enemies": [
 		{"id": &"slime_1", "character": EncounterData.SLIME_CHARACTER},
 		{"id": &"slime_2", "character": EncounterData.SLIME_CHARACTER},
@@ -55,6 +59,8 @@ static func describe(step: Dictionary) -> String:
 	match step.kind:
 		"start":
 			return "%s vs %s" % [", ".join(step.party), ", ".join(step.foes)]
+		"join":
+			return "== %s join the fight" % ", ".join(step.names)
 		"round":
 			return "== Round %d" % step.round
 		"turn":
@@ -93,15 +99,34 @@ func _record_roster() -> void:
 		if not child is Character or child.is_queued_for_deletion():
 			continue
 		var fighter: Character = child
-		fighters[fighter.get_instance_id()] = {
-			"name": String(fighter.name),
-			"player": fighter.is_player_side,
-			"cell": fighter.cell,
-			"hp": fighter.data.hp,
-			"max_hp": fighter.data.max_hp,
-		}
+		fighters[fighter.get_instance_id()] = _describe_fighter(fighter)
 		(party if fighter.is_player_side else foes).append(String(fighter.name))
 	stepped.emit({"kind": "start", "fighters": fighters.duplicate(true), "party": party, "foes": foes})
+
+
+func _on_fighters_joined(joined: Array) -> void:
+	if fighters.is_empty():
+		return
+	var added: Dictionary[int, Dictionary] = {}
+	var names: Array[String] = []
+	for raw: Variant in joined:
+		var fighter: Character = raw as Character if is_instance_valid(raw) else null
+		if fighter == null:
+			continue
+		added[fighter.get_instance_id()] = _describe_fighter(fighter)
+		names.append(String(fighter.name))
+	fighters.merge(added)
+	stepped.emit({"kind": "join", "fighters": added.duplicate(true), "names": names})
+
+
+func _describe_fighter(fighter: Character) -> Dictionary:
+	return {
+		"name": String(fighter.name),
+		"player": fighter.is_player_side,
+		"cell": fighter.cell,
+		"hp": fighter.data.hp,
+		"max_hp": fighter.data.max_hp,
+	}
 
 
 func _on_fighter_moved(actor: Node, path: Array[Vector2i]) -> void:

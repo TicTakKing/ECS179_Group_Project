@@ -260,9 +260,12 @@ Rook and Mira, against two slimes or the boss.
 ## Boss adds (#56)
 
 - [x] An enemy entry with `adds` and `adds_at` calls its adds once, at the end of the turn that
-  drops it to that fraction of its HP. They land on free cells beside it and slot into the turn
-  order by initiative, without starting a new round early. A caller knocked out from above the
-  threshold brings none (`test_boss.gd`).
+  drops it to that fraction of its HP. They land on free cells beside it, never on a fighter
+  or a downed body, and slot into the turn order by initiative, without starting a new round
+  early. One slotted in behind the round's last fighter still acts that round. A caller
+  knocked out from above the threshold brings none (`test_boss.gd`).
+- [x] The HUD's turn bar shows adds in their turn order places, with downed fighters kept
+  (`test_boss.gd`).
 
 ## Character
 
