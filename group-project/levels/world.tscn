@@ -6,8 +6,7 @@
 [ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
 [ext_resource type="Script" path="res://levels/unit_mover.gd" id="7_mover"]
 [ext_resource type="Script" path="res://levels/party_follow.gd" id="8_follow"]
-[ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
-[ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/sprite_sheets/archer_frames.tres" id="4_archer"]
+[ext_resource type="Script" path="res://entities/exploration_character.gd" id="3_exploration_character"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
 [ext_resource type="Script" path="res://levels/world_entities.gd" id="10_entities"]
 [ext_resource type="Script" path="res://levels/dungeon/dungeon_loader.gd" id="11_dungeon"]
@@ -38,27 +37,18 @@ script = ExtResource("2_grid")
 
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
 
-[node name="Hero" type="MeshInstance3D" parent="Characters" unique_id=1900100202]
-script = ExtResource("3_billboard")
-size_px = Vector2i(64, 64)
-body_px = Rect2i(16, 15, 32, 32)
-frames = ExtResource("4_archer")
-animation = &"idle_down"
+[node name="Hero" type="Node3D" parent="Characters" unique_id=1900100202]
+script = ExtResource("3_exploration_character")
+art = 0
 cell = Vector2i(10, 7)
 
-[node name="Follower" type="MeshInstance3D" parent="Characters" unique_id=1900100203]
-script = ExtResource("3_billboard")
-size_px = Vector2i(64, 64)
-body_px = Rect2i(16, 15, 32, 32)
-frames = ExtResource("4_archer")
+[node name="Follower" type="Node3D" parent="Characters" unique_id=1900100203]
+script = ExtResource("3_exploration_character")
 animation = &"idle_right"
 cell = Vector2i(7, 9)
 
-[node name="Enemy" type="MeshInstance3D" parent="Characters" unique_id=1900100204]
-script = ExtResource("3_billboard")
-size_px = Vector2i(64, 64)
-body_px = Rect2i(16, 15, 32, 32)
-frames = ExtResource("4_archer")
+[node name="Enemy" type="Node3D" parent="Characters" unique_id=1900100204]
+script = ExtResource("3_exploration_character")
 animation = &"idle_left"
 cell = Vector2i(14, 4)
 

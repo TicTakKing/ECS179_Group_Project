@@ -665,7 +665,7 @@ func _check_camera_rotation_while_walking(
 	main: Node, controller: InputController, rig: CameraRig
 ) -> void:
 	var mover := main.get_node(^"World/UnitMover") as UnitMover
-	var hero := main.get_node(^"World/Characters/Hero") as Billboard
+	var hero := main.get_node(^"World/Characters/Hero") as ExplorationCharacter
 	var dungeon := DungeonData.new()
 	for y in 16:
 		for x in 16:

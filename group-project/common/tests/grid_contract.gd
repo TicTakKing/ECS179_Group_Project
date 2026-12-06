@@ -220,7 +220,7 @@ func _check_world() -> void:
 
 	var tiles: TileController = world.get_node("TileController")
 	var renderer: GridRenderer = world.get_node("GridRenderer")
-	var hero: Billboard = world.get_node("Characters/Hero")
+	var hero: ExplorationCharacter = world.get_node("Characters/Hero")
 	var grid := tiles.model
 	_expect(grid != null and grid.rect == Rect2i(Vector2i.ZERO, IsoMetrics.VIEW_TILES),
 			"the world starts on the one-screen placeholder layout")

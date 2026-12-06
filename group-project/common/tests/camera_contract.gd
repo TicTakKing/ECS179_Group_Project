@@ -68,6 +68,7 @@ func _ready() -> void:
 	# These two leave the rig as they found it -- yaw back on step 0, zoom back at 1.0, focus
 	# back on the grid centre -- because the frame measurements below are taken through it.
 	await _check_yaw(world)
+	await _check_exploration_projection(world)
 	await _check_bounds(world)
 	_check_follow_and_snap()
 	await _check_expanded_viewport()
@@ -160,6 +161,23 @@ func _check_camera(world: Node) -> void:
 	_expect("keep_aspect (keep width)", camera.keep_aspect, Camera3D.KEEP_WIDTH, "enum")
 	_expect("ortho width", camera.size, IsoMetrics.ORTHO_WIDTH, "world units")
 	_expect("pitch", -rad_to_deg(camera.rotation.x), IsoMetrics.PITCH_DEG, "deg")
+
+
+func _check_exploration_projection(world: Node) -> void:
+	var rig := world.get_node(^"CameraRig") as CameraRig
+	var camera := rig.get_node(^"Camera3D") as Camera3D
+	var hero := world.get_node(^"Characters/Hero") as ExplorationCharacter
+	var artwork := hero.get_node(^"Artwork") as AnimatedSprite2D
+	var original_yaw := rig.yaw_steps
+	var viewport_size := get_viewport().get_visible_rect().size
+	for step in range(CameraRig.YAW_STEPS):
+		rig.yaw_steps = step
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var expected := IsoMetrics.camera_to_screen(camera.unproject_position(hero.global_position), viewport_size)
+		_expect_true("hero art stays pinned after quarter turn %d" % step,
+			artwork.visible and artwork.position.is_equal_approx(expected.round()))
+	rig.yaw_steps = original_yaw
 
 
 func _check_expanded_viewport() -> void:
@@ -600,7 +618,7 @@ func _check_sprites(image: Image, scale: float) -> void:
 	print("sprite bounds")
 	var clusters: Array[Rect2i] = _mark_clusters(image, scale)
 	# Without this the check passes vacuously when nothing renders at all.
-	_expect("sprites on screen", clusters.size(), _count_billboards(self), "sprites")
+	_expect("sprites on screen", clusters.size(), _count_exploration_characters(self), "sprites")
 	for bounds: Rect2i in clusters:
 		_expect("width", (bounds.size.x + 1) / scale, IsoMetrics.TILE_PX)
 		_expect("height", (bounds.size.y + 1) / scale, IsoMetrics.TILE_PX)
@@ -803,18 +821,18 @@ static func _lone_run_of(solid: PackedByteArray) -> Array[int]:
 	return runs if runs.size() == 2 else []
 
 
-## Puts every billboard under `node` back on `FakeArt`'s one-cell marked character.
+## Puts every exploration character under `node` back on `FakeArt`'s one-cell marked character.
 func _use_measurable_art(node: Node) -> void:
-	if node is Billboard:
-		(node as Billboard).use_measurable_art()
+	if node is ExplorationCharacter:
+		(node as ExplorationCharacter).use_measurable_art()
 	for child: Node in node.get_children():
 		_use_measurable_art(child)
 
 
-func _count_billboards(node: Node) -> int:
-	var total: int = 1 if node is Billboard else 0
+func _count_exploration_characters(node: Node) -> int:
+	var total: int = 1 if node is ExplorationCharacter else 0
 	for child: Node in node.get_children():
-		total += _count_billboards(child)
+		total += _count_exploration_characters(child)
 	return total
 
 

@@ -7,7 +7,7 @@ extends Node
 @onready var input_controller: InputController = $InputController
 @onready var _world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
 @onready var _world_tiles := world.get_node_or_null(^"TileController") as TileController
-@onready var _hero := world.get_node_or_null(^"Characters/Hero") as Billboard
+@onready var _hero := world.get_node_or_null(^"Characters/Hero") as ExplorationCharacter
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}

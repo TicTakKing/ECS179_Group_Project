@@ -23,7 +23,7 @@ func _run() -> void:
 	var input := main.get_node("InputController") as InputController
 	var mover := world.get_node("UnitMover") as UnitMover
 	var tiles := world.get_node("TileController") as TileController
-	var hero := world.get_node("Characters/Hero") as Billboard
+	var hero := world.get_node("Characters/Hero") as ExplorationCharacter
 	var dialogue := main.get_node("DialogueRunner")
 	mover.seconds_per_step = 0.01
 

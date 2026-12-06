@@ -246,8 +246,9 @@ func _check_scene_wiring() -> void:
 
 	var world_renderer := world.get_node(^"GridRenderer") as GridRenderer
 	var world_mat := world_renderer.material_override as ShaderMaterial
-	var hero := world.get_node(^"Characters/Hero") as Billboard
-	var hero_mat := hero.material_override as ShaderMaterial
+	var lighting_probe := Billboard.new()
+	world.add_child(lighting_probe)
+	var probe_mat := lighting_probe.material_override as ShaderMaterial
 
 	_expect(
 		world_mat != null and world_mat.get_shader_parameter(&"occluder_tex") is ImageTexture,
@@ -263,9 +264,9 @@ func _check_scene_wiring() -> void:
 		"world GridRenderer receives non-zero torch_count"
 	)
 	_expect(
-		hero_mat != null and hero_mat.get_shader_parameter(&"occluder_tex") is ImageTexture
-		and int(hero_mat.get_shader_parameter(&"torch_count")) > 0,
-		"world Hero Billboard receives active occluder_tex and torches"
+		probe_mat != null and probe_mat.get_shader_parameter(&"occluder_tex") is ImageTexture
+		and int(probe_mat.get_shader_parameter(&"torch_count")) > 0,
+		"the test Billboard receives active occluder_tex and torches"
 	)
 
 	# Instantiate combat alongside world and take a larger board; world's GridRenderer must keep
@@ -296,7 +297,7 @@ func _check_scene_wiring() -> void:
 		"world GridRenderer retains its own occluder_tex while combat is active"
 	)
 	_expect(
-		hero_mat.get_shader_parameter(&"occluder_tex") == ShaderLighting.get_occluder_texture(),
+		probe_mat.get_shader_parameter(&"occluder_tex") == ShaderLighting.get_occluder_texture(),
 		"Billboard tracks active ShaderLighting occluder_tex"
 	)
 

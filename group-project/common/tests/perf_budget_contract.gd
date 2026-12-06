@@ -667,8 +667,7 @@ func _check_sprite_material_sharing() -> void:
 			var objects := int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
 			max_calls = maxi(max_calls, calls)
 			max_objects = maxi(max_objects, objects)
-		# The exploration-world Billboards stay in the tree but are hidden during a fight, so
-		# only visible sprites cost a draw call.
+		# Only visible combat sprites cost a draw call. Exploration artwork is hidden.
 		var drawn: int = 0
 		for sprite: GeometryInstance3D in sprites:
 			if sprite.is_visible_in_tree():

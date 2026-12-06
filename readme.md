@@ -165,7 +165,7 @@ flowchart TB
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
       DL["DungeonLoader / WFCProcessor<br/>generates connected terrain and encounter positions"]
-      CHS["Characters"]
+      CHS["Characters<br/>ExplorationCharacter projects class artwork into the 2D canvas"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
 
@@ -204,6 +204,7 @@ flowchart TB
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
+  WE -->|"places recruits and encounter markers on grid cells"| CHS
   CM -->|"waits until the animation queue drains"| CA
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
@@ -267,7 +268,7 @@ group-project/
   levels/dungeon/             WFC generation, validation, DungeonData handoff
   combat/                     CombatManager, CombatView, CombatAnimator, HitFeedback, Battlefield, TurnQueue, CommandQueue, commands/, ai/
   combat/abilities/*.tres     one resource per ability: cost, dice, stat, range
-  entities/                   Character, Billboard, CharacterDefinition, visuals/ (CharacterVisuals, IsoSprite3D)
+  entities/                   Character, ExplorationCharacter, CharacterDefinition, visuals/ (CharacterVisuals, IsoSprite3D)
   entities/characters/*.tres  hero, rook, mira, vella, slime, boss
   entities/stats/*.tres       stat presets and their ability lists
   dialogue/*.json             conversation trees; rook and mira are recruitable
@@ -283,7 +284,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `a635a4f` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `8e3a0c3` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

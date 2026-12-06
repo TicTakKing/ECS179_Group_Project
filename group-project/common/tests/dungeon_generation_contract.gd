@@ -105,7 +105,7 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	), "the shipped template opens a marked doorway")
 
 	var tiles := main.get_node("World/TileController") as TileController
-	var hero := main.get_node("World/Characters/Hero") as Billboard
+	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
 	var world_entities := main.get_node("World/WorldEntities")
 	_expect(tiles.model.is_walkable(data.boss_cell) and tiles.model.occupant_at(data.player_spawn) == hero,
 		"the live world uses the generated floor and starting position")
@@ -140,7 +140,7 @@ func _check_fallback() -> void:
 	main.queue_free()
 
 
-func _walk_to_boss(main: Node, data: DungeonData, hero: Billboard) -> void:
+func _walk_to_boss(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
 	var input := main.get_node("InputController") as InputController
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var rig := main.get_node("World/CameraRig") as CameraRig

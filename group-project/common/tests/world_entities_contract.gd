@@ -22,7 +22,7 @@ func run() -> void:
 	var mover := world.get_node("UnitMover") as UnitMover
 	var world_entities := world.get_node("WorldEntities")
 	var tiles := world.get_node("TileController") as TileController
-	var hero := world.get_node("Characters/Hero") as Billboard
+	var hero := world.get_node("Characters/Hero") as ExplorationCharacter
 	var party_follow := world.get_node("PartyFollow") as PartyFollow
 	var dialogue := main.get_node("DialogueRunner")
 	var combat := main.get_node("Combat")
@@ -31,6 +31,10 @@ func run() -> void:
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
 
 	GameManager.change_state(GameManager.State.EXPLORATION)
+	_check_class_art(hero, "hero")
+	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
+	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
+	_check_class_art(world_entities._npcs[Vector2i(14, 8)], "mage")
 	_expect(world_entities._encounters.size() == 2, "the authored floor has two regular encounters")
 	var mixed := EncounterData.spitter_pack()
 	var solo_pool := EncounterData.regular_pool().slice(0, 3)
@@ -39,7 +43,7 @@ func run() -> void:
 			return enemy.get("character") == EncounterData.SPITTER_CHARACTER)
 		and solo_pool.any(func(encounter: EncounterData) -> bool: return encounter.id == mixed.id),
 		"the named fallback adds a Spitter and is eligible for a solo hero")
-	var marker := world_entities._encounters.values()[0] as Billboard
+	var marker := world_entities._encounters.values()[0] as ExplorationCharacter
 	var marker_label := world_entities._labels[marker] as Label
 	_expect(marker_label.theme_type_variation == &"WorldLabel"
 		and not marker_label.has_theme_font_size_override(&"font_size")
@@ -55,6 +59,7 @@ func run() -> void:
 	_click(input, Vector2i(13, 6))
 	dialogue.choose_recruit()
 	_expect(party_follow.followers.size() == 3, "recruited Mira follows the hero")
+	_check_class_art(party_follow.followers[-1], "healer")
 
 	var partial := DungeonData.new()
 	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2)]
@@ -161,11 +166,21 @@ func run() -> void:
 	get_tree().quit(1 if _failures else 0)
 
 
-func _check_concurrent_party_input(mover: UnitMover, hero: Billboard, followers: Array[Node3D]) -> void:
+func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
+	var artwork := body.get_node(^"Artwork") as AnimatedSprite2D
+	for state in ["idle", "walk"]:
+		for facing in ["down", "left", "right", "up"]:
+			var clip := StringName("%s_%s" % [state, facing])
+			var frame := artwork.sprite_frames.get_frame_texture(clip, 0) as AtlasTexture
+			_expect(frame != null and frame.atlas.resource_path.get_file() == "%s_%s.png" % [sheet_prefix, state],
+				"%s uses %s art for %s" % [body.name, sheet_prefix, clip])
+
+
+func _check_concurrent_party_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:
 	if followers.size() != 2:
 		return
-	var ally := followers[0] as Billboard
-	var other := followers[1] as Billboard
+	var ally := followers[0] as ExplorationCharacter
+	var other := followers[1] as ExplorationCharacter
 	ally.cell = Vector2i(5, 2)
 	other.cell = Vector2i(4, 2)
 	var speed := mover.seconds_per_step

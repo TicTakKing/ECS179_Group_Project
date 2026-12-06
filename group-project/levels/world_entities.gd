@@ -2,22 +2,22 @@ extends Node
 ## Installs dungeon actors and listens for world interactions on the existing input and movement paths.
 
 @export var tiles: TileController
-@export var hero: Billboard
-@export var placeholder_follower: Billboard
-@export var placeholder_enemy: Billboard
+@export var hero: ExplorationCharacter
+@export var placeholder_follower: ExplorationCharacter
+@export var placeholder_enemy: ExplorationCharacter
 @export var mover: UnitMover
 @export var party_follow: PartyFollow
 
 var _dialogue: Node
 var _world_grid: GridModel
-var _npcs: Dictionary[Vector2i, Billboard] = {}
-var _encounters: Dictionary[Vector2i, Billboard] = {}
+var _npcs: Dictionary[Vector2i, ExplorationCharacter] = {}
+var _encounters: Dictionary[Vector2i, ExplorationCharacter] = {}
 var _encounter_rng := RandomNumberGenerator.new()
 var _needs_enemy_variety := false
-var _boss: Billboard
-var _talking_to: Billboard
-var _pending_fight: Billboard
-var _labels: Dictionary[Billboard, Label] = {}
+var _boss: ExplorationCharacter
+var _talking_to: ExplorationCharacter
+var _pending_fight: ExplorationCharacter
+var _labels: Dictionary[ExplorationCharacter, Label] = {}
 
 
 func _ready() -> void:
@@ -52,7 +52,7 @@ func _process(_delta: float) -> void:
 		return
 	var viewport_rect := viewport.get_visible_rect()
 	var occupied_labels: Array[Rect2] = []
-	for body: Billboard in _labels:
+	for body: ExplorationCharacter in _labels:
 		var label := _labels[body]
 		var anchor := body.global_position + Vector3.UP * 1.1
 		var point := IsoMetrics.camera_to_screen(camera.unproject_position(anchor), viewport_rect.size)
@@ -195,18 +195,23 @@ func _spawn_npc(id: StringName, cell: Vector2i) -> void:
 	for member in PartyManager.members:
 		if member.id == id:
 			return
-	var body := _spawn_body(id, cell)
+	var art := ExplorationCharacter.Art.ARCHER
+	match id:
+		&"mira":
+			art = ExplorationCharacter.Art.HEALER
+		&"vella":
+			art = ExplorationCharacter.Art.MAGE
+	var body := _spawn_body(id, cell, art)
 	body.set_meta(&"npc_id", id)
 	# Dialogue targets are tracked by cell here. Only mobile units occupy the pathfinding grid.
 	_npcs[cell] = body
 
 
-func _spawn_body(label: StringName, cell: Vector2i) -> Billboard:
-	var body := Billboard.new()
+func _spawn_body(label: StringName, cell: Vector2i,
+		art: ExplorationCharacter.Art = ExplorationCharacter.Art.ARCHER) -> ExplorationCharacter:
+	var body := ExplorationCharacter.new()
 	body.name = label
-	body.size_px = hero.size_px
-	body.body_px = hero.body_px
-	body.frames = hero.frames
+	body.art = art
 	body.cell = cell
 	tiles.characters.add_child(body)
 	if label == &"Encounter" or label == &"Boss":
@@ -216,7 +221,7 @@ func _spawn_body(label: StringName, cell: Vector2i) -> Billboard:
 	return body
 
 
-func _label_body(body: Billboard, label: StringName, color: Color = Color.WHITE) -> void:
+func _label_body(body: ExplorationCharacter, label: StringName, color: Color = Color.WHITE) -> void:
 	var title := Label.new()
 	title.text = String(label).capitalize()
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -241,7 +246,7 @@ func _clear_triggers() -> void:
 	_pending_fight = null
 
 
-func _remove_body(body: Billboard) -> void:
+func _remove_body(body: ExplorationCharacter) -> void:
 	if _labels.has(body):
 		_labels[body].hide()
 		_labels[body].queue_free()
