@@ -65,15 +65,7 @@ corridors. The default 48×48 seed generates a connected map with two regular en
 and a boss cell at the farthest walking distance from the start. The authored floor is
 available if generation fails.
 
-| Key | What it does |
-|---|---|
-| F1 | The default encounter: your Hero against one slime |
-| F2 | The boss fight |
-| F3 | Rook's conversation, whose choices either recruit him or turn him hostile |
-| F4 | Hands the party's turns to the AI, or takes them back |
-
-F1 starts the encounter with the party under player control. F4 lets the AI take the
-party's turns. The slime uses the melee enemy sprite. The boss uses the archer sprite
+The slime uses the melee enemy sprite. The boss uses the archer sprite
 as a stand-in. Ally and Enemy labels identify fighters on the board, and A/E badges
 mark the turn order. Arm an ability, then click the fighter you want to target. The
 hover readout explains when a wall or another targeting rule blocks the attack.
@@ -282,7 +274,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `de73e46` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `52e8a11` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -408,7 +400,6 @@ Input handling, camera setup, character movement, graphics, and performance. See
   to reach every state, plus a viewer for the UI sheets
 - [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
   and connects world clicks and movement to dialogue and combat.
-- F1-F4 debug hooks for direct access to combat, dialogue and AI control.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 

@@ -45,7 +45,7 @@ func run(tree: SceneTree) -> int:
 	_tree.root.add_child(_main)
 	await _tree.process_frame
 	_game.change_state(_game.State.EXPLORATION)
-	# Both sides through the AI, handed back the way F4 does, whatever the shipped scenes set
+	# Run both sides through the AI regardless of the shipped scene settings.
 	var hud := _main.get_node_or_null(^"UI/CombatHud")
 	if hud != null:
 		hud.drive_player_turns = false

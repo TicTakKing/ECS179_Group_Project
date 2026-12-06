@@ -357,7 +357,6 @@ Godot --headless --path group-project common/tests/camera_contract.tscn
 Godot --headless --path group-project common/tests/character_placement_contract.tscn
 Godot --headless --path group-project common/tests/combat_animator_contract.tscn
 Godot --headless --path group-project common/tests/combat_view_contract.tscn
-Godot --headless --path group-project common/tests/debug_hooks_contract.tscn
 Godot --headless --path group-project common/tests/grid_contract.tscn
 Godot --headless --path group-project common/tests/hit_feedback_contract.tscn
 Godot --headless --path group-project common/tests/input_contract.tscn
@@ -454,47 +453,9 @@ just left, stepping through `UnitMover` so followers face and tween like any wal
 - Covered automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
   failure.
 
-## Test hooks: F1-F4 (#38)
+## Testing encounters
 
-A normal run of `main.tscn` opens at the title screen. Press Start to enter `EXPLORATION`
-and use the debug keys. Without them there is no way into `COMBAT`. Every
-emitter of `EventBus.encounter_started` is out of reach: the dialogue box landed with PR
-#33 but nothing in the world calls `DialogueRunner.request_talk`, so it never opens on its
-own; the boss cell needs the generator (#10); retry needs a fight to have already
-happened; and `debug_harness.gd` ships with `ENABLED := false` and is not attached.
-So the combat HUD is never seen, and reads as missing when it is only unreachable.
+Start a run, click an NPC to talk, and walk the hero onto a regular encounter or the boss cell to fight.
+`common/tests/dungeon_generation_contract.tscn` exercises this route on the generated dungeon.
 
-Four actions in the input map, handled in `Main._on_debug_requested`:
-
-| Key | Action | What it does |
-|---|---|---|
-| F1 | `debug_encounter` | `EventBus.encounter_started.emit({})` — the default slime fight |
-| F2 | `debug_boss` | `GameManager.start_boss_encounter()` |
-| F3 | `debug_talk` | `DialogueRunner.request_talk(&"rook")` |
-| F4 | `debug_player_turns` | Hands the party's turns to the HUD, or back to the AI |
-
-**F1 on its own is enough now, and F4 has reversed.** `main.tscn` sets
-`CombatHud.drive_player_turns = true` (the script's own default is still off), so the
-party's turns ship with the HUD and F1 holds the fight on a player turn with the HUD up
-and a combat camera to pick cells against. F4 hands those turns back to the AI, which
-plays both sides and resolves a one-on-one fight inside a single frame — move, swing, win,
-back to exploration. That is now what F4 is for: watching a fight play itself. Either way
-both halves move together, because the HUD's flag is what claims the turns and
-`CombatManager.auto_play_party` is what the battle loop reads.
-
-They are input actions rather than raw keycodes so they stay rebindable and so
-`InputController` remains the only thing reading input, per `SHARED_INTERFACES`. They fire
-in any context and ignore the input lock, because the states they exist to reach are the
-ones the game cannot reach by itself; they are still `_unhandled_input`, so a focused
-Control swallows them first.
-
-- [x] The four actions exist in the input map with something bound to them, each press
-  becomes a `debug_requested` intent under its own name, and F4 then F1 leaves the HUD on
-  screen in `COMBAT` holding on an actor. Covered automatically by
-  `common/tests/debug_hooks_contract.tscn` — run
-  `godot --headless --path . common/tests/debug_hooks_contract.tscn`, which exits non-zero
-  on failure.
-
-Delete all of this — the actions, `InputController.DEBUG_ACTIONS`,
-`Main._on_debug_requested` and this section — once something in the game starts a fight on
-its own.
+To watch the AI play both sides, use `tests/fight_viewer.tscn` or the headless `tests/watch_fight.gd` command documented above.

@@ -40,7 +40,6 @@ func _ready() -> void:
 	var menus := get_node_or_null(^"UI/Menus")
 	if menus != null and menus.has_method(&"bind_input"):
 		menus.bind_input(input_controller)
-	input_controller.debug_requested.connect(_on_debug_requested)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)
@@ -50,45 +49,6 @@ func _ready() -> void:
 		% [
 			String(GameManager.State.keys()[GameManager.current_state]),
 			PartyManager.members[0].display_name if PartyManager.members.size() else "empty",
-		]
-	)
-
-
-## Exercise encounters and dialogue after Start, until the world triggers are wired.
-func _on_debug_requested(action: StringName) -> void:
-	if GameManager.is_state(GameManager.State.MAIN_MENU):
-		return
-	match action:
-		&"debug_encounter":
-			EventBus.encounter_started.emit({})
-		&"debug_boss":
-			GameManager.start_boss_encounter()
-		&"debug_talk":
-			if dialogue_runner.has_method("request_talk"):
-				dialogue_runner.request_talk(&"rook")
-		&"debug_player_turns":
-			_toggle_player_turns()
-		_:
-			push_warning("Main: no test hook for '%s'" % action)
-
-
-## Hands the party's turns to the combat UI, or back to the AI. Both halves have to move
-## together: the HUD's flag is what claims them and `CombatManager.auto_play_party` is what
-## the battle loop actually reads, and a battle already running has read it once.
-func _toggle_player_turns() -> void:
-	var hud := get_node_or_null(^"UI/CombatHud") as CombatHud
-	if hud == null:
-		return
-	hud.drive_player_turns = not hud.drive_player_turns
-	if combat != null and "auto_play_party" in combat:
-		combat.auto_play_party = not hud.drive_player_turns
-	if GameManager.is_state(GameManager.State.COMBAT):
-		EventBus.combat_state_changed.emit()
-	print(
-		"[Main] player turns %s -- the HUD %s drive the party"
-		% [
-			"ON" if hud.drive_player_turns else "OFF",
-			"will" if hud.drive_player_turns else "will not",
 		]
 	)
 

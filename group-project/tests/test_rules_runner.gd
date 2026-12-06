@@ -96,7 +96,7 @@ func _test_regular_pool() -> void:
 		sound = sound and not encounter.is_boss and not encounter.enemies.is_empty()
 	_check(pool.size() == 5 and pack_ids.size() == 5, "five regular fights, each with its own id")
 	_check(sound, "each is an ordinary fight of characters with stats and distinct ids")
-	_check(pool[0].id == EncounterData.slime_default().id, "the easiest is the single Monster F1 starts")
+	_check(pool[0].id == EncounterData.slime_default().id, "the easiest is the default single-Monster encounter")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 179
 	var alone := {}
@@ -315,7 +315,7 @@ func _test_combat_loop_still_runs() -> void:
 		main.free()
 		return
 	_tree.root.add_child(main)
-	# These fights play the party through the AI too, handed back the way F4 does, whatever the shipped scenes set
+	# Run the party through the AI regardless of the shipped scene settings.
 	var hud := main.get_node_or_null(^"UI/CombatHud")
 	if hud != null:
 		hud.drive_player_turns = false

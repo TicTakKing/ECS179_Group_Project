@@ -24,17 +24,6 @@ enum Context {
 	MENU,  ## Dialogue, pause, game over, victory, main menu.
 }
 
-## Test hooks, bound to F1-F4 in the input map. Not gameplay: a normal run has no way into
-## COMBAT yet, so these hand a tester the entry points. `Main` decides what each one does.
-## Delete this and the four actions in `project.godot` once something in the game starts a
-## fight on its own -- board item #38.
-const DEBUG_ACTIONS: Array[StringName] = [
-	&"debug_encounter",
-	&"debug_boss",
-	&"debug_talk",
-	&"debug_player_turns",
-]
-
 ## Camera yaw steps and zoom steps are deliberately discrete (see SPEC.md #17): one press
 ## is one step, and holding does not accumulate.
 signal camera_rotate_requested(steps: int)
@@ -71,11 +60,6 @@ signal navigate_requested(step: Vector2i)
 signal cell_hovered(cell: Vector2i)
 signal hover_cleared()
 signal cell_selected(cell: Vector2i)
-
-## A test hook was pressed. `action` is one of `DEBUG_ACTIONS`. Separate from the gameplay
-## intents above, and emitted in any context, because its whole job is to reach a state the
-## game cannot reach on its own yet.
-signal debug_requested(action: StringName)
 
 signal context_changed(context: Context)
 signal lock_changed(is_locked: bool)
@@ -304,15 +288,6 @@ func _process(_delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# `_unhandled_input`, not `_input`: a focused Control gets first refusal, so typing in
 	# the UI never reaches the world.
-
-	# Test hooks come first and ignore the context and the lock, because the states they
-	# exist to reach are the ones the game cannot reach by itself. They are still
-	# `_unhandled_input`, so a focused Control swallows them before they get here.
-	for action: StringName in DEBUG_ACTIONS:
-		if event.is_action_pressed(action):
-			debug_requested.emit(action)
-			get_viewport().set_input_as_handled()
-			return
 
 	if event.is_action_pressed(&"pause"):
 		# Only consume it if it actually paused: a state that refuses PAUSE should let the

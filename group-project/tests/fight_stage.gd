@@ -17,7 +17,7 @@ var _round := 0
 func _init(bus: Node, main: Node, paced := true) -> void:
 	_combat = main.get_node("Combat")
 	_combat.pace_to_animations = paced
-	# Both sides AI-driven, the party handed back the way F4 does, whatever the shipped scenes set
+	# Run both sides through the AI regardless of the shipped scene settings.
 	var hud := main.get_node_or_null(^"UI/CombatHud")
 	if hud != null:
 		hud.drive_player_turns = false
