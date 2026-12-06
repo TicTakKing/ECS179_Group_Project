@@ -49,6 +49,7 @@ cell = Vector2i(7, 9)
 
 [node name="Enemy" type="Node3D" parent="Characters" unique_id=1900100204]
 script = ExtResource("3_exploration_character")
+art = 4
 animation = &"idle_left"
 cell = Vector2i(14, 4)
 

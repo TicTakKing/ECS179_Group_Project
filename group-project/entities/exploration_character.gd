@@ -3,7 +3,7 @@ extends Node3D
 ## An exploration unit occupies a world cell. Its artwork is drawn in the 2D canvas
 ## at the projected foot position, with the same pixel scale as the dungeon.
 
-enum Art { FIGHTER, ARCHER, HEALER, MAGE }
+enum Art { FIGHTER, ARCHER, HEALER, MAGE, MELEE_ENEMY }
 
 const ART_SHEETS := {
 	Art.FIGHTER: [
@@ -22,6 +22,10 @@ const ART_SHEETS := {
 		preload("res://common/assets/characters/mage/sprite_sheets/mage_idle.png"),
 		preload("res://common/assets/characters/mage/sprite_sheets/mage_walk.png"),
 	],
+	Art.MELEE_ENEMY: [
+		preload("res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_idle.png"),
+		preload("res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_walk.png"),
+	],
 }
 const DIRECTIONS := [&"down", &"left", &"right", &"up"]
 const FRAME_PX := 64
@@ -29,6 +33,7 @@ const FRAME_PX := 64
 static var _frames_by_art: Dictionary[Art, SpriteFrames] = {}
 
 @export var art: Art = Art.ARCHER
+@export var artwork_scale: float = 1.0
 @export var animation: StringName = &"idle_down":
 	set(value):
 		animation = value
@@ -90,7 +95,7 @@ func _update_projection() -> void:
 	var foot := IsoMetrics.camera_to_screen(camera.unproject_position(global_position), viewport_size)
 	var pixel_scale := viewport_size.x / (camera.size * IsoMetrics.PX_PER_UNIT)
 	_sprite.position = foot.round()
-	_sprite.scale = Vector2.ONE * pixel_scale
+	_sprite.scale = Vector2.ONE * pixel_scale * artwork_scale
 	# Foreground feet draw over background sprites. World labels use z = 0.
 	_sprite.z_index = clampi(roundi(foot.y) - roundi(viewport_size.y), -4096, -1)
 

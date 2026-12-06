@@ -36,6 +36,10 @@ func run() -> void:
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
 	_check_class_art(world_entities._npcs[Vector2i(14, 8)], "mage")
 	_expect(world_entities._encounters.size() == 2, "the authored floor has two regular encounters")
+	for encounter_marker in world_entities._encounters.values():
+		_check_class_art(encounter_marker, "m_enemy")
+	_check_class_art(world_entities._boss, "m_enemy")
+	_expect(world_entities._boss.artwork_scale > 1.0, "the boss has a larger exploration sprite")
 	var mixed := EncounterData.spitter_pack()
 	var solo_pool := EncounterData.regular_pool().slice(0, 3)
 	_expect(mixed.id == &"spitter_pack" and mixed.enemies.size() == 2
@@ -104,6 +108,11 @@ func run() -> void:
 		"both recruited followers are placed and the placeholder follower is removed")
 	_expect(world.get_node_or_null("Characters/Enemy") == null, "the placeholder enemy is removed")
 	var fight_label := world_entities._labels[world_entities._encounters[data.encounter_cells[0]]] as Label
+	for cell in data.encounter_cells:
+		_check_class_art(world_entities._encounters[cell], "m_enemy")
+		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
+	_check_class_art(world_entities._boss, "m_enemy")
+	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
 	_expect(world_entities._labels[hero].text == "Hero" and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
 	await _check_concurrent_party_input(mover, hero, party_follow.followers)

@@ -54,7 +54,7 @@ func _process(_delta: float) -> void:
 	var occupied_labels: Array[Rect2] = []
 	for body: ExplorationCharacter in _labels:
 		var label := _labels[body]
-		var anchor := body.global_position + Vector3.UP * 1.1
+		var anchor := body.global_position + Vector3.UP * (1.1 * body.artwork_scale)
 		var point := IsoMetrics.camera_to_screen(camera.unproject_position(anchor), viewport_rect.size)
 		label.visible = viewport_rect.has_point(point) and not camera.is_position_behind(anchor)
 		if not label.visible:
@@ -104,9 +104,9 @@ func _install_preview() -> void:
 	_label_body(placeholder_enemy, &"Fight", TurnOrderBar.ENEMY_COLOR)
 	var second_cell := Vector2i(16, 8)
 	if _can_spawn(second_cell):
-		_encounters[second_cell] = _spawn_body(&"Encounter", second_cell)
+		_encounters[second_cell] = _spawn_body(&"Encounter", second_cell, ExplorationCharacter.Art.MELEE_ENEMY)
 	_seed_encounters(0)
-	_boss = _spawn_body(&"Boss", Vector2i(18, 9))
+	_boss = _spawn_body(&"Boss", Vector2i(18, 9), ExplorationCharacter.Art.MELEE_ENEMY)
 
 
 func _install(data: DungeonData) -> void:
@@ -161,10 +161,10 @@ func _install(data: DungeonData) -> void:
 			_spawn_npc(StringName(entry.get("id", entry.get("npc_id", &""))), cell)
 	for cell: Vector2i in encounter_cells:
 		if _can_spawn(cell):
-			_encounters[cell] = _spawn_body(&"Encounter", cell)
+			_encounters[cell] = _spawn_body(&"Encounter", cell, ExplorationCharacter.Art.MELEE_ENEMY)
 	_seed_encounters(data.seed_value)
 	if has_boss and _can_spawn(boss_cell):
-		_boss = _spawn_body(&"Boss", boss_cell)
+		_boss = _spawn_body(&"Boss", boss_cell, ExplorationCharacter.Art.MELEE_ENEMY)
 
 	var blocked: Dictionary[Vector2i, bool] = {}
 	for cell in _encounters:
@@ -208,10 +208,12 @@ func _spawn_npc(id: StringName, cell: Vector2i) -> void:
 
 
 func _spawn_body(label: StringName, cell: Vector2i,
-		art: ExplorationCharacter.Art = ExplorationCharacter.Art.ARCHER) -> ExplorationCharacter:
+		art: ExplorationCharacter.Art) -> ExplorationCharacter:
 	var body := ExplorationCharacter.new()
 	body.name = label
 	body.art = art
+	if label == &"Boss":
+		body.artwork_scale = 1.25
 	body.cell = cell
 	tiles.characters.add_child(body)
 	if label == &"Encounter" or label == &"Boss":

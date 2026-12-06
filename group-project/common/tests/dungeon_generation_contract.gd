@@ -112,6 +112,12 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	_expect(world_entities._npcs.size() == 3 and world_entities._encounters.size() == 2
 		and world_entities._boss != null and world_entities._boss.cell == data.boss_cell,
 		"the live world spawns the generated dialogue, regular encounters, and boss")
+	for cell in data.encounter_cells:
+		_expect(_uses_hostile_art(world_entities._encounters.get(cell))
+			and not tiles.model.is_occupied(cell),
+			"generated encounter %s shows hostile art without blocking its cell" % cell)
+	_expect(_uses_hostile_art(world_entities._boss) and not tiles.model.is_occupied(data.boss_cell),
+		"the generated boss shows hostile art without blocking its cell")
 	print("Seed %d: %d floor cells, %d original components" % [
 		data.seed_value, data.walkable_cells.size(), data.rooms.size(),
 	])
@@ -122,6 +128,14 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	await get_tree().process_frame
 	GameManager.change_state(GameManager.State.MAIN_MENU)
 	return data.walkable_cells
+
+
+func _uses_hostile_art(body: ExplorationCharacter) -> bool:
+	if body == null:
+		return false
+	var artwork := body.get_node(^"Artwork") as AnimatedSprite2D
+	var frame := artwork.sprite_frames.get_frame_texture(artwork.animation, 0) as AtlasTexture
+	return frame != null and frame.atlas.resource_path.get_file() == "m_enemy_idle.png"
 
 
 func _check_fallback() -> void:
