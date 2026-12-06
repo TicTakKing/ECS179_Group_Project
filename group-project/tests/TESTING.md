@@ -224,7 +224,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 ## Watching a fight
 
 Both sides are AI-driven, through the real game loop, in four matchups: the Hero alone or with
-Rook and Mira, against two monsters or the boss.
+Rook, Mira and Vella, against two monsters or the boss.
 
 - Open `tests/fight_viewer.tscn` and press F6. The fight plays on the grid at a watchable pace,
   with a log alongside, and the buttons along the top restart it as any matchup.
@@ -268,7 +268,7 @@ Rook and Mira, against two monsters or the boss.
   (`test_boss.gd`).
 - [x] The boss takes the archer, mage and healer forms at 75, 50 and 25% HP, keeping its share
   of HP rounded up, never knocked out by a change, and a blow past several thresholds goes
-  straight to the deepest form. Rook and Mira join it at half HP unless the party recruited
+  straight to the deepest form. Rook, Mira and Vella join it at half HP unless the party recruited
   them (`test_boss.gd`).
 
 ## Character
