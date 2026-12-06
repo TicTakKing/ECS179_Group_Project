@@ -66,10 +66,11 @@ func run() -> void:
 	_check_class_art(party_follow.followers[-1], "healer")
 
 	var partial := DungeonData.new()
-	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2)]
+	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
 	partial.player_spawn = Vector2i(1, 0)
-	partial.encounter_cells = [Vector2i(1, 2)]
+	partial.encounter_cells = [Vector2i(2, 2)]
 	GameManager.load_dungeon(partial)
+	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(world.get_node_or_null("Characters/Boss") == null,
 		"partial dungeon data does not add a boss at its default coordinate")
@@ -80,6 +81,20 @@ func run() -> void:
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
+	var guidance := world_entities.get_node(^"EncounterGuidance")
+	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
+		"the encounter trail bends around the wall on a newly installed floor")
+	var blocker := party_follow.followers[0] as ExplorationCharacter
+	blocker.cell = Vector2i(1, 2)
+	mover.seconds_per_step = 0.15
+	mover.step(blocker, Vector2i(1, 1))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(not guidance.visible, "the trail does not route through a stepping ally in a narrow passage")
+	await get_tree().create_timer(0.2).timeout
+	_expect(guidance.visible and guidance.route.has(blocker.cell),
+		"the trail refreshes when that ally finishes stepping and can yield")
+	mover.seconds_per_step = 0.01
 
 	var terrain := DungeonData.new()
 	for x in range(7):
@@ -140,13 +155,17 @@ func run() -> void:
 	await mover.move_finished
 	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(4, 1),
 		"the route stops when the hero steps on an encounter")
+	_expect(not guidance.visible, "the exploration trail hides during combat")
 	combat._finish(false)
 	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat enters Game Over")
 	main.request_retry()
 	_expect(_fights.size() == 3 and _fights[1] == _fights[2], "retry starts the original encounter")
 	combat._finish(true)
 	await get_tree().process_frame
+	await get_tree().process_frame
 	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
+	_expect(guidance.visible and not guidance.route.is_empty() and guidance.route[-1] == data.encounter_cells[1],
+		"winning a fight recomputes the trail to the next ordinary encounter")
 
 	_click(input, hero.cell)
 	_click(input, data.encounter_cells[1])

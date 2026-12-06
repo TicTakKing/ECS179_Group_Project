@@ -165,6 +165,7 @@ flowchart TB
       UM["UnitMover<br/>per-party-member exploration walks and route notices"]
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
+      GUIDE["EncounterGuidance<br/>shows a walkable route to the next fight"]
       DL["DungeonLoader / WFCProcessor<br/>generates connected terrain and encounter positions"]
       CHS["Characters<br/>ExplorationCharacter projects class and encounter artwork into the 2D canvas"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
@@ -208,6 +209,7 @@ flowchart TB
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
   WE -->|"places recruits and encounter markers on grid cells"| CHS
+  WE -->|"updates the route from Hero to the next fight"| GUIDE
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"presents ability_rolled before attack impact"| DICE
   DL -->|"load_dungeon(data) after validation"| GM
@@ -288,7 +290,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `c7035d4` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `0d5fbe5` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

@@ -1,6 +1,8 @@
 extends Node
 ## Installs dungeon actors and listens for world interactions on the existing input and movement paths.
 
+const ENCOUNTER_GUIDANCE := preload("res://levels/encounter_guidance.gd")
+
 @export var tiles: TileController
 @export var hero: ExplorationCharacter
 @export var placeholder_follower: ExplorationCharacter
@@ -18,9 +20,14 @@ var _boss: ExplorationCharacter
 var _talking_to: ExplorationCharacter
 var _pending_fight: ExplorationCharacter
 var _labels: Dictionary[ExplorationCharacter, Label] = {}
+var _guidance := ENCOUNTER_GUIDANCE.new()
+var _guidance_dirty := true
+var _last_ally_availability: Dictionary[Vector2i, bool] = {}
 
 
 func _ready() -> void:
+	_guidance.name = &"EncounterGuidance"
+	add_child(_guidance)
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
 	_world_grid = tiles.model
 	_label_body(hero, &"Hero", TurnOrderBar.ALLY_COLOR)
@@ -41,11 +48,18 @@ func _ready() -> void:
 
 func _connect_step_listener() -> void:
 	mover.step_taken.connect(_on_step_taken)
+	mover.move_finished.connect(func(_unit: Node, _cell: Vector2i) -> void: _guidance_dirty = true)
 
 
 func _process(_delta: float) -> void:
 	if not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
+	if Pathfinder.get_grid() == _world_grid:
+		var ally_availability := _ally_availability()
+		if _guidance_dirty or ally_availability != _last_ally_availability:
+			_guidance_dirty = false
+			_last_ally_availability = ally_availability
+			_refresh_guidance(ally_availability)
 	var viewport := get_viewport()
 	var camera := viewport.get_camera_3d()
 	if camera == null:
@@ -78,7 +92,9 @@ func _process(_delta: float) -> void:
 
 
 func _on_state_changed(state: int) -> void:
+	_guidance_dirty = true
 	if state != GameManager.State.EXPLORATION:
+		_guidance.hide()
 		for label: Label in _labels.values():
 			label.hide()
 
@@ -89,6 +105,47 @@ func _on_grid_ready(grid: GridModel) -> void:
 	if grid == tiles.model and grid != _world_grid and dungeon != null:
 		_world_grid = grid
 		_install(dungeon)
+	_guidance_dirty = true
+
+
+func _ally_availability() -> Dictionary[Vector2i, bool]:
+	var availability: Dictionary[Vector2i, bool] = {}
+	for ally in party_follow.followers:
+		if is_instance_valid(ally):
+			availability[ally.cell] = not mover.is_walking(ally) and not mover.is_stepping(ally)
+	return availability
+
+
+func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
+	var passable_allies: Dictionary[Vector2i, bool] = {}
+	for cell in ally_availability:
+		if ally_availability[cell]:
+			passable_allies[cell] = true
+	var targets: Array[Vector2i] = []
+	targets.assign(_encounters.keys())
+	if is_instance_valid(_boss):
+		targets.append(_boss.cell)
+	var best_route: Array[Vector2i] = []
+	var best_name := ""
+	for target in targets:
+		if _world_grid.is_occupied(target) and target != hero.cell:
+			continue
+		var blocked: Dictionary[Vector2i, bool] = {}
+		for other in targets:
+			if other != target:
+				blocked[other] = true
+		var route := Pathfinder.find_path(hero.cell, target, blocked)
+		if route.is_empty():
+			route = Pathfinder.find_path(hero.cell, target, blocked, passable_allies)
+		if route.is_empty():
+			continue
+		var is_boss := is_instance_valid(_boss) and target == _boss.cell
+		# Prefer a regular fight while one is reachable.
+		if not best_route.is_empty() and (is_boss or route.size() >= best_route.size()):
+			continue
+		best_route = route
+		best_name = "Boss" if is_boss else "Fight"
+	_guidance.update_route(best_route, best_name)
 
 
 func _install_preview() -> void:
@@ -274,6 +331,7 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
+	_guidance_dirty = true
 	if unit != hero or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
 	if is_instance_valid(_boss) and _boss.cell == cell:
@@ -333,3 +391,4 @@ func _on_combat_ended(won: bool) -> void:
 	else:
 		_encounters.erase(body.cell)
 	_remove_body(body)
+	_guidance_dirty = true
