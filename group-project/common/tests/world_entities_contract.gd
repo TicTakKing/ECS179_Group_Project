@@ -183,6 +183,17 @@ func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
 			var frame := artwork.sprite_frames.get_frame_texture(clip, 0) as AtlasTexture
 			_expect(frame != null and frame.atlas.resource_path.get_file() == "%s_%s.png" % [sheet_prefix, state],
 				"%s uses %s art for %s" % [body.name, sheet_prefix, clip])
+	# Ending a walk away from the camera must never play the transparent idle padding.
+	var frames := artwork.sprite_frames
+	var up_frame_count := frames.get_frame_count(&"idle_up")
+	_expect(up_frame_count == 4, "%s has four up-facing idle frames" % body.name)
+	var first_frame := frames.get_frame_texture(&"idle_up", 0) as AtlasTexture
+	if first_frame != null:
+		var sheet := first_frame.atlas.get_image()
+		for index in up_frame_count:
+			var frame := frames.get_frame_texture(&"idle_up", index) as AtlasTexture
+			_expect(not sheet.get_region(Rect2i(frame.region)).is_invisible(),
+				"%s up-facing idle frame %d contains artwork" % [body.name, index])
 
 
 func _check_concurrent_party_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:

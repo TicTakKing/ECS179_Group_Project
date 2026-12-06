@@ -124,7 +124,9 @@ static func _make_frames(sheets: Array) -> SpriteFrames:
 			var clip := StringName("%s_%s" % [prefix, DIRECTIONS[row]])
 			result.add_animation(clip)
 			result.set_animation_speed(clip, 8.0 if state == 0 else 10.0)
-			for column in sheet.get_width() / FRAME_PX:
+			# The idle up row ends after four frames. Its remaining cells are transparent padding.
+			var frame_count := 4 if state == 0 and DIRECTIONS[row] == &"up" else sheet.get_width() / FRAME_PX
+			for column in frame_count:
 				var frame := AtlasTexture.new()
 				frame.atlas = sheet
 				frame.region = Rect2(column * FRAME_PX, row * FRAME_PX, FRAME_PX, FRAME_PX)
