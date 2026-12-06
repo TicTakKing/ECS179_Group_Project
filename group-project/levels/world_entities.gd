@@ -2,6 +2,7 @@ extends Node
 ## Installs dungeon actors and listens for world interactions on the existing input and movement paths.
 
 const ENCOUNTER_GUIDANCE := preload("res://levels/encounter_guidance.gd")
+const FLOOR_CHANGE_LOCK := &"floor_change"
 
 @export var tiles: TileController
 @export var hero: ExplorationCharacter
@@ -17,6 +18,10 @@ var _encounters: Dictionary[Vector2i, ExplorationCharacter] = {}
 var _encounter_rng := RandomNumberGenerator.new()
 var _needs_enemy_variety := false
 var _boss: ExplorationCharacter
+var _exit_cell := Vector2i(-1, -1)
+var _loader: DungeonLoader
+var _input: InputController
+var _floor_change_pending := false
 var _talking_to: ExplorationCharacter
 var _pending_fight: ExplorationCharacter
 var _labels: Dictionary[ExplorationCharacter, Label] = {}
@@ -29,6 +34,8 @@ func _ready() -> void:
 	_guidance.name = &"EncounterGuidance"
 	add_child(_guidance)
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
+	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
+	_input = get_parent().get_node_or_null(^"../InputController") as InputController
 	_world_grid = tiles.model
 	_label_body(hero, &"Hero", TurnOrderBar.ALLY_COLOR)
 	EventBus.grid_ready.connect(_on_grid_ready)
@@ -145,7 +152,12 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 			continue
 		best_route = route
 		best_name = "Boss" if is_boss else "Fight"
-	_guidance.update_route(best_route, best_name)
+	if best_route.is_empty() and _exit_cell.x >= 0 and not _world_grid.is_occupied(_exit_cell):
+		best_route = Pathfinder.find_path(hero.cell, _exit_cell)
+		if best_route.is_empty():
+			best_route = Pathfinder.find_path(hero.cell, _exit_cell, {}, passable_allies)
+		best_name = "Exit to Floor 2"
+	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending)
 
 
 func _install_preview() -> void:
@@ -177,6 +189,7 @@ func _install(data: DungeonData) -> void:
 		placeholder_enemy = null
 	if data.walkable_cells.is_empty():
 		return
+	_exit_cell = data.exit_cell
 
 	var spawn := data.player_spawn
 	if not tiles.model.is_walkable(spawn):
@@ -194,7 +207,7 @@ func _install(data: DungeonData) -> void:
 	# The first WFC loader only supplies terrain. Keep that layout playable while allowing
 	# generators that supply any encounter metadata to control their own placements.
 	if _dialogue != null and npc_spawns.is_empty() and encounter_cells.is_empty() \
-			and not has_boss:
+			and not has_boss and _exit_cell.x < 0:
 		var cells: Array[Vector2i] = []
 		cells.assign(PathGrid.new(data.walkable_cells).steps_from([spawn], {}).keys())
 		if cells.size() >= 6:
@@ -228,6 +241,8 @@ func _install(data: DungeonData) -> void:
 		blocked[cell] = true
 	if is_instance_valid(_boss):
 		blocked[_boss.cell] = true
+	if _exit_cell.x >= 0:
+		blocked[_exit_cell] = true
 	var parking := PathGrid.new(data.walkable_cells).steps_from([spawn], blocked)
 	parking.erase(spawn)
 	for cell in _npcs:
@@ -301,6 +316,7 @@ func _clear_triggers() -> void:
 	_npcs.clear()
 	_encounters.clear()
 	_boss = null
+	_exit_cell = Vector2i(-1, -1)
 	_talking_to = null
 	_pending_fight = null
 
@@ -320,6 +336,9 @@ func _remove_body(body: ExplorationCharacter) -> void:
 func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 	if _dialogue == null or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
+	if cell == _exit_cell and hero.cell == cell:
+		_request_next_floor()
+		return
 	for unit in info.get("occupants", []):
 		if mover.is_controllable(unit):
 			return
@@ -332,14 +351,33 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 	_guidance_dirty = true
-	if unit != hero or not GameManager.is_state(GameManager.State.EXPLORATION):
+	if unit != hero or _floor_change_pending or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
-	if is_instance_valid(_boss) and _boss.cell == cell:
+	if cell == _exit_cell:
+		_request_next_floor()
+	elif is_instance_valid(_boss) and _boss.cell == cell:
 		_pending_fight = _boss
 		GameManager.start_boss_encounter()
 	elif _encounters.has(cell):
 		_pending_fight = _encounters[cell]
 		EventBus.encounter_started.emit(_next_regular_encounter().to_dict())
+
+
+func _request_next_floor() -> void:
+	if _loader == null or _floor_change_pending or not _loader.generate_next_floor():
+		return
+	_floor_change_pending = true
+	_guidance_dirty = true
+	if _input != null:
+		_input.lock(FLOOR_CHANGE_LOCK)
+	_loader.generation_finished.connect(_on_floor_generation_finished, CONNECT_ONE_SHOT)
+
+
+func _on_floor_generation_finished() -> void:
+	_floor_change_pending = false
+	_guidance_dirty = true
+	if _input != null:
+		_input.release(FLOOR_CHANGE_LOCK)
 
 
 func _seed_encounters(seed_value: int) -> void:

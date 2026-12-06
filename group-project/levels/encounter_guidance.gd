@@ -8,6 +8,8 @@ const SHADOW := Color("#212033")
 var route: Array[Vector2i] = []
 var _panel: PanelContainer
 var _instructions: Label
+var _exit_cell := Vector2i(-1, -1)
+var _exit_label: Label
 
 
 func _ready() -> void:
@@ -17,13 +19,29 @@ func _ready() -> void:
 	_instructions = Label.new()
 	_instructions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.add_child(_instructions)
+	_exit_label = Label.new()
+	_exit_label.text = "Exit to Floor 2"
+	_exit_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_exit_label.theme_type_variation = &"WorldLabel"
+	_exit_label.add_theme_color_override(&"font_color", GOLD)
+	add_child(_exit_label)
 	hide()
 
 
-func update_route(path: Array[Vector2i], target_name: String) -> void:
+func update_route(
+	path: Array[Vector2i], target_name: String, exit_cell := Vector2i(-1, -1), loading := false
+) -> void:
 	route = path
-	visible = not route.is_empty()
-	if visible:
+	_exit_cell = exit_cell
+	_panel.visible = loading or not route.is_empty() or _exit_cell.x >= 0
+	visible = _panel.visible
+	if loading:
+		_instructions.text = "Generating Floor 2..."
+	elif route.is_empty():
+		_instructions.text = "Move Hero onto Exit to Floor 2."
+	elif target_name == "Exit to Floor 2":
+		_instructions.text = "Follow the arrows with Hero.\nStep onto Exit to Floor 2."
+	else:
 		_instructions.text = "Follow the arrows with Hero.\nStep onto %s to fight." % target_name
 
 
@@ -31,6 +49,15 @@ func _process(_delta: float) -> void:
 	if not visible:
 		return
 	_panel.position = Vector2(maxf(6.0, get_viewport_rect().size.x - _panel.size.x - 6.0), 6.0)
+	var camera := get_viewport().get_camera_3d()
+	_exit_label.visible = camera != null and _exit_cell.x >= 0
+	if _exit_label.visible:
+		var world := IsoMetrics.cell_to_world(_exit_cell)
+		var point := IsoMetrics.camera_to_screen(
+			camera.unproject_position(world), get_viewport_rect().size)
+		_exit_label.visible = (
+			not camera.is_position_behind(world) and get_viewport_rect().has_point(point))
+		_exit_label.position = point - Vector2(_exit_label.size.x / 2.0, _exit_label.size.y + 12.0)
 	queue_redraw()
 
 
@@ -39,6 +66,15 @@ func _draw() -> void:
 	if camera == null:
 		return
 	var viewport_size := get_viewport_rect().size
+	if _exit_label.visible:
+		var point := IsoMetrics.camera_to_screen(
+			camera.unproject_position(IsoMetrics.cell_to_world(_exit_cell)), viewport_size)
+		var diamond := PackedVector2Array([
+			point + Vector2(0, -7), point + Vector2(9, 0), point + Vector2(0, 7),
+			point + Vector2(-9, 0), point + Vector2(0, -7),
+		])
+		draw_polyline(diamond, SHADOW, 5.0)
+		draw_polyline(diamond, GOLD, 3.0)
 	for i in range(1, mini(route.size(), CUE_STEPS + 1)):
 		var start := IsoMetrics.cell_to_world(route[i - 1])
 		var end := IsoMetrics.cell_to_world(route[i])

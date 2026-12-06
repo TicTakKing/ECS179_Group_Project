@@ -3,6 +3,7 @@ class_name DungeonLoader extends Node
 signal generation_finished
 
 const MIN_PLAYABLE_CELLS := 7
+const MAX_NEXT_FLOOR_ATTEMPTS := 3
 const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 
 @export var template: Image
@@ -14,6 +15,8 @@ const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 
 var _initial_dungeon: DungeonData
 var _pending_layout: DungeonData
+var _next_floor_attempts := 0
+var _generating_second_floor := false
 var is_generating := true
 
 
@@ -26,7 +29,30 @@ func _ready() -> void:
 	var processor := get_child(0) as WFCProcessor
 	processor.set_inputs(template, 3)
 	processor.wfc_finished.connect(_postprocess)
+	_generate()
+
+
+func generate_next_floor() -> bool:
+	var current := GameManager.current_dungeon as DungeonData
+	if is_generating or current == null or current.exit_cell.x < 0:
+		return false
+	_initial_dungeon = current
+	_next_floor_attempts = MAX_NEXT_FLOOR_ATTEMPTS
+	_generating_second_floor = true
+	is_generating = true
+	_generate_next_seed.call_deferred()
+	return true
+
+
+func _generate() -> void:
+	var processor := get_child(0) as WFCProcessor
 	processor.generate(map_width, map_height, generation_seed)
+
+
+func _generate_next_seed() -> void:
+	generation_seed = (generation_seed % 2147483647) + 1
+	_next_floor_attempts -= 1
+	_generate()
 
 
 func _postprocess(output: Image) -> void:
@@ -34,8 +60,7 @@ func _postprocess(output: Image) -> void:
 		_finish_generation()
 		return
 	if output == null or output.get_size() != Vector2i(map_width, map_height):
-		push_warning("Dungeon generation failed. Keeping the existing map.")
-		_finish_generation()
+		_retry_or_finish("Dungeon generation failed. Keeping the existing map.")
 		return
 	if color_palette == null or color_palette.get_width() * color_palette.get_height() < 4:
 		push_warning("Dungeon color palette is incomplete. Keeping the existing map.")
@@ -46,11 +71,30 @@ func _postprocess(output: Image) -> void:
 	palette.convert(Image.FORMAT_RGBAF)
 	var data := _build_layout(output, palette.get_data().to_color_array())
 	if data == null:
-		push_warning("Generated dungeon has too little walkable terrain. Keeping the existing map.")
-		_finish_generation()
+		_retry_or_finish("Generated dungeon has too little walkable terrain. Keeping the existing map.")
+		return
+	if _generating_second_floor and _matches_current_floor(data):
+		_retry_or_finish("Second floor matched the current layout. Keeping the existing map.")
 		return
 	_pending_layout = data
 	_install_pending_layout()
+
+
+func _matches_current_floor(data: DungeonData) -> bool:
+	if data.walkable_cells.size() != _initial_dungeon.walkable_cells.size():
+		return false
+	var old_floor: Dictionary[Vector2i, bool] = {}
+	for cell in _initial_dungeon.walkable_cells:
+		old_floor[cell] = true
+	return data.walkable_cells.all(func(cell: Vector2i) -> bool: return old_floor.has(cell))
+
+
+func _retry_or_finish(message: String) -> void:
+	if _generating_second_floor and _next_floor_attempts > 0:
+		_generate_next_seed.call_deferred()
+		return
+	push_warning(message)
+	_finish_generation()
 
 
 func _on_state_changed(_state: int) -> void:
@@ -78,6 +122,7 @@ func _finish_generation() -> void:
 	if not is_generating:
 		return
 	is_generating = false
+	_generating_second_floor = false
 	generation_finished.emit()
 
 
@@ -119,7 +164,7 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 		entrance = corridor.pop_front()
 		data.walkable_cells.append_array(corridor)
 
-	_place_encounters(data)
+	_place_encounters(data, _generating_second_floor)
 	return data
 
 
@@ -219,14 +264,18 @@ static func _nearest_corridor(
 	return []
 
 
-static func _place_encounters(data: DungeonData) -> void:
+static func _place_encounters(data: DungeonData, final_floor: bool) -> void:
 	var grid := PathGrid.new(data.walkable_cells)
 	var distances := grid.steps_from([data.player_spawn], {})
 	# PathGrid inserts cells in breadth-first order. The last is one of the farthest.
 	var cells: Array[Vector2i] = []
 	cells.assign(distances.keys())
-	data.boss_cell = cells[-1]
-	var route := grid.path(data.player_spawn, data.boss_cell, {})
+	var final_cell := cells[-1]
+	if final_floor:
+		data.boss_cell = final_cell
+	else:
+		data.exit_cell = final_cell
+	var route := grid.path(data.player_spawn, final_cell, {})
 	if route.size() >= 4:
 		# Put two regular fights along the shortest route while leaving both endpoints free.
 		var first := maxi(1, route.size() / 3)
@@ -237,7 +286,7 @@ static func _place_encounters(data: DungeonData) -> void:
 
 	var npc_index := 0
 	for cell in cells:
-		if cell == data.player_spawn or cell == data.boss_cell or data.encounter_cells.has(cell):
+		if cell == data.player_spawn or cell == final_cell or data.encounter_cells.has(cell):
 			continue
 		data.npc_spawns.append({"id": NPC_IDS[npc_index], "cell": cell})
 		npc_index += 1

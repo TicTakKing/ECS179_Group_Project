@@ -77,6 +77,7 @@ func _check_marked_doorways() -> void:
 
 func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	GameManager.current_dungeon = null
+	PartyManager.reset()
 	var main := MAIN.instantiate()
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
 	if seed_override >= 0:
@@ -113,22 +114,20 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	_check_doorway_art(tiles, data)
 	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
 	var world_entities := main.get_node("World/WorldEntities")
-	_expect(tiles.model.is_walkable(data.boss_cell) and tiles.model.occupant_at(data.player_spawn) == hero,
+	_expect(tiles.model.is_walkable(data.exit_cell) and tiles.model.occupant_at(data.player_spawn) == hero,
 		"the live world uses the generated floor and starting position")
 	_expect(world_entities._npcs.size() == 3 and world_entities._encounters.size() == 2
-		and world_entities._boss != null and world_entities._boss.cell == data.boss_cell,
-		"the live world spawns the generated dialogue, regular encounters, and boss")
+		and world_entities._boss == null and world_entities._exit_cell == data.exit_cell,
+		"the first floor spawns dialogue, regular encounters, and a marked exit")
 	for cell in data.encounter_cells:
 		_expect(_uses_hostile_art(world_entities._encounters.get(cell))
 			and not tiles.model.is_occupied(cell),
 			"generated encounter %s shows hostile art without blocking its cell" % cell)
-	_expect(_uses_hostile_art(world_entities._boss) and not tiles.model.is_occupied(data.boss_cell),
-		"the generated boss shows hostile art without blocking its cell")
 	print("Seed %d: %d floor cells, %d original components" % [
 		data.seed_value, data.walkable_cells.size(), data.rooms.size(),
 	])
 	if seed_override < 0:
-		await _walk_to_boss(main, data, hero)
+		await _walk_through_floors(main, data, hero)
 	tiles.set_model(TileController.placeholder_layout())
 	_expect(tiles.renderer.get_node_or_null("Doorways") == null,
 		"replacing the generated layout removes its doorway art")
@@ -193,15 +192,12 @@ func _check_fallback() -> void:
 	main.queue_free()
 
 
-func _walk_to_boss(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
-	var input := main.get_node("InputController") as InputController
+func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var rig := main.get_node("World/CameraRig") as CameraRig
 	var camera := rig.get_node("Camera3D") as Camera3D
 	var tiles := main.get_node("World/TileController") as TileController
 	var combat := main.get_node("Combat")
-	var route_targets := data.encounter_cells.duplicate()
-	route_targets.append(data.boss_cell)
 	mover.seconds_per_step = 0.001
 	rig.follow_damping = 0.0
 	combat.pace_to_animations = false
@@ -209,44 +205,89 @@ func _walk_to_boss(main: Node, data: DungeonData, hero: ExplorationCharacter) ->
 	var record := func(payload: Dictionary) -> void: encounters.append(payload)
 	EventBus.encounter_started.connect(record)
 	var initial_view := get_viewport().get_visible_rect()
-	var initial_focus := rig.focus
-	var reached_new_floor := false
-	var boss_initial_pointer := _screen_position(camera, data.boss_cell)
-	_expect(not initial_view.has_point(boss_initial_pointer), "the boss starts beyond the initial viewport")
-	for target in route_targets:
-		while hero.cell != target and GameManager.is_state(GameManager.State.EXPLORATION):
-			var next: Variant = _visible_waypoint(camera, data, Pathfinder.find_path(hero.cell, target))
-			if next == null:
-				_expect(false, "there is visible floor to click on the route to %s" % target)
-				break
-			if mover.selected() != hero:
-				input.cell_selected.emit(hero.cell)
-			var click := InputEventMouseButton.new()
-			click.button_index = MOUSE_BUTTON_LEFT
-			click.position = _screen_position(camera, next)
-			click.pressed = true
-			get_viewport().push_input(click, true)
-			await mover.move_finished
-			await get_tree().process_frame
-			if hero.cell == next and not rig.focus.is_equal_approx(initial_focus):
-				reached_new_floor = true
-		var in_combat := GameManager.is_state(GameManager.State.COMBAT)
-		_expect(in_combat and hero.cell == target, "normal movement reaches encounter %s" % target)
-		if not in_combat:
-			break
-		# Force the outcome so the contract isolates the generated exploration route.
-		combat._finish(true, target == data.boss_cell)
+	var exit_pointer := _screen_position(camera, data.exit_cell)
+	_expect(not initial_view.has_point(exit_pointer), "the exit starts beyond the initial viewport")
+	var party_follow := main.get_node("World/PartyFollow") as PartyFollow
+	_click_world(camera, data.npc_spawns[0]["cell"])
+	var dialogue := main.get_node("DialogueRunner")
+	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "a normal click opens Rook's dialogue")
+	dialogue.choose_recruit()
+	_expect(PartyManager.members.size() == 2 and party_follow.followers.size() == 1,
+		"Rook joins the party before traversal")
+	var roster := PartyManager.members.duplicate()
+	var recruit := party_follow.followers[0] if not party_follow.followers.is_empty() else null
+	for target in data.encounter_cells:
+		await _walk_to(main, data, target, hero)
+		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == target,
+			"normal movement reaches encounter %s" % target)
+		if not GameManager.is_state(GameManager.State.COMBAT):
+			return
+		combat._finish(true, false)
 		await get_tree().process_frame
-		if target != data.boss_cell:
-			_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
-				"returning from combat restores the world camera, hero tracking, and dungeon bounds")
+		_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
+			"returning from combat restores the world camera, hero tracking, and dungeon bounds")
+
+	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
+	var exit_focus := rig.focus
+	await _walk_to(main, data, data.exit_cell, hero)
+	if loader.is_generating:
+		await loader.generation_finished
+	var final_floor := GameManager.current_dungeon as DungeonData
+	_expect(final_floor != data and final_floor.seed_value != data.seed_value
+		and final_floor.walkable_cells != data.walkable_cells,
+		"walking onto the marked exit replaces the layout during exploration")
+	if final_floor == data:
+		return
+	_expect(PartyManager.members == roster and party_follow.followers.has(recruit)
+		and recruit.cell != hero.cell and tiles.model.occupant_at(recruit.cell) == recruit,
+		"the recruit and party roster carry over on distinct cells")
+	_expect(final_floor.exit_cell.x < 0 and tiles.model.is_walkable(final_floor.boss_cell)
+		and hero.cell == final_floor.player_spawn and camera.is_current()
+		and rig.bounds == tiles.model.rect and rig.follow_target() == hero
+		and not rig.focus.is_equal_approx(exit_focus),
+		"the camera follows Hero into the distinct final floor")
+	_check_layout(final_floor, Vector2i(loader.map_width, loader.map_height))
+	for target in final_floor.encounter_cells:
+		await _walk_to(main, final_floor, target, hero)
+		if not GameManager.is_state(GameManager.State.COMBAT):
+			_expect(false, "normal movement reaches the final floor encounters")
+			return
+		combat._finish(true, false)
+		await get_tree().process_frame
+	await _walk_to(main, final_floor, final_floor.boss_cell, hero)
+	if GameManager.is_state(GameManager.State.COMBAT):
+		combat._finish(true, true)
 	EventBus.encounter_started.disconnect(record)
-	_expect(reached_new_floor and hero.cell == data.boss_cell,
-		"camera tracking exposes clickable floor and reaches the initially offscreen boss")
-	_expect(encounters.size() == 3 and encounters[-1].get("is_boss", false)
+	_expect(hero.cell == final_floor.boss_cell and encounters.size() == 5
+		and encounters[-1].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.VICTORY),
-		"the generated map supports two regular fights and a boss victory")
+		"normal movement reaches the final boss and winning declares victory")
 	GameManager.change_state(GameManager.State.MAIN_MENU)
+
+
+func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: ExplorationCharacter) -> void:
+	var mover := main.get_node("World/UnitMover") as UnitMover
+	var camera := main.get_node("World/CameraRig/Camera3D") as Camera3D
+	var input := main.get_node("InputController") as InputController
+	while hero.cell != target and GameManager.current_dungeon == data \
+			and GameManager.is_state(GameManager.State.EXPLORATION):
+		var next: Variant = _visible_waypoint(camera, data, Pathfinder.find_path(hero.cell, target))
+		if next == null:
+			_expect(false, "there is visible floor to click on the route to %s" % target)
+			break
+		if mover.selected() != hero:
+			input.cell_selected.emit(hero.cell)
+		_click_world(camera, next)
+		await mover.move_finished
+		await get_tree().process_frame
+
+
+func _click_world(camera: Camera3D, cell: Vector2i) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = _screen_position(camera, cell)
+	click.pressed = true
+	get_viewport().push_input(click, true)
 
 
 func _screen_position(camera: Camera3D, cell: Vector2i) -> Vector2:
@@ -273,9 +314,10 @@ func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
 		"all generated floor is reachable from its spawn with no duplicate cells")
 	_expect(data.walkable_cells.all(func(cell: Vector2i) -> bool: return bounds.has_point(cell)),
 		"all generated floor stays inside the output dimensions")
-	_expect(distances.get(data.boss_cell, -1) == distances.values().max(),
-		"the boss is at maximum reachable distance from spawn")
-	var markers: Array[Vector2i] = [data.player_spawn, data.boss_cell]
+	var final_cell := data.exit_cell if data.exit_cell.x >= 0 else data.boss_cell
+	_expect(distances.get(final_cell, -1) == distances.values().max(),
+		"the exit or boss is at maximum reachable distance from spawn")
+	var markers: Array[Vector2i] = [data.player_spawn, final_cell]
 	markers.append_array(data.encounter_cells)
 	for npc in data.npc_spawns:
 		markers.append(npc["cell"])
