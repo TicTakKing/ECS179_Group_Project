@@ -49,7 +49,7 @@ initial plan, and the progress reports.
 
 ### What a run reaches today
 
-Choose Start on the title screen to enter the old-prison floor. Click the hero and then
+Choose Start on the title screen to enter the dungeon. Click the hero and then
 a floor cell to walk there. Click Rook, Mira, or Vella to talk and recruit them. Walk
 onto an encounter cell or the boss cell to start a fight. Regular encounters draw from a
 pool of enemy groups based on party size. Victory clears the encounter and Retry restores
@@ -57,8 +57,10 @@ the same fight after a defeat.
 Unrecruited NPCs leave the route open if you end the conversation. If they turn hostile,
 their combat sprite comes from the same character definition used for recruitment.
 
-The dungeon loader runs WFC in the background. A disconnected result leaves the authored
-floor available. The current seed 1 at 48×48 takes that fallback.
+The dungeon loader runs WFC in the background and joins disconnected floor sections with
+corridors. The default 48×48 seed generates a connected map with two regular encounters
+and a boss cell at the farthest walking distance from the start. The authored floor is
+available if generation fails.
 
 | Key | What it does |
 |---|---|
@@ -160,7 +162,7 @@ flowchart TB
       UM["UnitMover<br/>click a unit, click a cell"]
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
-      DL["DungeonLoader / WFCProcessor<br/>generates and validates walkable terrain"]
+      DL["DungeonLoader / WFCProcessor<br/>generates connected terrain and encounter positions"]
       CHS["Characters"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
@@ -274,7 +276,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `734bf66` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `dbf11bc` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

@@ -10,6 +10,8 @@ var _model_thread := Thread.new()
 
 
 func _ready() -> void:
+	# The world is hidden and disabled at the title screen, but the worker still finishes there.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_process(false)
 
 
