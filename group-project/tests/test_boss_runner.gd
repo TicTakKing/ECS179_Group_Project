@@ -131,6 +131,8 @@ func _test_boss_encounter_config() -> void:
 	var adds: Array = boss.get("adds", []).map(func(add: Dictionary) -> Array: return [add["id"], add.get("unless_recruited")])
 	_check(boss.get("adds_at") == 0.5 and adds == [[&"rook", true], [&"mira", true], [&"vella", true]],
 			"Rook, Mira and Vella join the boss at half HP unless the party recruited them")
+	var backup: Array = boss.get("backup", []).map(func(add: Dictionary) -> String: return add["character"].display_name)
+	_check(backup == ["Spitter", "Shaman", "Monster", "Spitter", "Monster"], "five generic monsters back the boss up")
 
 
 ## Starts a fight on a decoy and a caller with two slimes at half HP, running on_first_turn as the first turn starts
@@ -278,14 +280,15 @@ func _test_unrecruited_join_the_boss() -> void:
 		[[], ["Rook", "Mira", "Vella"]],
 		[[&"rook"], ["Mira", "Vella"]],
 		[[&"rook", &"mira"], ["Vella"]],
-		[[&"rook", &"mira", &"vella"], []],
+		[[&"rook", &"mira", &"vella"], ["Spitter", "Shaman", "Monster", "Spitter", "Monster"]],
 	]:
 		await _tree.process_frame
 		_recruit(case[0])
 		var names := []
 		var on_joined := func(fighters: Array) -> void:
-			for fighter: Node in fighters:
-				names.append(String(fighter.name))
+			# Display names, since two of one kind can't share a node name
+			for fighter: Character in fighters:
+				names.append(fighter.data.display_name)
 		_bus.fighters_joined.connect(on_joined)
 		var forms := []
 		var on_form := func(_actor: Node, form: Resource) -> void: forms.append(form)

@@ -341,7 +341,11 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 	for spec in specs:
 		var actor := _spawn_enemy(spec, Vector2i(col, 3))
 		if spec.has("adds"):
-			_pending_adds[actor] = {"at": float(spec.get("adds_at", 0.5)), "enemies": spec["adds"]}
+			_pending_adds[actor] = {
+				"at": float(spec.get("adds_at", 0.5)),
+				"enemies": spec["adds"],
+				"backup": spec.get("backup", []),
+			}
 		if spec.has("phases"):
 			var forms: Array = spec["phases"].duplicate()
 			forms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["below"] > b["below"])
@@ -368,10 +372,19 @@ func _call_adds() -> void:
 		if caller.data.hp > caller.data.max_hp * call["at"]:
 			continue
 		_pending_adds.erase(caller)
+		var specs: Array = []
+		var left_behind := 0
+		for spec: Dictionary in call["enemies"]:
+			if spec.get("unless_recruited", false):
+				if _recruited(spec):
+					continue
+				left_behind += 1
+			specs.append(spec)
+		# With every NPC recruited, the boss calls generic backup instead, so a full party still has a fight
+		if left_behind == 0:
+			specs.append_array(call["backup"])
 		var joined: Array[Character] = []
-		for spec in call["enemies"]:
-			if spec.get("unless_recruited", false) and _recruited(spec):
-				continue
+		for spec: Dictionary in specs:
 			var cell: Variant = _free_cell_near(caller.cell)
 			if cell == null:
 				break

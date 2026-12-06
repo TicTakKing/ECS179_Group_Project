@@ -102,6 +102,15 @@ static func boss_stub() -> EncounterData:
 				{"id": &"mira", "character": MIRA_CHARACTER, "unless_recruited": true},
 				{"id": &"vella", "character": VELLA_CHARACTER, "unless_recruited": true},
 			],
+			# Called only when the party recruited all three, so a full party still has a fight
+			# Five: a full party wins 36 of 48 AI fights, against 24 of 24 with three and 8 of 24 with six
+			"backup": [
+				{"id": &"backup_1", "character": SPITTER_CHARACTER},
+				{"id": &"backup_2", "character": SHAMAN_CHARACTER},
+				{"id": &"backup_3", "character": SLIME_CHARACTER},
+				{"id": &"backup_4", "character": SPITTER_CHARACTER},
+				{"id": &"backup_5", "character": SLIME_CHARACTER},
+			],
 		}],
 		true,
 	)
