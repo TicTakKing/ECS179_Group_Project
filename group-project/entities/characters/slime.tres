@@ -1,12 +1,12 @@
-[gd_resource type="Resource" script_class="CharacterDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CharacterDefinition" format=3 uid="uid://bucmfv00er71a"]
 
-[ext_resource type="Script" path="res://entities/character_definition.gd" id="1_def"]
+[ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://entities/stats/slime.tres" id="2_stats"]
-[ext_resource type="PackedScene" path="res://entities/visuals/archer_visuals.tscn" id="3_visual"]
+[ext_resource type="PackedScene" uid="uid://cd3u7rlbsine8" path="res://entities/visuals/m_enemy_visuals.tscn" id="3_1v86l"]
 
 [resource]
 script = ExtResource("1_def")
 id = &"slime"
-display_name = "Monster"
+display_name = "Slime"
+visual = ExtResource("3_1v86l")
 stats = ExtResource("2_stats")
-visual = ExtResource("3_visual")

@@ -65,7 +65,8 @@ floor available. The current seed 1 at 48×48 takes that fallback.
 | F4 | Hands the party's turns to the AI, or takes them back |
 
 F1 starts the encounter with the party under player control. F4 lets the AI take the
-party's turns. The slime and boss use the archer sprite as a stand-in. Walls block
+party's turns. The slime uses the melee enemy sprite. The boss uses the archer sprite
+as a stand-in. Walls block
 abilities that require line of sight. The hover readout explains when a wall blocks a target.
 
 ### Controls
@@ -270,7 +271,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `ad05fdc` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `51e0d51` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -355,8 +356,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
   the main camera basis directly. World and combat sun lights use a depth bias of `0.03`.
 - [`archer_visuals.tscn`](group-project/entities/visuals/archer_visuals.tscn) loads the death
   sprite sheet for each of the four facings.
-- Archer, healer, and mage attack animations emit `hit` on the impact frame. The slime and
-  boss use the existing archer scene until their enemy visuals are integrated.
+- Archer, healer, and mage attack animations emit `hit` on the impact frame. The boss uses
+  the archer scene as a stand-in.
 - [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd),
   [`group-project/combat/battlefield.gd`](group-project/combat/battlefield.gd),
   [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd), and
