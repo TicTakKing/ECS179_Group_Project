@@ -49,20 +49,10 @@ initial plan, and the progress reports.
 
 ### What a run reaches today
 
-[`group-project/common/scenes/main.tscn`](group-project/common/scenes/main.tscn) boots
-straight into exploration: one room, 20x15 cells of old-prison floor with three blocks of
-wall in it, three archers standing on their cells playing their idle cycles, and the party
-list showing the one member you start with. Click a unit, then click a floor cell, and it
-walks the `Pathfinder` route a cell at a time while the follower behind it steps into the
-cells it leaves.
-
-That is all the game starts by itself. Nothing in the room begins a fight or a
-conversation: `levels/world.tscn` has no encounter triggers,
-[`group-project/levels/dungeon/Dungeon.tscn`](group-project/levels/dungeon/Dungeon.tscn)
-is a five-node stub waiting on the wavefunction-collapse generator, and the main menu never
-appears because `GameManager._ready()` moves to exploration before anything can show it.
-Combat, dialogue, recruiting, the boss, victory, game over and retry are all built and all
-covered by the test suite, and four debug keys are the only way into them.
+Choose Start on the title screen to enter the old-prison floor. Click the hero and then
+a floor cell to walk there. Click Rook, Mira, or Vella to talk and recruit them. Walk
+onto the encounter or boss cell to start a fight. Victory clears the encounter and Retry
+restores the fight after a defeat.
 
 | Key | What it does |
 |---|---|
@@ -72,11 +62,7 @@ covered by the test suite, and four debug keys are the only way into them.
 | F4 | Hands the party's turns to the AI, or takes them back |
 
 F1 starts the encounter with the party under player control. F4 lets the AI take the
-party's turns. Mira has a conversation in `dialogue/mira.json`, but the debug controls
-only open Rook's conversation.
-
-The Hero and Rook have animated combat sprites. The default encounter's slime currently
-has no sprite, so use the turn bar and targeting feedback to locate it. Ranged attacks
+party's turns. The slime and boss use the archer sprite as a stand-in. Ranged attacks
 currently ignore walls. The bow, zap and fireball tooltips show the line-of-sight
 property, which still needs to be enforced in combat rules.
 
@@ -167,6 +153,7 @@ flowchart TB
       CU1["CellCursor<br/>gated on EXPLORATION"]
       UM["UnitMover<br/>click a unit, click a cell"]
       PFW["PartyFollow<br/>followers trail Hero"]
+      WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
       CHS["Characters"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
@@ -203,6 +190,7 @@ flowchart TB
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
+  EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
 ```
 
 ## The path a click takes
@@ -219,6 +207,11 @@ flowchart TB
   IN -->|"cell_selected(cell)"| HUD["CombatHud<br/>in COMBAT (+ hover readout)"]
   CUR["CellCursor<br/>drops off-map cells, attaches cell info"]
   CUR -->|"EventBus.cell_clicked(cell, info)"| UM["UnitMover<br/>in EXPLORATION"]
+  CUR -->|"EventBus.cell_clicked(cell, info)"| WE["WorldEntities"]
+  WE -->|"request_talk(npc_id)"| DR["DialogueRunner"]
+  UM -->|"step_taken(unit, cell)"| WE
+  WE -->|"start_boss_encounter()"| GM["GameManager"]
+  WE -->|"encounter_started"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
   HUD -->|"move_current(cell)<br/>use_ability(ability, target)"| CM["CombatManager"]
@@ -226,7 +219,7 @@ flowchart TB
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
   CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
   CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
-  CQ -->|"fighter_moved(path)<br/>ability_resolving / ability_used"| EB["EventBus"]
+  CQ -->|"fighter_moved(path)<br/>ability_resolving / ability_used"| EB
   CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
   HIT --> HF
   HIT --> CVS
@@ -250,7 +243,7 @@ group-project/
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash, derived normals), iso_mesh.tres, lighting.gdshaderinc,
                               selection marker, grid overlay, transition (fade/wipe)
-  levels/                     camera_rig.gd, unit_mover.gd, party_follow.gd, world.tscn
+  levels/                     camera_rig.gd, unit_mover.gd, party_follow.gd, world_entities.gd, world.tscn
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
   common/scripts/cell_step.gd the one per-cell step: UnitMover and Character share it
   levels/dungeon/             stub for Alex's generator; fills DungeonData
@@ -272,7 +265,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `f428636` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `c45b339` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -396,8 +389,9 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/ui/tests/state_rig.tscn`](group-project/ui/tests/state_rig.tscn): a
   tester rig that hosts the real `main.tscn` and routes through `GameManager.TRANSITIONS`
   to reach every state, plus a viewer for the UI sheets
-- F1-F4 debug hooks, the only way into combat in a normal run; scaffolding, marked for
-  deletion in four places
+- [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
+  and connects world clicks and movement to dialogue and combat.
+- F1-F4 debug hooks for direct access to combat, dialogue and AI control.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 

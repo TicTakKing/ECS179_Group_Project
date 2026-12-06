@@ -9,6 +9,7 @@
 [ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
 [ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/sprite_sheets/archer_frames.tres" id="4_archer"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
+[ext_resource type="Script" path="res://levels/world_entities.gd" id="10_entities"]
 
 [node name="World" type="Node3D" unique_id=653338918]
 
@@ -66,6 +67,15 @@ characters = NodePath("../Characters")
 script = ExtResource("6_cursor")
 tile_controller = NodePath("../TileController")
 active_state = 1
+
+[node name="WorldEntities" type="Node" parent="." node_paths=PackedStringArray("tiles", "hero", "placeholder_follower", "placeholder_enemy", "mover", "party_follow")]
+script = ExtResource("10_entities")
+tiles = NodePath("../TileController")
+hero = NodePath("../Characters/Hero")
+placeholder_follower = NodePath("../Characters/Follower")
+placeholder_enemy = NodePath("../Characters/Enemy")
+mover = NodePath("../UnitMover")
+party_follow = NodePath("../PartyFollow")
 
 [node name="UnitMover" type="Node3D" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734502]
 script = ExtResource("7_mover")

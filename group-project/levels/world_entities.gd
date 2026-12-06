@@ -1,0 +1,268 @@
+extends Node
+## Installs dungeon actors and listens for world interactions on the existing input and movement paths.
+
+@export var tiles: TileController
+@export var hero: Billboard
+@export var placeholder_follower: Billboard
+@export var placeholder_enemy: Billboard
+@export var mover: UnitMover
+@export var party_follow: PartyFollow
+
+var _dialogue: Node
+var _world_grid: GridModel
+var _npcs: Dictionary[Vector2i, Billboard] = {}
+var _encounters: Dictionary[Vector2i, Billboard] = {}
+var _boss: Billboard
+var _talking_to: Billboard
+var _pending_fight: Billboard
+var _labels: Dictionary[Billboard, Label] = {}
+
+
+func _ready() -> void:
+	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
+	_world_grid = tiles.model
+	EventBus.grid_ready.connect(_on_grid_ready)
+	EventBus.cell_clicked.connect(_on_cell_clicked)
+	EventBus.dialogue_finished.connect(_on_dialogue_finished)
+	EventBus.combat_ended.connect(_on_combat_ended)
+	EventBus.state_changed.connect(_on_state_changed)
+	# Placement runs before PartyFollow resets on a new grid. For a walking step,
+	# let it begin the followers' same-step movement before an encounter takes over.
+	_connect_step_listener.call_deferred()
+	var dungeon := GameManager.current_dungeon as DungeonData
+	if dungeon != null:
+		_install(dungeon)
+	elif _dialogue != null:
+		_install_preview()
+
+
+func _connect_step_listener() -> void:
+	mover.step_taken.connect(_on_step_taken)
+
+
+func _process(_delta: float) -> void:
+	if not GameManager.is_state(GameManager.State.EXPLORATION):
+		return
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	if camera == null:
+		return
+	var viewport_rect := viewport.get_visible_rect()
+	for body: Billboard in _labels:
+		var label := _labels[body]
+		var anchor := body.global_position + Vector3.UP * 1.1
+		var point := IsoMetrics.camera_to_screen(camera.unproject_position(anchor), viewport_rect.size)
+		label.visible = viewport_rect.has_point(point) and not camera.is_position_behind(anchor)
+		label.position = point - Vector2(label.size.x * 0.5, label.size.y)
+
+
+func _on_state_changed(state: int) -> void:
+	if state != GameManager.State.EXPLORATION:
+		for label: Label in _labels.values():
+			label.hide()
+
+
+func _on_grid_ready(grid: GridModel) -> void:
+	var dungeon := GameManager.current_dungeon as DungeonData
+	# Battlefield also announces the world grid when combat returns it to Pathfinder.
+	if grid == tiles.model and grid != _world_grid and dungeon != null:
+		_world_grid = grid
+		_install(dungeon)
+
+
+func _install_preview() -> void:
+	# The authored test floor is also the playable map until the generator is integrated.
+	_spawn_npc(&"rook", Vector2i(11, 6))
+	_spawn_npc(&"mira", Vector2i(13, 6))
+	_spawn_npc(&"vella", Vector2i(14, 8))
+	var encounter_cell := placeholder_enemy.cell
+	tiles.model.remove_occupant(placeholder_enemy)
+	placeholder_enemy.grid = null
+	_encounters[encounter_cell] = placeholder_enemy
+	_label_body(placeholder_enemy, &"Encounter")
+	_boss = _spawn_body(&"Boss", Vector2i(18, 9))
+
+
+func _install(data: DungeonData) -> void:
+	_clear_triggers()
+	if is_instance_valid(placeholder_follower):
+		party_follow.remove_follower(placeholder_follower)
+		_remove_body(placeholder_follower)
+		placeholder_follower = null
+	if is_instance_valid(placeholder_enemy):
+		_remove_body(placeholder_enemy)
+		placeholder_enemy = null
+	if data.walkable_cells.is_empty():
+		return
+
+	var spawn := data.player_spawn
+	if not tiles.model.is_walkable(spawn):
+		spawn = data.walkable_cells[0]
+	hero.cell = spawn
+	for follower in party_follow.followers:
+		if is_instance_valid(follower):
+			tiles.model.remove_occupant(follower)
+
+	var npc_spawns := data.npc_spawns
+	var encounter_cells := data.encounter_cells
+	var boss_cell := data.boss_cell
+	# At the default coordinate, a boss payload distinguishes an authored boss from an unset field.
+	var has_boss := boss_cell != Vector2i.ZERO or not data.boss_encounter.is_empty()
+	# The first WFC loader only supplies terrain. Keep that layout playable while allowing
+	# generators that supply any encounter metadata to control their own placements.
+	if _dialogue != null and npc_spawns.is_empty() and encounter_cells.is_empty() \
+			and not has_boss:
+		var cells: Array[Vector2i] = []
+		cells.assign(PathGrid.new(data.walkable_cells).steps_from([spawn], {}).keys())
+		if cells.size() >= 6:
+			npc_spawns = [
+				{"id": &"rook", "cell": cells[1]},
+				{"id": &"mira", "cell": cells[2]},
+				{"id": &"vella", "cell": cells[3]},
+			]
+			encounter_cells = [cells[maxi(4, cells.size() >> 1)]]
+			boss_cell = cells[-1]
+			has_boss = true
+
+	for entry in npc_spawns:
+		var cell: Variant = entry.get("cell")
+		if cell is Vector2i:
+			_spawn_npc(StringName(entry.get("id", entry.get("npc_id", &""))), cell)
+	for cell: Vector2i in encounter_cells:
+		if _can_spawn(cell):
+			_encounters[cell] = _spawn_body(&"Encounter", cell)
+	if has_boss and _can_spawn(boss_cell):
+		_boss = _spawn_body(&"Boss", boss_cell)
+
+	var blocked: Dictionary[Vector2i, bool] = {}
+	for cell in _npcs:
+		blocked[cell] = true
+	for cell in _encounters:
+		blocked[cell] = true
+	if is_instance_valid(_boss):
+		blocked[_boss.cell] = true
+	var parking := PathGrid.new(data.walkable_cells).steps_from([spawn], blocked)
+	parking.erase(spawn)
+	var spaces := parking.keys()
+	var index := 0
+	for follower in party_follow.followers:
+		if not is_instance_valid(follower):
+			continue
+		follower.cell = spaces[index] if index < spaces.size() else spawn
+		index += 1
+
+
+func _can_spawn(cell: Vector2i) -> bool:
+	return tiles.model.is_walkable(cell) and not tiles.model.is_occupied(cell) \
+			and not _encounters.has(cell)
+
+
+func _spawn_npc(id: StringName, cell: Vector2i) -> void:
+	if id.is_empty() or not _can_spawn(cell):
+		return
+	for member in PartyManager.members:
+		if member.id == id:
+			return
+	var body := _spawn_body(id, cell)
+	body.set_meta(&"npc_id", id)
+	body.grid = tiles.model
+	body.grid.move_occupant(body, cell)
+	_npcs[cell] = body
+
+
+func _spawn_body(label: StringName, cell: Vector2i) -> Billboard:
+	var body := Billboard.new()
+	body.name = label
+	body.size_px = hero.size_px
+	body.body_px = hero.body_px
+	body.frames = hero.frames
+	body.cell = cell
+	tiles.characters.add_child(body)
+	_label_body(body, label)
+	return body
+
+
+func _label_body(body: Billboard, label: StringName) -> void:
+	var title := Label.new()
+	title.text = String(label).capitalize()
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_theme_font_size_override(&"font_size", 13)
+	title.add_theme_constant_override(&"outline_size", 3)
+	title.hide()
+	add_child(title)
+	_labels[body] = title
+
+
+func _clear_triggers() -> void:
+	for body in _npcs.values():
+		_remove_body(body)
+	for body in _encounters.values():
+		_remove_body(body)
+	if is_instance_valid(_boss):
+		_remove_body(_boss)
+	_npcs.clear()
+	_encounters.clear()
+	_boss = null
+	_talking_to = null
+	_pending_fight = null
+
+
+func _remove_body(body: Billboard) -> void:
+	if _labels.has(body):
+		_labels[body].hide()
+		_labels[body].queue_free()
+		_labels.erase(body)
+	if body.grid != null:
+		body.grid.remove_occupant(body)
+		body.grid = null
+	body.hide()
+	body.queue_free()
+
+
+func _on_cell_clicked(cell: Vector2i, _info: Dictionary) -> void:
+	if _dialogue == null or not GameManager.is_state(GameManager.State.EXPLORATION):
+		return
+	if _npcs.has(cell):
+		_talking_to = _npcs[cell]
+		_dialogue.request_talk(_talking_to.get_meta(&"npc_id"))
+		if GameManager.is_state(GameManager.State.EXPLORATION):
+			_talking_to = null
+
+
+func _on_step_taken(unit: Node, cell: Vector2i) -> void:
+	if unit != hero or not GameManager.is_state(GameManager.State.EXPLORATION):
+		return
+	if is_instance_valid(_boss) and _boss.cell == cell:
+		_pending_fight = _boss
+		GameManager.start_boss_encounter()
+	elif _encounters.has(cell):
+		_pending_fight = _encounters[cell]
+		EventBus.encounter_started.emit(EncounterData.slime_default().to_dict())
+
+
+func _on_dialogue_finished(outcome: StringName) -> void:
+	if not is_instance_valid(_talking_to):
+		return
+	var body := _talking_to
+	_talking_to = null
+	match outcome:
+		&"recruit":
+			_npcs.erase(body.cell)
+			party_follow.add_follower(body)
+		&"combat":
+			_pending_fight = body
+
+
+func _on_combat_ended(won: bool) -> void:
+	# On defeat the pending marker stays associated with the encounter across Retry.
+	if not won or not is_instance_valid(_pending_fight):
+		return
+	var body := _pending_fight
+	_pending_fight = null
+	if body == _boss:
+		_boss = null
+	elif _npcs.get(body.cell) == body:
+		_npcs.erase(body.cell)
+	else:
+		_encounters.erase(body.cell)
+	_remove_body(body)
