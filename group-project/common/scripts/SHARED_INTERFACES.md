@@ -22,6 +22,7 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
 | Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
 | CombatManager | UI / combat view | `EventBus.fighters_joined(fighters)` when fighters enter a fight under way, such as a boss's adds, already in `turn_order()` |
+| CombatManager | UI / combat view / visuals | `EventBus.form_changed(actor, form)` when a fighter takes another class sheet mid-fight, such as the boss's next form, for its change animation |
 | Audio #15 | AudioManager | drop files at `res://audio/music/<key>.ogg` / `res://audio/sfx/<key>.ogg` |
 | Anyone adding abilities | AbilityData / CharacterStats | new `.tres` in `combat/abilities/` (cost, dice, stat, range); add it to a preset in `entities/stats/` and set per-dungeon `uses` there |
 | InputController | Everyone | single owner of raw input — subscribe, never read `Input` or add `_input` |
@@ -32,7 +33,9 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 
 Encounter dict keys: `id`, `enemies` (`id`, `name`, `stats` as a `CharacterStats` preset from `entities/stats/`), `is_boss`.
 An enemy entry can also carry `adds`, more enemy entries it calls once, at the end of the turn that drops it to `adds_at`
-(a fraction of its max HP, 0.5 when left out).
+(a fraction of its max HP, 0.5 when left out). An add with `unless_recruited` stays away if the party has that character.
+An enemy entry's `phases` are forms it takes as its HP falls, each `{"below": fraction, "stats": CharacterStats}`, keeping
+its share of HP, rounded up. A blow past several goes straight to the deepest. The boss's are in `EncounterData.boss_stub()`.
 
 Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `pause`,
 `select`, `camera_rotate_*`, `camera_zoom_*`. Bind to the action, never to a keycode, and

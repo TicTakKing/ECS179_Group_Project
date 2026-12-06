@@ -5,5 +5,5 @@
 [resource]
 script = ExtResource("1_lxab5")
 id = &"slime_bash"
-display_name = "Slime Bash"
+display_name = "Bash"
 stat = 1

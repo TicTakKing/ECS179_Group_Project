@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Resource" path="res://combat/abilities/smite.tres" id="2_smite"]
+[ext_resource type="Resource" path="res://combat/abilities/mend.tres" id="3_mend"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_stats"]
+
+[resource]
+script = ExtResource("4_stats")
+display_name = "Healer Form"
+base_hp = 52
+dexterity = 1
+intelligence = 3
+move_range = 3
+armor = 2
+abilities = Array[ExtResource("1_ability")]([ExtResource("2_smite"), ExtResource("3_mend")])
+uses = Dictionary[ExtResource("1_ability"), int]({
+ExtResource("3_mend"): 3
+})
