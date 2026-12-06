@@ -20,11 +20,21 @@
 ## `light()` squared the albedo, dropping the old-prison floor (average sRGB(42, 55, 69))
 ## down to ~1% sun contribution so shadows barely read.
 ##
-## With all three shaders fixed, `common/scenes/game_environment.tres` is tuned to
-## `ambient_light_energy = 0.4` and `tonemap_exposure = 0.9` under filmic tonemapping with
-## cool ambient tint `(0.88, 0.93, 1)`. Near the camera, that places the lit floor around
-## sRGB(55, 75, 98) against sRGB(21, 33, 48) in shadow, keeping the mid-bright palette
-## while giving cast shadows clear contrast without crushing dark texels.
+## With all three shaders fixed, `common/scenes/game_environment.tres` carries the tuning:
+## `ambient_light_energy = 0.28` and `tonemap_exposure = 0.9` under filmic tonemapping, with
+## neutral white ambient. That is above `dev`'s old 0.18 so cast shadows have contrast to
+## read against, and below the 0.4 that shipped in the first draft of #95, which was bright
+## enough that the board lost its dark-dungeon palette.
+##
+## The ambient is deliberately untinted. A cool tint plus depth fog read as one global blue
+## cast rather than as depth, and the fog was doing most of it: `CameraRig.BOOM_LENGTH` is
+## 32 and the board's depth spread under the 45-degree orthographic camera runs about 27 to
+## 37 world units, so fog from 26 to 40 put the entire board inside the ramp. It now starts
+## at 35, past most of the board, so it is a hint at the back edge instead of a wash over
+## all of it. Where the look goes from here is #103, not this file.
+##
+## The `.tres` cannot explain itself: `scene_contract` rejects an unquoted `#` in a `.tscn`
+## or `.tres`, because Godot's parser silently swallows the property after a comment (#66).
 class_name GridRenderer
 extends MeshInstance3D
 
