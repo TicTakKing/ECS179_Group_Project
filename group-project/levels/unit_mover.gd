@@ -233,7 +233,17 @@ func _face(unit: Node, prefix: StringName, direction: Vector2i) -> void:
 	var wanted := StringName("%s_%s" % [prefix, facing])
 	# The sheet may not carry every state at every facing; keep the current animation
 	# rather than clearing the sprite to nothing.
-	if unit.frames != null and unit.frames.has_animation(wanted):
+	if unit.frames == null or not unit.frames.has_animation(wanted):
+		return
+	# Only on a real change. `Billboard.animation`'s setter restarts the animation, and for
+	# a loop that means re-dealing `phase_from_cell` from whatever cell the unit now stands
+	# on. `_step()` faces the unit every cell, so assigning unconditionally re-cut the walk
+	# cycle once per step: walking six cells played frames 5 0 1 | 2 3 4 | 4 5 0 1 instead of
+	# running the cycle through, and the back half of a short walk never showed at all.
+	#
+	# Setting the same name again to replay something is still available to one-shots, which
+	# are assigned directly rather than through here.
+	if unit.animation != wanted:
 		unit.animation = wanted
 
 

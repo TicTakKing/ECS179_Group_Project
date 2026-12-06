@@ -82,8 +82,13 @@ const PHASE_STEPS: int = 64
 ## The cell and not `randf()`: the same cell gives the same frame on every run, so a
 ## screenshot taken twice is the same screenshot. The cell is read when the animation
 ## starts, which for a sprite placed in a scene file is `_ready()` -- the first moment its
-## `cell` is the one the scene gave it rather than the default. A later move does not
-## re-deal the phase, so a walk cycle is not re-cut every step.
+## `cell` is the one the scene gave it rather than the default.
+##
+## A move does not re-deal the phase, but only because the callers do not re-assign
+## `animation` mid-walk: this setter cannot tell "face the other way" from "play it again",
+## so anything that writes the same animation name every step re-cuts the cycle from the new
+## cell. `UnitMover._face()` assigns only on a change for exactly that reason; a new caller
+## that walks a unit has to do the same.
 ##
 ## One-shots ignore it: an attack that began halfway through would miss its own wind-up.
 @export var phase_from_cell: bool = true
