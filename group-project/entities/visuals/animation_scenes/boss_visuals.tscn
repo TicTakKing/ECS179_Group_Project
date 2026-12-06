@@ -1,8 +1,10 @@
 [gd_scene format=3 uid="uid://dlw831yqh6m5h"]
 
-[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/animation_scenes/character_visuals.tscn" id="1_lpyf0"]
 [ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/sprite_sheets/archer_idle.png" id="2_ph61c"]
 [ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/sprite_sheets/archer_attack.png" id="3_5hy6c"]
+[ext_resource type="AnimationLibrary" uid="uid://d0cwf57r2yruc" path="res://entities/visuals/animation_libraries/healer_visuals.res" id="3_n1erc"]
+[ext_resource type="AnimationLibrary" uid="uid://cgatibs06l7f5" path="res://entities/visuals/animation_libraries/hero_visuals.res" id="4_ss8qc"]
+[ext_resource type="AnimationLibrary" uid="uid://djwo2othgvmdo" path="res://entities/visuals/animation_libraries/mage_visuals.res" id="5_4hus8"]
 
 [sub_resource type="Animation" id="Animation_68vqc"]
 resource_name = "archer_RESET_2"
@@ -273,10 +275,13 @@ _data = {
 &"archer_attack_up": SubResource("Animation_0oy1y")
 }
 
-[node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_lpyf0")]
+[node name="CharacterVisuals" unique_id=1160024994]
 
 [node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
 frame = 0
 
 [node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
 libraries/boss_visuals = SubResource("AnimationLibrary_1043f")
+libraries/healer_visuals = ExtResource("3_n1erc")
+libraries/hero_visuals = ExtResource("4_ss8qc")
+libraries/mage_visuals = ExtResource("5_4hus8")

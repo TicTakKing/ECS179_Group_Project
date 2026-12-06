@@ -1,10 +1,10 @@
 [gd_resource type="AnimationLibrary" format=3 uid="uid://5ei4sj00dl7w"]
 
-[ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/sprite_sheets/archer_attack.png" id="2_insk0"]
-[ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/sprite_sheets/archer_death.png" id="3_insk0"]
-[ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/sprite_sheets/archer_hurt.png" id="3_km70r"]
-[ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/sprite_sheets/archer_idle.png" id="4_p2hb7"]
-[ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/sprite_sheets/archer_walk.png" id="5_yombl"]
+[ext_resource type="Texture2D" uid="uid://dcfcawci4b5ar" path="res://common/assets/characters/archer/sprite_sheets/archer_idle.png" id="1_it6xk"]
+[ext_resource type="Texture2D" uid="uid://b3mlu0nbpapfb" path="res://common/assets/characters/archer/sprite_sheets/archer_attack.png" id="2_3yni7"]
+[ext_resource type="Texture2D" uid="uid://dnljsjbf3v7st" path="res://common/assets/characters/archer/sprite_sheets/archer_death.png" id="3_ie7vr"]
+[ext_resource type="Texture2D" uid="uid://dbec82klxbeka" path="res://common/assets/characters/archer/sprite_sheets/archer_hurt.png" id="4_uvk2v"]
+[ext_resource type="Texture2D" uid="uid://b1dnl42vq3pxc" path="res://common/assets/characters/archer/sprite_sheets/archer_walk.png" id="5_r2fx5"]
 
 [sub_resource type="Animation" id="Animation_gpwsw"]
 length = 0.001
@@ -18,7 +18,7 @@ tracks/0/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_p2hb7")]
+"values": [ExtResource("1_it6xk")]
 }
 tracks/1/type = "value"
 tracks/1/imported = false
@@ -82,7 +82,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("2_insk0")]
+"values": [ExtResource("2_3yni7")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -134,7 +134,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("2_insk0")]
+"values": [ExtResource("2_3yni7")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -186,7 +186,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("2_insk0")]
+"values": [ExtResource("2_3yni7")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -238,7 +238,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("2_insk0")]
+"values": [ExtResource("2_3yni7")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -290,7 +290,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_insk0")]
+"values": [ExtResource("3_ie7vr")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -339,10 +339,10 @@ tracks/1/path = NodePath("IsoSprite3D:texture")
 tracks/1/interp = 1
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(0),
-"transitions": PackedFloat32Array(1),
+"times": PackedFloat32Array(),
+"transitions": PackedFloat32Array(),
 "update": 1,
-"values": [ExtResource("3_insk0")]
+"values": []
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -394,7 +394,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_insk0")]
+"values": [ExtResource("3_ie7vr")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -446,7 +446,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_insk0")]
+"values": [ExtResource("3_ie7vr")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -498,7 +498,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_km70r")]
+"values": [ExtResource("4_uvk2v")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -550,7 +550,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_km70r")]
+"values": [ExtResource("4_uvk2v")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -602,7 +602,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_km70r")]
+"values": [ExtResource("4_uvk2v")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -654,7 +654,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("3_km70r")]
+"values": [ExtResource("4_uvk2v")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -707,7 +707,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_p2hb7")]
+"values": [ExtResource("1_it6xk")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -760,7 +760,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_p2hb7")]
+"values": [ExtResource("1_it6xk")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -813,7 +813,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_p2hb7")]
+"values": [ExtResource("1_it6xk")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -866,7 +866,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("4_p2hb7")]
+"values": [ExtResource("1_it6xk")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -919,7 +919,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_yombl")]
+"values": [ExtResource("5_r2fx5")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -972,7 +972,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_yombl")]
+"values": [ExtResource("5_r2fx5")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -1025,7 +1025,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_yombl")]
+"values": [ExtResource("5_r2fx5")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -1078,7 +1078,7 @@ tracks/1/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("5_yombl")]
+"values": [ExtResource("5_r2fx5")]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
