@@ -498,20 +498,23 @@ func _test_player_turn_api() -> void:
 	if hero == null:
 		return
 	var dummy: Character = combat._enemies[0]
-	dummy.cell = hero.cell + Vector2i(0, 3)  # fixed spot, whoever rolled higher initiative
-	_check(not combat.use_ability(SWORD, dummy), "out-of-range attack refused")
 	var start := hero.cell
+	# Use a two-step approach along the party's row, clear of the cover pillar.
+	var attack_cell := start + Vector2i(2, 0)
+	dummy.cell = attack_cell + Vector2i.RIGHT
+	_check(not combat.use_ability(SWORD, dummy), "out-of-range attack refused")
 	_check(combat.turn_status(hero) == combat.TurnStatus.IN_PROGRESS, "the acting fighter shows in progress")
 	_check(combat.turn_order().has(hero) and combat.turn_order().has(dummy), "turn order lists both fighters")
 	_check(combat.why_not(SWORD) == "No target in range" and combat.targets_for(SWORD).is_empty(),
 			"sword greyed out while nobody is in range, got '%s'" % combat.why_not(SWORD))
 	var reach: Dictionary = combat.reachable_cells()
-	_check(reach.has(start + Vector2i(0, 2)) and not reach.has(start) and not reach.has(dummy.cell),
+	_check(reach.has(attack_cell) and not reach.has(start) and not reach.has(dummy.cell),
 			"move range covers open cells but not your own or the enemy's")
 	_check(combat.move_current(start + Vector2i(1, 0)) and combat.can_undo_move(), "a move can be undone")
 	_check(combat.undo_move() and hero.cell == start and hero.moves_left == hero.data.move_range,
 			"undo puts you back and refunds the steps")
-	_check(combat.move_current(hero.cell + Vector2i(0, 2)), "move next to the enemy")
+	_check(combat.move_current(attack_cell) and hero.moves_left == hero.data.move_range - 2,
+			"spend two steps to move next to the enemy")
 	_check(combat.targets_for(SWORD).size() == 1 and combat.targets_for(SWORD)[0] == dummy, "sword targets the adjacent enemy")
 	var hp_before := dummy.data.hp
 	_check(combat.use_ability(SWORD, dummy) and dummy.data.hp < hp_before, "attack after moving")
