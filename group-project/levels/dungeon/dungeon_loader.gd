@@ -41,12 +41,12 @@ func _postprocess(output : Image):
 	as_array = output.get_data().to_color_array()
 	colors_as_array = color_palette.get_data().to_color_array()
 	disjoint_set = DisjointSet.new(area)
-	unify_regions(map_width, area)
+	_unify_regions(map_width, area)
 	
 	shift = []
 	shift.resize(area)
 	shift.fill(0)	
-	mark_shifts(map_width, area)
+	_mark_shifts(map_width, area)
 	
 	features.resize(area)
 	features.fill(0)
@@ -58,6 +58,7 @@ func _postprocess(output : Image):
 		var temp := shuffled_array[i]
 		shuffled_array[i] = shuffled_array[j]
 		shuffled_array[j] = temp
+	
 	for i in range(0, area):
 		var j := shuffled_array[i]
 		var head := disjoint_set.find(j)
@@ -74,55 +75,51 @@ func _postprocess(output : Image):
 			data.walkable_cells.append(Vector2i((i % map_width) + x_offset, (i / map_width) + y_offset))
 	
 	GameManager.load_dungeon(data)
+	_debug_print_output(output)
 
-
-func unify_regions(line : int, area : int):
+func _unify_regions(line : int, area : int):
+	var ext_path_color := colors_as_array[0]
 	for i in range(0, area):
-		var p := as_array[i].is_equal_approx(colors_as_array[0])
-		var q : bool
-		var r : bool
 		var left_edge := (i % line == 0)
 		var right_edge := (i % line == line - 1)
 		var lower_edge := (i + line >= area)
 		if not right_edge:
-			q = as_array[i + 1].is_equal_approx(colors_as_array[0])
-			r = as_array[i].is_equal_approx(as_array[i + 1])
-			if (p or q or r) and not (p and q):
-				disjoint_set.union(i, i + 1)
+			_merge_on_matching_pair(i, i + 1, ext_path_color, as_array[i], as_array[i + 1])
 		elif not lower_edge:
-			q = as_array[i + line].is_equal_approx(colors_as_array[0])
-			r = as_array[i + 1 - line].is_equal_approx(colors_as_array[0])
-			var s := as_array[i + 1].is_equal_approx(colors_as_array[0])
-			if (p and q) and not (r and s):
-				disjoint_set.union(i, i + line)
-			elif (r and s) and not (p and q):
-				disjoint_set.union(i + 1 - line, i + 1)
+			_merge_along_edge(i, i + line, i + 1 - line, i + 1, ext_path_color)
+		
 		if not lower_edge:
-			q = as_array[i + line].is_equal_approx(colors_as_array[0])
-			r = as_array[i].is_equal_approx(as_array[i + line])
-			if (p or q or r) and not (p and q):
-				disjoint_set.union(i, i + line)
+			_merge_on_matching_pair(i, i + line, ext_path_color, as_array[i], as_array[i + line])
 		elif not right_edge:
-			q = as_array[i + 1].is_equal_approx(colors_as_array[0])
-			r = as_array[i + line - area].is_equal_approx(colors_as_array[0])
-			var s := as_array[i + line + 1 - area].is_equal_approx(colors_as_array[0])
-			if (p and q) and not (r and s):
-				disjoint_set.union(i, i + 1)
-			elif (r and s) and not (p and q):
-				disjoint_set.union(i + line - area, i + line + 1 - area)
+			_merge_along_edge(i, i + 1, i + line - area, i + line + 1 - area, ext_path_color)
+		
 		if not lower_edge and not right_edge:
-			q = as_array[i + line + 1].is_equal_approx(colors_as_array[0])
-			r = as_array[i].is_equal_approx(as_array[i + line + 1])
-			if (p or q or r) and not (p and q):
-				disjoint_set.union(i, i + line + 1)
+			_merge_on_matching_pair(i, i + line + 1, ext_path_color, as_array[i], as_array[i + line + 1])
+		
 		if not lower_edge and not left_edge:
-			q = as_array[i + line - 1].is_equal_approx(colors_as_array[0])
-			r = as_array[i].is_equal_approx(as_array[i + line - 1])
-			if (p or q or r) and not (p and q):
-				disjoint_set.union(i, i + line - 1)
+			_merge_on_matching_pair(i, i + line - 1, ext_path_color, as_array[i], as_array[i + line - 1])
 
 
-func mark_shifts(line, area):
+func _merge_on_matching_pair(u : int, v : int, c1 : Color, c2 : Color, c3 : Color):
+	var p := c1.is_equal_approx(c2)
+	var q := c2.is_equal_approx(c3)
+	var r := c3.is_equal_approx(c1)
+	if (p or q or r) and not (p and q):
+		disjoint_set.union(u, v)
+
+
+func _merge_along_edge(u1 : int, v1 : int, u2 : int, v2 : int, c : Color):
+	var p := as_array[u1].is_equal_approx(c)
+	var q := as_array[v1].is_equal_approx(c)
+	var r := as_array[u2].is_equal_approx(c)
+	var s := as_array[v2].is_equal_approx(c)
+	if (p and q) and not (r and s):
+		disjoint_set.union(u1, v1)
+	elif (r and s) and not (p and q):
+		disjoint_set.union(u2, v2)
+
+
+func _mark_shifts(line, area):
 	for i in range(0, line) :
 		shift[disjoint_set.find(line * i)] |= 1
 		shift[disjoint_set.find(i)] |= 2
@@ -141,6 +138,7 @@ func mark_shifts(line, area):
 				shift[head] |= shift[disjoint_set.find(i + 1)] & 10
 			if shift[head] & 5 == 0:
 				shift[head] |= shift[disjoint_set.find(i + 1)] & 5
+
 
 func _debug_print_output(output : Image):
 	var test_out := Sprite3D.new()
