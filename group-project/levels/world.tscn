@@ -80,7 +80,9 @@ tile_controller = NodePath("../TileController")
 script = ExtResource("8_687qm")
 template = ExtResource("9_re8x6")
 color_palette = ExtResource("10_re8x6")
-generation_seed = 123456
+generation_seed = 1
+map_width = 48
+map_height = 48
 metadata/_custom_type_script = "uid://byjcy0apourf4"
 
 [node name="WFCProcessor" type="Node" parent="DungeonLoader" unique_id=786851327]
