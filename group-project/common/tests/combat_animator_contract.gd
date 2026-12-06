@@ -48,6 +48,7 @@ func _ready() -> void:
 	await _check_ability_interrupted_by_hurt_and_death()
 	await _check_stalled_attack()
 	await _check_fighters_joined()
+	await _check_boss_form_art()
 	await _check_abort_on_end_leave_pause_and_undo()
 	await _check_actor_freed_mid_walk()
 	_finish()
@@ -645,6 +646,34 @@ func _check_fighters_joined() -> void:
 	var swung := await _wait_until(func() -> bool: return not animator.is_playing(), 2000)
 	_expect(swung and hits.has(add), "a late joiner's attack lands hit_landed")
 
+	await _teardown_harness(harness)
+
+
+func _check_boss_form_art() -> void:
+	print("-- boss forms replace the artwork on the same fighter")
+	var harness := _make_harness()
+	var root := harness["root"] as Node3D
+	var def: CharacterDefinition = EncounterData.boss_stub().enemies[0]["character"]
+	var boss := _make_actor(root, def.id, def.display_name, def.stats, def.visual, Vector2i(1, 3), false)
+	var data := boss.data
+	boss.face(Vector2i.LEFT)
+	_expect(boss.visuals.scene_file_path.ends_with("/hero_visuals.tscn"), "fighter form starts in fighter art")
+	var phases: Array = EncounterData.boss_stub().enemies[0]["phases"]
+	var expected_art: Array[String] = ["archer_visuals.tscn", "mage_visuals.tscn", "healer_visuals.tscn"]
+	for i in phases.size():
+		var form: CharacterStats = phases[i]["stats"]
+		var previous := boss.visuals
+		boss.data.hp = floori(boss.data.max_hp * 0.5)
+		var expected_hp := ceili(float(boss.data.hp) / boss.data.max_hp * form.max_hp())
+		boss.take_form(form)
+		_expect(boss.visuals != previous and boss.visuals.scene_file_path.ends_with(expected_art[i]),
+			"%s uses its own artwork" % form.display_name)
+		_expect(not previous.is_inside_tree() and boss.visuals.is_inside_tree(),
+			"only the new form's art stays in the scene")
+		_expect(boss.visuals.state == &"idle" and boss.visuals.facing == &"left",
+			"the new form idles while preserving facing")
+		_expect(boss.data == data and boss.data.hp == expected_hp and boss.cell == Vector2i(1, 3)
+			and not boss.is_player_side, "the boss keeps its identity, cell, side and HP share")
 	await _teardown_harness(harness)
 
 

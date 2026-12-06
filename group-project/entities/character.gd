@@ -46,7 +46,7 @@ var initiative: int = 0
 var has_action: bool = false
 var has_bonus_action: bool = false
 var moves_left: int = 0
-## The look, made from `data.visual` by setup(). Only listens to this node.
+## The attached scene that draws and animates this fighter.
 var visuals: CharacterVisuals
 
 func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_side: bool = true) -> void:
@@ -169,7 +169,11 @@ func heal(amount: int) -> void:
 func take_form(form: CharacterStats) -> void:
 	if data == null:
 		return
+	var previous_stats := data.stats
 	data.take_form(form)
+	if data.stats != previous_stats and data.stats.form_visual != null:
+		var facing := visuals.facing if is_instance_valid(visuals) else &"down"
+		_mount_visual(data.stats.form_visual, facing)
 	hp_changed.emit(data.hp, data.max_hp)
 
 
@@ -196,9 +200,10 @@ func pay(cost: AbilityData.Cost) -> void:
 		has_bonus_action = false
 	
 
-func _mount_visual(scene: PackedScene) -> void:
+func _mount_visual(scene: PackedScene, facing: StringName = &"down") -> void:
 	if visuals != null:
 		visuals.queue_free()
+		remove_child(visuals)
 		visuals = null
 	if scene == null:
 		push_warning("Character %s has no visual: set `visual` on its CharacterDefinition" % name)
@@ -209,5 +214,6 @@ func _mount_visual(scene: PackedScene) -> void:
 		push_error("Character %s: visual scene root must be a CharacterVisuals" % name)
 		node.free()
 		return
+	visuals.play(&"idle", facing)
 	add_child(visuals)
 	visuals.bind(self)

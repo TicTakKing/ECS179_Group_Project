@@ -33,6 +33,8 @@ const STAT_LABELS := {
 @export var uses: Dictionary[AbilityData, int] = {}
 ## How a fighter of this class weighs its options when the AI plays it, null for the shared default
 @export var ai_profile: AIProfile
+## Artwork to mount when a fighter takes this form mid-battle.
+@export var form_visual: PackedScene
 
 
 func max_hp() -> int:
