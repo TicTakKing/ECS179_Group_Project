@@ -162,7 +162,7 @@ flowchart TB
       DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>per-party-member exploration walks and route notices"]
+      UM["UnitMover<br/>Estragon’s exploration walks and route notices"]
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
       GUIDE["EncounterGuidance<br/>recruitment prompt and depth-tested floor arrows"]
@@ -297,7 +297,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `4b9783e` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `0ef98e4` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

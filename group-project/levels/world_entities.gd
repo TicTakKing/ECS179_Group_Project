@@ -42,7 +42,7 @@ func _ready() -> void:
 	for child in tiles.characters.get_children():
 		if child is ExplorationCharacter:
 			child.add_child(ActorShadow.new())
-	_label_body(hero, StringName(PartyManager.HERO.display_name), TurnOrderBar.ALLY_COLOR)
+	_label_body(hero, "%s (You)" % PartyManager.HERO.display_name, TurnOrderBar.ALLY_COLOR)
 	EventBus.grid_ready.connect(_on_grid_ready)
 	EventBus.cell_clicked.connect(_on_cell_clicked)
 	EventBus.dialogue_finished.connect(_on_dialogue_finished)
@@ -130,17 +130,17 @@ func _ally_availability() -> Dictionary[Vector2i, bool]:
 	var availability: Dictionary[Vector2i, bool] = {}
 	for ally in party_follow.followers:
 		if is_instance_valid(ally):
-			availability[ally.cell] = not mover.is_walking(ally) and not mover.is_stepping(ally)
+			availability[ally.cell] = not mover.is_stepping(ally)
 	return availability
 
 
 func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
-	var gogo_selected := mover.selected() == hero
+	var hero_selected := mover.selected() == hero
 	var all_recruited := TUTORIAL_ALLIES.all(func(id: StringName) -> bool: return _party_has(id))
-	if not gogo_selected or not all_recruited:
+	if not hero_selected or not all_recruited:
 		var steps := PackedStringArray()
-		if not gogo_selected:
-			steps.append("Select %s to follow the trail." % PartyManager.HERO.display_name)
+		if not hero_selected:
+			steps.append("Select %s (You) to follow the trail." % PartyManager.HERO.display_name)
 		if not all_recruited and not _npcs.is_empty():
 			steps.append("Talk to nearby adventurers.\nInvite all three to join to reveal the trail.")
 		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps))
@@ -317,13 +317,13 @@ func _spawn_body(label: StringName, cell: Vector2i,
 	if label == &"Encounter" or label == &"Boss":
 		_label_body(body, &"Fight" if label == &"Encounter" else label, TurnOrderBar.ENEMY_COLOR)
 	else:
-		_label_body(body, label)
+		_label_body(body, String(label).capitalize())
 	return body
 
 
-func _label_body(body: ExplorationCharacter, label: StringName, color: Color = Color.WHITE) -> void:
+func _label_body(body: ExplorationCharacter, label: String, color: Color = Color.WHITE) -> void:
 	var title := Label.new()
-	title.text = String(label).capitalize()
+	title.text = label
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.theme_type_variation = &"WorldLabel"
 	title.add_theme_color_override(&"font_color", color)

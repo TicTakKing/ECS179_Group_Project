@@ -172,9 +172,9 @@ func run() -> void:
 		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
 	_check_class_art(world_entities._boss, "m_enemy")
 	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
-	_expect(world_entities._labels[hero].text == hero_name and fight_label.text == "Fight",
+	_expect(world_entities._labels[hero].text == "%s (You)" % hero_name and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
-	await _check_concurrent_party_input(mover, hero, party_follow.followers)
+	await _check_leader_only_input(mover, hero, party_follow.followers)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
 
@@ -261,7 +261,7 @@ func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
 				"%s up-facing idle frame %d contains artwork" % [body.name, index])
 
 
-func _check_concurrent_party_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:
+func _check_leader_only_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:
 	if followers.size() != 2:
 		return
 	var ally := followers[0] as ExplorationCharacter
@@ -274,18 +274,17 @@ func _check_concurrent_party_input(mover: UnitMover, hero: ExplorationCharacter,
 	_click_visible_cell(Vector2i(3, 2))
 	await get_tree().process_frame
 	_click_visible_cell(ally.cell)
-	_click_visible_cell(Vector2i(6, 2))
 	await get_tree().process_frame
-	_expect(mover.selected() == ally and mover.is_walking(hero) and mover.is_walking(ally),
-		"mouse input selects and moves an ally during the hero's walk")
-	while mover.is_walking(hero) or mover.is_walking(ally):
+	_expect(mover.selected() == hero and mover.is_walking(hero) and not mover.is_walking(ally),
+		"clicking a recruited ally keeps the hero selected and walking")
+	while mover.is_walking(hero):
 		await get_tree().process_frame
 		if hero.cell == ally.cell or hero.cell == other.cell or ally.cell == other.cell:
-			_expect(false, "the party never shares a cell during concurrent walks")
+			_expect(false, "the party never shares a cell while following the hero")
 			break
 	await get_tree().create_timer(mover.seconds_per_step * 2).timeout
-	_expect(hero.cell == Vector2i(3, 2) and ally.cell == Vector2i(6, 2),
-		"both commands reach their destinations without overlap")
+	_expect(hero.cell == Vector2i(3, 2) and ally.cell != Vector2i(5, 2),
+		"the hero reaches the clicked destination and the ally follows automatically")
 	mover.seconds_per_step = speed
 
 
