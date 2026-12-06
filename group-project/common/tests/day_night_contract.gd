@@ -51,6 +51,14 @@ func _ready() -> void:
 		and not night_fog.is_equal_approx(noon_fog)
 		and combat_environment.environment.fog_light_color.is_equal_approx(night_fog),
 		"fog shifts from warm twilight to cool night in both branches")
+	var can_read_shader_globals := DisplayServer.get_name() != "headless"
+	_expect(ProjectSettings.has_setting("shader_globals/dungeon_sprite_fog"),
+		"projected actors declare a shared fog parameter")
+	if can_read_shader_globals:
+		var night_haze: Variant = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SPRITE_FOG_PARAMETER)
+		_expect(night_haze is Vector4 and night_haze.is_equal_approx(
+			Vector4(night_fog.r, night_fog.g, night_fog.b, world_environment.environment.fog_density)),
+			"projected actors receive the dungeon's fog tint and strength")
 	_expect(GameManager.request_pause(), "combat pauses")
 	cycle._process(30.0)
 	_expect(is_equal_approx(cycle.elapsed, 135.0), "pause holds the clock still")
@@ -83,6 +91,11 @@ func _ready() -> void:
 	GameManager.change_state(GameManager.State.MAIN_MENU)
 	_expect(is_zero_approx(cycle.elapsed) and not cycle.preview_enabled,
 		"returning to title resets the clock and preview")
+	main.queue_free()
+	await get_tree().process_frame
+	if can_read_shader_globals:
+		_expect(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SPRITE_FOG_PARAMETER)
+			== Vector4.ZERO, "freeing the current run clears the shared sprite fog")
 
 	print("day/night contract: %d failures" % failures)
 	get_tree().quit(1 if failures else 0)

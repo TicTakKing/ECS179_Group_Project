@@ -244,14 +244,13 @@ func _check_scene_wiring() -> void:
 	add_child(world)
 	await get_tree().process_frame
 	var environment := (world.get_node(^"WorldLighting") as WorldEnvironment).environment
-	var camera_depth := CameraRig.BOOM_LENGTH
-	var depth_per_cell := IsoMetrics.CELL * cos(deg_to_rad(IsoMetrics.PITCH_DEG))
+	# Finishing the ramp near the camera keeps the orthographic board evenly hazy.
 	_expect(
 		environment.fog_enabled and environment.fog_mode == Environment.FOG_MODE_DEPTH
-		and environment.fog_depth_begin > camera_depth
-		and environment.fog_depth_end <= camera_depth + 8.0 * depth_per_cell
-		and environment.fog_density >= 0.35,
-		"depth fog leaves the focus clear and reaches visible density within eight floor cells"
+		and is_zero_approx(environment.fog_depth_begin)
+		and is_equal_approx(environment.fog_depth_end, IsoMetrics.CELL)
+		and environment.fog_density >= 0.15 and environment.fog_density <= 0.25,
+		"depth fog reaches a light, uniform haze before the dungeon board"
 	)
 	var hero := world.get_node(^"Characters/Hero") as ExplorationCharacter
 	var hero_shadow := hero.get_node_or_null(^"ActorShadow") as ActorShadow
@@ -444,8 +443,8 @@ func _check_depth_fog() -> void:
 	var foggy := vp.get_texture().get_image()
 	var near_delta := _color_difference(clear.get_pixel(64, 96), foggy.get_pixel(64, 96))
 	var far_delta := _color_difference(clear.get_pixel(64, 20), foggy.get_pixel(64, 20))
-	_expect(far_delta > near_delta + 0.05,
-		"fog changes distant floor more than nearby floor (%.3f vs %.3f)" % [far_delta, near_delta])
+	_expect(near_delta > 0.03 and far_delta > 0.03 and absf(far_delta - near_delta) < 0.03,
+		"fog changes both nearby and distant floor by a similar amount (%.3f vs %.3f)" % [near_delta, far_delta])
 	vp.queue_free()
 	await get_tree().process_frame
 

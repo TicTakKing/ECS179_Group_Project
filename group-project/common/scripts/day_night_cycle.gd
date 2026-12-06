@@ -4,6 +4,7 @@ extends Node
 const CYCLE_SECONDS := 180.0
 const PREVIEW_CYCLE_SECONDS := 10.0
 const LIGHT_UPDATE_SECONDS := 0.15
+const SPRITE_FOG_PARAMETER := &"dungeon_sprite_fog"
 
 # RGB temperatures apply with the Compatibility renderer's default (nonphysical) lights.
 const LIGHT_COLORS := [
@@ -14,6 +15,8 @@ const NIGHT_AMBIENT := Color("#a9beff")
 const DAY_FOG := Color("#74869c")
 const NIGHT_FOG := Color("#36486e")
 const TWILIGHT_FOG := Color("#846957")
+
+static var _sprite_fog_owner: DayNightCycle
 
 @export var world_light: DirectionalLight3D
 @export var combat_light: DirectionalLight3D
@@ -32,7 +35,14 @@ func _ready() -> void:
 	world_environment.environment = _environment
 	combat_environment.environment = _environment
 	EventBus.state_changed.connect(_on_state_changed)
+	_sprite_fog_owner = self
 	_apply_lighting()
+
+
+func _exit_tree() -> void:
+	if _sprite_fog_owner == self:
+		RenderingServer.global_shader_parameter_set(SPRITE_FOG_PARAMETER, Vector4.ZERO)
+		_sprite_fog_owner = null
 
 
 func _process(delta: float) -> void:
@@ -75,6 +85,11 @@ func _apply_lighting() -> void:
 	var twilight := 1.0 - absf(daylight * 2.0 - 1.0)
 	_environment.fog_light_color = NIGHT_FOG.lerp(DAY_FOG, daylight).lerp(
 		TWILIGHT_FOG, twilight * twilight)
+	if _sprite_fog_owner == self:
+		var haze := _environment.fog_light_color
+		var amount := _environment.fog_density if _environment.fog_enabled else 0.0
+		RenderingServer.global_shader_parameter_set(
+			SPRITE_FOG_PARAMETER, Vector4(haze.r, haze.g, haze.b, amount))
 
 
 func _apply_light(

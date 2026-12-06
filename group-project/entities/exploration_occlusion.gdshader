@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+global uniform vec4 dungeon_sprite_fog;
+
 uniform int wall_count;
 uniform vec3 wall_cells[25];
 uniform float half_cell = 0.5;
@@ -39,4 +41,5 @@ void fragment() {
 			discard;
 		}
 	}
+	COLOR.rgb = mix(COLOR.rgb, dungeon_sprite_fog.rgb, dungeon_sprite_fog.a);
 }
