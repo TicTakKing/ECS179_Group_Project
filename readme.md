@@ -35,7 +35,8 @@ is, and how to get to the rest.
   for 2D and the implementation went 3D, so several of the classes in its Figure 1 landed
   under other names or not at all.
 - Local Web build: run [`./play-web.sh`](play-web.sh) from the repository root on macOS.
-  It exports the current checkout, serves it at `http://127.0.0.1:8061/`, and opens Firefox.
+  It exports the current `HEAD` commit, serves it at `http://127.0.0.1:8061/`, and opens
+  Firefox. Staged and unstaged edits are left out.
   Press Ctrl+C to stop the server.
 - Published Web build: Coen King is handling the itch.io upload in issue #47. The project
   needs itch.io's SharedArrayBuffer setting for the threaded build.

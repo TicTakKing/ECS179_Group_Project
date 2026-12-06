@@ -4,6 +4,8 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 godot='/Applications/Godot.app/Contents/MacOS/Godot'
 port="${GOGO_WEB_PORT:-8061}"
+cd "$repo_dir"
+commit="$(git rev-parse --verify HEAD)"
 
 if [[ ! -x "$godot" ]]; then
     printf 'Godot was not found at %s\n' "$godot" >&2
@@ -17,9 +19,10 @@ fi
 temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/gogo-web.XXXXXXXX")"
 trap 'rm -rf -- "$temp_dir"' EXIT
 mkdir -p "$temp_dir/project" "$temp_dir/site"
-/usr/bin/rsync -a --exclude='/.godot/' "$repo_dir/group-project/" "$temp_dir/project/"
+git archive --format=tar --output="$temp_dir/project.tar" "$commit" group-project
+/usr/bin/tar -xf "$temp_dir/project.tar" -C "$temp_dir/project" --strip-components=1
 
-printf 'Building Gogo for the Web...\n'
+printf 'Building Gogo for the Web from commit %.12s...\n' "$commit"
 if ! "$godot" --headless --path "$temp_dir/project" --editor --import >"$temp_dir/import.log" 2>&1; then
     cat "$temp_dir/import.log" >&2
     exit 1
