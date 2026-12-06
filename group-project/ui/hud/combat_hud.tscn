@@ -87,3 +87,22 @@ script = ExtResource("4_ability_bar")
 layout_mode = 2
 theme_type_variation = &"EndTurnButton"
 text = "End turn"
+
+[node name="HoverInfo" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -80.0
+offset_top = 47.0
+offset_right = 80.0
+offset_bottom = 75.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="Label" type="Label" parent="HoverInfo"]
+layout_mode = 2
+theme_type_variation = &"Figures"
+horizontal_alignment = 1
+mouse_filter = 2

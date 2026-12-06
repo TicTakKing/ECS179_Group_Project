@@ -17,7 +17,9 @@ func _ready() -> void:
 	await _check_occupants()
 	_check_dungeon_data()
 	_check_pathfinder()
+	_check_overlay()
 	await _check_world()
+	await _check_cursor_state_gate()
 	Pathfinder.set_grid(null)
 	if _failures == 0:
 		print("grid contract: all checks passed")
@@ -153,6 +155,50 @@ func _check_pathfinder() -> void:
 			"terrain changes reach the pathfinder")
 
 
+func _check_overlay() -> void:
+	print("-- overlay")
+	var grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	grid.set_terrain(Vector2i(2, 2), TileType.Id.WALL)
+	var layers: Array[Dictionary] = [
+		{"cells": [Vector2i(0, 0), Vector2i(1, 0)] as Array[Vector2i], "color": Color.BLUE},
+		{"cells": [Vector2i(1, 0), Vector2i(2, 2)] as Array[Vector2i], "color": Color.RED},
+	]
+	var mesh := GridOverlay.build_mesh(grid, layers)
+	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_expect(vertices.size() == 4 * 6, "one quad per highlighted cell, a cell in two layers drawn twice")
+	var colors: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	_expect(colors[0] == Color.BLUE and colors[-1] == Color.RED, "layers draw in order, later on top")
+	var top := -INF
+	for v: Vector3 in vertices:
+		top = maxf(top, v.y)
+	_expect(is_equal_approx(top, IsoMetrics.CELL + GridOverlay.LIFT), "a wall's highlight sits on top of the wall")
+	_expect(GridOverlay.build_mesh(grid, [] as Array[Dictionary]) == null, "nothing highlighted, no mesh")
+
+	var overlay := GridOverlay.new()
+	add_child(overlay)
+	overlay.model = grid
+	# Higher priority must draw last even when added first.
+	overlay.show_cells(&"hover", [Vector2i(0, 0)] as Array[Vector2i], Color.RED, 30)
+	overlay.show_cells(&"reach", [Vector2i(0, 0)] as Array[Vector2i], Color.BLUE, 0)
+	overlay.rebuild()
+	var ordered_colors: PackedColorArray = overlay.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	_expect(
+		overlay.mesh != null
+		and overlay.has_layer(&"reach")
+		and overlay.layer_cells(&"reach") == ([Vector2i(0, 0)] as Array[Vector2i])
+		and ordered_colors[0] == Color.BLUE
+		and ordered_colors[-1] == Color.RED,
+		"priority keeps later layers on top regardless of call order"
+	)
+	overlay.clear(&"hover")
+	overlay.rebuild()
+	_expect(not overlay.has_layer(&"hover") and overlay.has_layer(&"reach"), "clear removes only the named layer")
+	overlay.clear_all()
+	overlay.rebuild()
+	_expect(overlay.mesh == null and not overlay.has_layer(&"reach"), "clear_all empties it")
+	overlay.queue_free()
+
+
 func _is_valid_route(grid: GridModel, path: Array[Vector2i], start: Vector2i, goal: Vector2i) -> bool:
 	if path.is_empty() or path[0] != start or path[-1] != goal:
 		return false
@@ -216,4 +262,61 @@ func _check_world() -> void:
 	GameManager.current_dungeon = null
 	input.queue_free()
 	world.queue_free()
+	await get_tree().process_frame
+
+
+func _check_cursor_state_gate() -> void:
+	print("-- cursor active_state gate")
+	var tiles := TileController.new()
+	var cursor := CellCursor.new()
+	cursor.tile_controller = tiles
+	cursor.log_clicks = false
+	cursor.active_state = GameManager.State.COMBAT
+	var input := InputController.new()
+	add_child(tiles)
+	add_child(cursor)
+	add_child(input)
+	tiles.set_model(GridModel.new(Rect2i(0, 0, 4, 4)))
+	cursor.bind_input(input)
+
+	var hovered: Array[Vector2i] = []
+	var cleared := [0]
+	var clicked: Array[Vector2i] = []
+	var on_hover := func(cell: Vector2i, _info: Dictionary) -> void: hovered.append(cell)
+	var on_clear := func() -> void: cleared[0] += 1
+	var on_click := func(cell: Vector2i, _info: Dictionary) -> void: clicked.append(cell)
+	EventBus.cell_hovered.connect(on_hover)
+	EventBus.cell_hover_cleared.connect(on_clear)
+	EventBus.cell_clicked.connect(on_click)
+
+	# Outside active_state (currently EXPLORATION), all input signals are ignored even with a grid.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(hovered.is_empty() and cleared[0] == 0 and clicked.is_empty(),
+			"cursor ignores hover, hover_cleared, and click outside active_state even when a grid is present")
+
+	# Inside active_state (COMBAT), hover, hover_cleared, and click emit normally.
+	GameManager.change_state(GameManager.State.COMBAT)
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(2, 2))
+	_expect(hovered == ([Vector2i(1, 1)] as Array[Vector2i])
+			and cleared[0] == 1
+			and clicked == ([Vector2i(2, 2)] as Array[Vector2i]),
+			"cursor emits hover, hover_cleared, and click inside active_state")
+
+	# Leaving active_state clears active hover via state_changed, and ignores subsequent hover_cleared.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	_expect(cleared[0] == 2, "leaving active_state clears active hover")
+	input.hover_cleared.emit()
+	_expect(cleared[0] == 2, "hover_cleared after leaving active_state is ignored")
+
+	EventBus.cell_hovered.disconnect(on_hover)
+	EventBus.cell_hover_cleared.disconnect(on_clear)
+	EventBus.cell_clicked.disconnect(on_click)
+	input.queue_free()
+	cursor.queue_free()
+	tiles.queue_free()
 	await get_tree().process_frame

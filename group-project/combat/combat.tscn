@@ -1,6 +1,67 @@
-[gd_scene load_steps=2 format=3 uid="uid://fdiaqlicm176"]
+[gd_scene format=3 uid="uid://fdiaqlicm176"]
 
 [ext_resource type="Script" path="res://combat/combat_manager.gd" id="1_combat"]
+[ext_resource type="Script" uid="uid://dq3ax5lpps1ei" path="res://levels/camera_rig.gd" id="2_camera"]
+[ext_resource type="Script" path="res://levels/grid/grid_renderer.gd" id="3_grid"]
+[ext_resource type="Script" path="res://combat/battlefield.gd" id="4_battlefield"]
+[ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="5_cursor"]
+[ext_resource type="Script" path="res://combat/combat_view.gd" id="6_view"]
+[ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="7_overlay"]
+[ext_resource type="Script" path="res://combat/hit_feedback.gd" id="8_hit_feedback"]
+
+[sub_resource type="Environment" id="Environment_combat"]
+background_mode = 1
+background_color = Color(0.03, 0.035, 0.03, 1.0)
+tonemap_mode = 0
+ambient_light_source = 2
+ambient_light_color = Color(1, 1, 1, 1)
+ambient_light_energy = 0.18
 
 [node name="Combat" type="Node3D"]
 script = ExtResource("1_combat")
+auto_play_party = false
+
+[node name="CombatLighting" type="WorldEnvironment" parent="." unique_id=3198472610]
+environment = SubResource("Environment_combat")
+
+[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472611]
+rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+shadow_enabled = true
+shadow_bias = 0.3
+shadow_normal_bias = 2.0
+directional_shadow_mode = 0
+directional_shadow_max_distance = 64.0
+
+[node name="CameraRig" type="Node3D" parent="." unique_id=412764478]
+script = ExtResource("2_camera")
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=277084583]
+
+[node name="GridRenderer" type="MeshInstance3D" parent="." unique_id=1900100211]
+script = ExtResource("3_grid")
+
+[node name="GridOverlay" type="MeshInstance3D" parent="." unique_id=1900100212]
+script = ExtResource("7_overlay")
+
+[node name="Battlefield" type="Node" parent="." node_paths=PackedStringArray("renderer") unique_id=137734510]
+script = ExtResource("4_battlefield")
+renderer = NodePath("../GridRenderer")
+
+[node name="CellCursor" type="Node" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734511]
+script = ExtResource("5_cursor")
+tile_controller = NodePath("../Battlefield")
+log_clicks = false
+active_state = 3
+
+[node name="CombatView" type="Node" parent="." node_paths=PackedStringArray("rig", "battlefield", "overlay", "cursor", "fighters") unique_id=137734512]
+script = ExtResource("6_view")
+rig = NodePath("../CameraRig")
+battlefield = NodePath("../Battlefield")
+overlay = NodePath("../GridOverlay")
+cursor = NodePath("../CellCursor")
+fighters = NodePath("..")
+
+[node name="HitFeedback" type="Node" parent="." node_paths=PackedStringArray("fighters", "camera_rig") unique_id=137734513]
+script = ExtResource("8_hit_feedback")
+fighters = NodePath("..")
+camera_rig = NodePath("../CameraRig")

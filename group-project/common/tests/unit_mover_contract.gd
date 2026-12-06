@@ -15,6 +15,7 @@ extends Node
 
 const MoverScript := preload("res://levels/unit_mover.gd")
 const BillboardScript := preload("res://entities/billboard.gd")
+const CharacterScript := preload("res://entities/character.gd")
 
 var _failures: PackedStringArray = []
 var _grid: GridModel = null
@@ -39,7 +40,9 @@ func _ready() -> void:
 	await _check_selection_gesture()
 	await _check_context_gating()
 	await _check_pause_round_trip()
-	await _check_combat_mark_does_not_escape()
+	await _check_combat_turns_do_not_reach_the_world()
+	_check_the_step_speed_is_shared()
+	await _check_a_step_is_one_cell_at_a_time()
 	await _check_input_is_released()
 	if _failures.is_empty():
 		print("unit mover contract: OK")
@@ -233,18 +236,37 @@ func _check_context_gating() -> void:
 		_enter(GameManager.State.EXPLORATION)
 
 
-## Combat marks whoever is acting, through `turn_started`. That mark is combat's, and it
-## must not ride back out into the world on the cell the fight left the actor standing on.
-func _check_combat_mark_does_not_escape() -> void:
+## A fight's turns are not this node's business (#68). This marker is under `World`, which
+## `Main` hides and process-disables for the length of a fight, so marking the combat actor
+## here marked it where nobody could see it -- and the mark then rode back out into the
+## world on the cell the fight left the actor standing on, a unit nobody had picked, marked
+## on the hub. `CombatView` lights the acting fighter's cell on the battlefield overlay
+## instead, which `combat_view_contract.gd` checks.
+func _check_combat_turns_do_not_reach_the_world() -> void:
 	_enter(GameManager.State.COMBAT)
 	EventBus.turn_started.emit(_units["other"])
 	await get_tree().process_frame
-	if _mover.selected() != _units["other"]:
-		_fail("combat's actor was not marked")
+	if _mover.selected() != null:
+		_fail("a combat turn marked %s in the world" % _mover.selected())
 	_enter(GameManager.State.EXPLORATION)
 	await get_tree().process_frame
 	if _mover.selected() != null:
-		_fail("combat's mark followed the actor out into exploration")
+		_fail("a combat turn left a mark behind in exploration")
+
+
+## The step speed is agreed in one place, so the hub and a fight walk at the same pace
+## (#68). A second default that drifted is what this is here to catch.
+func _check_the_step_speed_is_shared() -> void:
+	var fresh: UnitMover = MoverScript.new()
+	if not is_equal_approx(fresh.seconds_per_step, CellStep.SECONDS_PER_STEP):
+		_fail("a new mover steps at %.3fs, not CellStep's %.3fs"
+				% [fresh.seconds_per_step, CellStep.SECONDS_PER_STEP])
+	fresh.free()
+	var fighter: Character = CharacterScript.new()
+	if not is_equal_approx(fighter.seconds_per_step, CellStep.SECONDS_PER_STEP):
+		_fail("a new character steps at %.3fs, not CellStep's %.3fs"
+				% [fighter.seconds_per_step, CellStep.SECONDS_PER_STEP])
+	fighter.free()
 
 
 ## A pause is two state changes, not one. The selection is meant to outlive it, and
@@ -296,6 +318,35 @@ func _check_input_is_released() -> void:
 	if _input.is_locked():
 		_fail("input was still held after a walk was abandoned by a context change")
 	_enter(GameManager.State.EXPLORATION)
+
+
+## `CellStep` is the one copy of the per-cell step both movers go through (#68), so what
+## the mover's steps are built on is worth asserting on its own: the cell is written at
+## once, the artwork is rewound to where it was, and the tween is what carries it across.
+##
+## Paired with the mutations that would break it: a helper that skipped the rewind would
+## leave the unit placed on arrival and fail the third check, and one that tweened a step
+## that does not move would hand back a tween for a facing change and fail the last.
+func _check_a_step_is_one_cell_at_a_time() -> void:
+	var unit: Node = _units["other"]
+	_grid.remove_occupant(unit)
+	unit.cell = Vector2i(8, 8)
+	var start: Vector3 = unit.position
+	var tween := CellStep.start(unit as Node3D, Vector2i(8, 7), 0.2)
+	if tween == null:
+		_fail("a step onto a neighbouring cell handed back no tween to await")
+		return
+	if unit.cell != Vector2i(8, 7):
+		_fail("the cell was not written before the tween: %s" % unit.cell)
+	if not unit.position.is_equal_approx(start):
+		_fail("the artwork was not rewound to %s, so the step is a teleport" % start)
+	await tween.finished
+	var want := IsoMetrics.cell_to_world(Vector2i(8, 7))
+	if unit.position.distance_to(want) > 0.001:
+		_fail("the step ended at %s, not on cell (8, 7)" % unit.position)
+	# A step that does not move is a facing change and has nothing to wait on.
+	if CellStep.start(unit as Node3D, Vector2i(8, 7), 0.2) != null:
+		_fail("a step onto the cell the unit is already on handed back a tween")
 
 
 ## Walks the hero to `cell` and waits for it to land, answering false if the walk was

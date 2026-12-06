@@ -34,6 +34,9 @@ const STRETCH: float = 1.4142135623730951
 ## `Camera3D.KEEP_WIDTH`, so framing is correct at any window aspect.
 const ORTHO_WIDTH: float = VIEW_TILES.x * CELL
 
+## Vertical world extent on the ground plane at 1x zoom (4:3 aspect after stretch).
+const ORTHO_HEIGHT: float = VIEW_TILES.y * CELL
+
 ## Artwork pixels per world unit, on both screen axes, after the stretch.
 const PX_PER_UNIT: float = TILE_PX / CELL
 

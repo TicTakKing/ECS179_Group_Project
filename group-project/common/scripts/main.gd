@@ -20,9 +20,21 @@ func _ready() -> void:
 	var mover := world.get_node_or_null(^"UnitMover") as UnitMover
 	if mover != null:
 		mover.bind_input(input_controller)
+	var world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
+	if world_rig != null:
+		world_rig.bind_input(input_controller)
+	var follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
+	if follow != null:
+		follow.bind_input(input_controller)
 	var dialogue_box := get_node_or_null(^"UI/DialogueBox") as DialogueBox
 	if dialogue_box != null:
 		dialogue_box.runner = dialogue_runner
+	# The menus take pause and cancel as intents instead of reading Escape themselves, so
+	# they need the controller the same way the world does. `has_method` rather than a cast
+	# because `ui/menus.gd` declares no `class_name`.
+	var menus := get_node_or_null(^"UI/Menus")
+	if menus != null and menus.has_method(&"bind_input"):
+		menus.bind_input(input_controller)
 	input_controller.debug_requested.connect(_on_debug_requested)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
@@ -75,6 +87,8 @@ func _toggle_player_turns() -> void:
 	hud.drive_player_turns = not hud.drive_player_turns
 	if combat != null and "auto_play_party" in combat:
 		combat.auto_play_party = not hud.drive_player_turns
+	if GameManager.is_state(GameManager.State.COMBAT):
+		EventBus.combat_state_changed.emit()
 	print(
 		"[Main] player turns %s -- the HUD %s drive the party"
 		% [

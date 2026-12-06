@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://common/tests/perf_budget_contract.gd" id="1_perf_budget_contract"]
+
+[node name="PerfBudgetContract" type="Node"]
+script = ExtResource("1_perf_budget_contract")

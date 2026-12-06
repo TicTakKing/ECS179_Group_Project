@@ -1,0 +1,389 @@
+## Visual feedback for hits and heals in combat (board item #26):
+## sprite flash, brief hitstop, and floating numbers projected through `IsoMetrics`.
+class_name HitFeedback
+extends Node
+
+const DEFAULT_FLASH_SEC := 0.10
+const DEFAULT_HITSTOP_SEC := 0.06
+const DEFAULT_HITSTOP_TIME_SCALE := 0.05
+const DEFAULT_FLOAT_SEC := 0.65
+const DEFAULT_FLOAT_DISTANCE_PX := 22.0
+const DEFAULT_WORLD_OFFSET := Vector3(0.0, 1.0, 0.0)
+
+## Node whose `Character` children are watched for `hp_changed`.
+@export var fighters: Node:
+	set(value):
+		if fighters == value:
+			return
+		_unbind_fighters()
+		fighters = value
+		if is_inside_tree():
+			_bind_fighters()
+
+## Optional camera rig (expects a `Camera3D` child) or `Camera3D`; falls back to viewport camera.
+@export var camera_rig: Node
+@export var hitstop_enabled: bool = true
+@export var hitstop_sec: float = DEFAULT_HITSTOP_SEC
+@export var hitstop_time_scale: float = DEFAULT_HITSTOP_TIME_SCALE
+@export var flash_sec: float = DEFAULT_FLASH_SEC
+@export var float_sec: float = DEFAULT_FLOAT_SEC
+@export var float_distance_px: float = DEFAULT_FLOAT_DISTANCE_PX
+@export var world_offset: Vector3 = DEFAULT_WORLD_OFFSET
+## Layer 0 draws above the 3D scene and below `UI` / `Menus` / `Transition` (layer 1).
+@export var overlay_layer: int = 0
+
+var _canvas_layer: CanvasLayer = null
+var _bound_fighters: Node = null
+var _watched: Dictionary[Character, bool] = {}
+var _last_hp: Dictionary[Character, int] = {}
+var _flash_records: Dictionary = {}
+var _flash_gen: int = 0
+var _hitstop_gen: int = 0
+
+
+func _enter_tree() -> void:
+	_bind_fighters()
+	if not EventBus.state_changed.is_connected(_on_state_changed):
+		EventBus.state_changed.connect(_on_state_changed)
+
+
+func _ready() -> void:
+	_ensure_layer()
+	_bind_fighters()
+
+
+func _exit_tree() -> void:
+	if EventBus.state_changed.is_connected(_on_state_changed):
+		EventBus.state_changed.disconnect(_on_state_changed)
+	_unbind_fighters()
+	_reset_hitstop()
+	_restore_all_flashes()
+
+
+## Plays the full feedback sequence on `target`: flash, floating number, and hitstop (damage only).
+func play_hit(target: Node3D, amount: int, is_heal: bool = false) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var flash_color: Color = UiDesign.GOOD if is_heal else Color.WHITE
+	flash_node(target, flash_color)
+	if not is_heal:
+		trigger_hitstop(hitstop_sec)
+	var world_pos: Vector3 = target.global_position if target.is_inside_tree() else target.position
+	spawn_number(world_pos, amount, is_heal)
+
+
+## Flashes `target` and any sprite/billboard visuals in its subtree, then restores cleanly.
+func flash_node(target: Node3D, color: Color = Color.WHITE) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var visual_nodes: Array[Node] = []
+	_collect_visuals(target, visual_nodes)
+	for visual: Node in visual_nodes:
+		var mat := _flash_shader_material(visual)
+		if mat != null:
+			_flash_shader(mat, color)
+		elif visual is SpriteBase3D:
+			_flash_sprite(visual as SpriteBase3D, color)
+
+
+## Briefly slows `Engine.time_scale` using an unscaled timer; overlapping calls do not restore early.
+func trigger_hitstop(duration: float = hitstop_sec) -> void:
+	if not hitstop_enabled or duration <= 0.0 or not is_inside_tree():
+		return
+	_hitstop_gen += 1
+	var gen := _hitstop_gen
+	Engine.time_scale = hitstop_time_scale
+	await get_tree().create_timer(duration, true, false, true).timeout
+	if not is_inside_tree() or gen != _hitstop_gen:
+		return
+	Engine.time_scale = 1.0
+
+
+## Spawns a damage or heal (`+N`) floating label at `world_pos`.
+func spawn_number(world_pos: Vector3, amount: int, is_heal: bool = false) -> Label:
+	var mag := absi(amount)
+	var text: String
+	var color: Color
+	if is_heal:
+		text = "+%d" % mag
+		color = UiDesign.GOOD
+	else:
+		text = "-%d" % mag if mag > 0 else "0"
+		color = UiDesign.DANGER
+	return spawn_text(world_pos, text, color)
+
+
+## Spawns a floating `Label` at `world_pos` projected through `IsoMetrics.camera_to_screen`.
+func spawn_text(world_pos: Vector3, text: String, color: Color) -> Label:
+	if not is_inside_tree():
+		return null
+	_ensure_layer()
+	var label := Label.new()
+	label.text = text
+	label.self_modulate = color
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_canvas_layer.add_child(label)
+
+	var screen_pos := project_to_screen(world_pos)
+	var text_size := label.get_combined_minimum_size()
+	var start_pos := screen_pos - text_size * 0.5
+	label.size = text_size
+	label.position = start_pos
+
+	var tween := label.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(
+		label, "position:y", start_pos.y - float_distance_px, float_sec
+	).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tween.tween_property(
+		label, "self_modulate:a", 0.0, float_sec * 0.65
+	).set_delay(float_sec * 0.35).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(label.queue_free)
+	return label
+
+
+## Projects `world_pos + world_offset` into screen space, compensating for the iso clip stretch.
+func project_to_screen(world_pos: Vector3) -> Vector2:
+	var viewport := get_viewport()
+	var viewport_size: Vector2 = (
+		viewport.get_visible_rect().size if viewport != null else Vector2(UiDesign.DESIGN_SIZE)
+	)
+	if viewport_size == Vector2.ZERO:
+		viewport_size = Vector2(UiDesign.DESIGN_SIZE)
+	var cam := _resolve_camera()
+	if cam == null or not is_instance_valid(cam) or not cam.is_inside_tree():
+		return viewport_size * 0.5
+	var projected: Vector2 = cam.unproject_position(world_pos + world_offset)
+	return IsoMetrics.camera_to_screen(projected, viewport_size)
+
+
+## Returns active floating `Label` nodes currently managed by this controller.
+func floating_labels() -> Array[Label]:
+	var out: Array[Label] = []
+	if _canvas_layer == null or not is_instance_valid(_canvas_layer):
+		return out
+	for child: Node in _canvas_layer.get_children():
+		if child is Label and not child.is_queued_for_deletion():
+			out.append(child as Label)
+	return out
+
+
+func clear_floating_labels() -> void:
+	if _canvas_layer == null or not is_instance_valid(_canvas_layer):
+		return
+	for child: Node in _canvas_layer.get_children():
+		child.queue_free()
+
+
+func _ensure_layer() -> void:
+	if _canvas_layer != null and is_instance_valid(_canvas_layer):
+		return
+	_canvas_layer = get_node_or_null(^"FloatingNumbers") as CanvasLayer
+	if _canvas_layer == null:
+		_canvas_layer = CanvasLayer.new()
+		_canvas_layer.name = &"FloatingNumbers"
+		_canvas_layer.layer = overlay_layer
+		add_child(_canvas_layer)
+
+
+func _resolve_camera() -> Camera3D:
+	if camera_rig != null and is_instance_valid(camera_rig):
+		if camera_rig is Camera3D:
+			return camera_rig as Camera3D
+		var child_cam := camera_rig.get_node_or_null(^"Camera3D") as Camera3D
+		if child_cam != null:
+			return child_cam
+	var viewport := get_viewport()
+	return viewport.get_camera_3d() if viewport != null else null
+
+
+func _bind_fighters() -> void:
+	if fighters == null or not is_instance_valid(fighters) or _bound_fighters == fighters:
+		return
+	_bound_fighters = fighters
+	if not _bound_fighters.child_entered_tree.is_connected(_on_fighter_child_entered):
+		_bound_fighters.child_entered_tree.connect(_on_fighter_child_entered)
+	for child: Node in _bound_fighters.get_children():
+		_watch_character(child)
+
+
+func _unbind_fighters() -> void:
+	if _bound_fighters != null and is_instance_valid(_bound_fighters):
+		if _bound_fighters.child_entered_tree.is_connected(_on_fighter_child_entered):
+			_bound_fighters.child_entered_tree.disconnect(_on_fighter_child_entered)
+	_bound_fighters = null
+	for character: Character in _watched.keys():
+		_unwatch_character(character)
+	_watched.clear()
+	_last_hp.clear()
+
+
+func _on_fighter_child_entered(node: Node) -> void:
+	_watch_character(node)
+
+
+func _watch_character(node: Node) -> void:
+	var character := node as Character
+	if character == null or character.is_queued_for_deletion():
+		return
+	if _watched.has(character):
+		return
+	_watched[character] = true
+	if character.data != null:
+		_last_hp[character] = character.data.hp
+	var hp_cb := _on_character_hp_changed.bind(character)
+	if not character.hp_changed.is_connected(hp_cb):
+		character.hp_changed.connect(hp_cb)
+	var exit_cb := _on_character_exiting.bind(character)
+	if not character.tree_exiting.is_connected(exit_cb):
+		character.tree_exiting.connect(exit_cb)
+
+
+func _unwatch_character(character: Character) -> void:
+	if is_instance_valid(character):
+		var hp_cb := _on_character_hp_changed.bind(character)
+		if character.hp_changed.is_connected(hp_cb):
+			character.hp_changed.disconnect(hp_cb)
+		var exit_cb := _on_character_exiting.bind(character)
+		if character.tree_exiting.is_connected(exit_cb):
+			character.tree_exiting.disconnect(exit_cb)
+	_last_hp.erase(character)
+	_watched.erase(character)
+
+
+func _on_character_hp_changed(current_hp: int, _max_hp: int, character: Character) -> void:
+	if not is_instance_valid(character) or character.is_queued_for_deletion():
+		return
+	if not _last_hp.has(character):
+		_last_hp[character] = current_hp
+		return
+	var prev_hp: int = int(_last_hp[character])
+	_last_hp[character] = current_hp
+	var delta := current_hp - prev_hp
+	if delta < 0:
+		play_hit(character, -delta, false)
+	elif delta > 0:
+		play_hit(character, delta, true)
+
+
+func _on_character_exiting(character: Character) -> void:
+	_unwatch_character(character)
+
+
+func _on_state_changed(new_state: int) -> void:
+	if new_state != GameManager.State.COMBAT and new_state != GameManager.State.PAUSE:
+		_reset_hitstop()
+		_restore_all_flashes()
+		clear_floating_labels()
+
+
+func _reset_hitstop() -> void:
+	_hitstop_gen += 1
+	Engine.time_scale = 1.0
+
+
+func _collect_visuals(node: Node, out: Array[Node]) -> void:
+	if node is GeometryInstance3D:
+		out.append(node)
+	for child: Node in node.get_children():
+		_collect_visuals(child, out)
+
+
+func _flash_shader_material(node: Node) -> ShaderMaterial:
+	var geo := node as GeometryInstance3D
+	if geo == null:
+		return null
+	var mat := geo.material_override as ShaderMaterial
+	if mat == null and geo is MeshInstance3D:
+		var mesh_inst := geo as MeshInstance3D
+		if mesh_inst.get_surface_override_material_count() > 0:
+			mat = mesh_inst.get_surface_override_material(0) as ShaderMaterial
+	if mat != null and _shader_has_uniform(mat.shader, &"hit_flash"):
+		return mat
+	return null
+
+
+func _shader_has_uniform(shader: Shader, uniform_name: StringName) -> bool:
+	if shader == null:
+		return false
+	for info: Dictionary in shader.get_shader_uniform_list():
+		if String(info.get("name", "")) == String(uniform_name):
+			return true
+	return false
+
+
+func _flash_shader(mat: ShaderMaterial, color: Color) -> void:
+	var has_color := _shader_has_uniform(mat.shader, &"flash_color")
+	if not _flash_records.has(mat):
+		var base_flash_val: Variant = mat.get_shader_parameter(&"hit_flash")
+		var base_flash: float = float(base_flash_val) if base_flash_val != null else 0.0
+		var base_col_val: Variant = mat.get_shader_parameter(&"flash_color") if has_color else null
+		var base_color: Color = base_col_val as Color if base_col_val is Color else Color.WHITE
+		_flash_records[mat] = {
+			"kind": &"shader",
+			"gen": 0,
+			"base_flash": base_flash,
+			"base_color": base_color,
+			"has_flash_color": has_color,
+		}
+	_flash_gen += 1
+	var gen := _flash_gen
+	var rec: Dictionary = _flash_records[mat]
+	rec["gen"] = gen
+	mat.set_shader_parameter(&"hit_flash", 1.0)
+	if has_color:
+		mat.set_shader_parameter(&"flash_color", color)
+
+	if is_inside_tree() and flash_sec > 0.0:
+		await get_tree().create_timer(flash_sec, true, false, true).timeout
+	if not is_instance_valid(mat) or not _flash_records.has(mat):
+		return
+	var current_rec: Dictionary = _flash_records[mat]
+	if int(current_rec["gen"]) != gen:
+		return
+	mat.set_shader_parameter(&"hit_flash", current_rec["base_flash"])
+	if bool(current_rec["has_flash_color"]):
+		mat.set_shader_parameter(&"flash_color", current_rec["base_color"])
+	_flash_records.erase(mat)
+
+
+func _flash_sprite(sprite: SpriteBase3D, color: Color) -> void:
+	if not _flash_records.has(sprite):
+		_flash_records[sprite] = {
+			"kind": &"sprite",
+			"gen": 0,
+			"base_modulate": sprite.modulate,
+		}
+	_flash_gen += 1
+	var gen := _flash_gen
+	var rec: Dictionary = _flash_records[sprite]
+	rec["gen"] = gen
+	var base: Color = rec["base_modulate"]
+	sprite.modulate = Color(color.r * 3.0, color.g * 3.0, color.b * 3.0, base.a)
+
+	if is_inside_tree() and flash_sec > 0.0:
+		await get_tree().create_timer(flash_sec, true, false, true).timeout
+	if not is_instance_valid(sprite) or not _flash_records.has(sprite):
+		return
+	var current_rec: Dictionary = _flash_records[sprite]
+	if int(current_rec["gen"]) != gen:
+		return
+	sprite.modulate = current_rec["base_modulate"]
+	_flash_records.erase(sprite)
+
+
+func _restore_all_flashes() -> void:
+	_flash_gen += 1
+	for key: Variant in _flash_records.keys():
+		if not is_instance_valid(key):
+			continue
+		var rec: Dictionary = _flash_records[key]
+		if rec["kind"] == &"shader":
+			var mat := key as ShaderMaterial
+			mat.set_shader_parameter(&"hit_flash", rec["base_flash"])
+			if bool(rec["has_flash_color"]):
+				mat.set_shader_parameter(&"flash_color", rec["base_color"])
+		elif rec["kind"] == &"sprite":
+			(key as SpriteBase3D).modulate = rec["base_modulate"]
+	_flash_records.clear()

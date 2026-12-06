@@ -43,6 +43,10 @@ signal camera_zoom_requested(steps: int)
 ## Screen-space movement intent, x right and y down, already deadzoned. Emitted only when
 ## it changes, including the change back to zero. The listener maps it into world space --
 ## this cannot do that itself without knowing the camera's yaw, which is the rig's business.
+##
+## `EXPLORATION` only. In a fight the same keys and the same stick step the cell cursor
+## instead, and a press would otherwise arrive twice: once as a cursor step and once as a
+## walk intent, which would walk a unit on every step as soon as anything subscribes.
 signal move_axis_changed(axis: Vector2)
 
 signal confirm_pressed()
@@ -60,6 +64,10 @@ signal navigate_requested(step: Vector2i)
 ## Grid cell under the cursor, emitted on change only. `cell_selected` is the click.
 ## `hover_cleared` fires when the cursor leaves the grid, or when a lock or a context
 ## switch drops the hover: without it a highlight would stay lit on the last cell forever.
+##
+## The mouse and the d-pad share this one cursor rather than having one each, so the
+## gamepad lights the same highlights and fills the same readouts the mouse does, and
+## whichever device moved last is the one that owns the cell.
 signal cell_hovered(cell: Vector2i)
 signal hover_cleared()
 signal cell_selected(cell: Vector2i)
@@ -71,6 +79,18 @@ signal debug_requested(action: StringName)
 
 signal context_changed(context: Context)
 signal lock_changed(is_locked: bool)
+signal input_device_changed(using_pad: bool)
+
+## A stick has to be pushed this far past centre to count as one step, and has to fall back
+## below the second number before it can step again. One threshold is not enough: a stick
+## resting near it crosses it on its own jitter, and the cursor walks off by itself.
+const STICK_STEP_PUSH: float = 0.6
+const STICK_STEP_RELEASE: float = 0.35
+
+## How far a stick has to move before it counts as the player picking the pad up. Higher
+## than a deadzone on purpose: a pad left on the desk with a drifting stick must not take
+## the UI's focus away from somebody playing with a mouse.
+const PAD_WAKE_PUSH: float = 0.5
 
 ## Height of the plane cursor rays are intersected against. Zero is the grid floor.
 @export var pick_plane_height: float = 0.0
@@ -87,17 +107,29 @@ var _move_axis: Vector2 = Vector2.ZERO
 ## on in the meantime -- most obviously the camera yaw, which would send the same key in a
 ## different world direction.
 var _axis_needs_repress: bool = false
-## Last cardinal direction the stick was reported in while navigating a menu. Held so a
-## stick that stays pushed over does not keep stepping.
-var _menu_direction: Vector2i = Vector2i.ZERO
+## Last cardinal direction the stick was reported in while stepping a menu or the cell
+## cursor. Held so a stick that stays pushed over does not keep stepping.
+var _step_direction: Vector2i = Vector2i.ZERO
 var _hovered_cell: Vector2i = Vector2i.ZERO
 var _has_hover: bool = false
+## True while the cell under the cursor got there by d-pad rather than by mouse. It is
+## what makes `confirm` mean "pick this cell": with no cursor of its own a pad would
+## otherwise be confirming whatever cell a mouse last happened to pass over.
+var _cursor_is_stepped: bool = false
+## Where a stepped cursor starts when no mouse has moved. Seeded from whoever is acting,
+## and from the cursor's own cell whenever a lock takes the highlight down.
+var _cursor_seed: Vector2i = Vector2i.ZERO
+## Set when a lock cleared a stepped cursor, so the lock lifting can put it back. A tween
+## or a camera rotation is not the player changing their mind about which cell they want.
+var _cursor_resumes: bool = false
+var _using_pad: bool = false
 
 
 func _ready() -> void:
 	# Pause still has to be dismissable while the tree is paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	EventBus.state_changed.connect(_on_state_changed)
+	EventBus.turn_started.connect(_on_turn_started)
 	_sync_context()
 
 
@@ -108,7 +140,11 @@ func lock(reason: StringName) -> void:
 	var was_locked := is_locked()
 	_locks[reason] = _locks.get(reason, 0) + 1
 	if not was_locked:
-		_release_held_input()
+		# The cursor's cell survives a lock. A camera rotation or a walk tween takes the
+		# highlight down for its duration, but the player has not changed their mind about
+		# which cell they were on, and starting them back at the acting fighter would undo
+		# every step they had taken.
+		_release_held_input(true)
 		lock_changed.emit(true)
 
 
@@ -123,6 +159,7 @@ func release(reason: StringName) -> void:
 		_locks[reason] = held - 1
 	if not is_locked():
 		lock_changed.emit(false)
+		_resume_cursor()
 
 
 func is_locked() -> bool:
@@ -132,6 +169,14 @@ func is_locked() -> bool:
 ## Every lock currently held, for debugging a stuck input state.
 func active_locks() -> Array[StringName]:
 	return _locks.keys()
+
+
+## Whether a gamepad is the device in the player's hands. The UI asks before taking the
+## keyboard off the world: a focused Control eats Space, Enter and the arrow keys and
+## stands this controller down, which is what a pad needs and what a mouse-and-keyboard
+## player must not have.
+func is_pad_driving() -> bool:
+	return _using_pad
 
 
 func _on_state_changed(_new_state: int) -> void:
@@ -159,21 +204,78 @@ func _context_for_state(state: int) -> Context:
 
 
 ## Drops anything that is only true while a key is held, so a lock or a context switch
-## cannot leave a character walking forever.
-func _release_held_input() -> void:
+## cannot leave a character walking forever. `keep_cursor` is for a lock, which is a pause
+## in the player's turn rather than the end of it.
+func _release_held_input(keep_cursor: bool = false) -> void:
 	_axis_needs_repress = true
-	_menu_direction = Vector2i.ZERO
+	_step_direction = Vector2i.ZERO
 	if _move_axis != Vector2.ZERO:
 		_move_axis = Vector2.ZERO
 		move_axis_changed.emit(_move_axis)
-	_clear_hover()
+	_clear_hover(keep_cursor)
 
 
-func _clear_hover() -> void:
+func _clear_hover(keep_cursor: bool = false) -> void:
+	_cursor_resumes = keep_cursor and _cursor_is_stepped
+	if _cursor_resumes:
+		_cursor_seed = _hovered_cell
+	_cursor_is_stepped = false
 	if not _has_hover:
 		return
 	_has_hover = false
 	hover_cleared.emit()
+
+
+## Lights the cursor again on the cell the lock took it off. Combat only: a cursor cleared
+## by leaving the fight does not come back, and `_cursor_resumes` is already false in that
+## case because a context switch does not keep it.
+func _resume_cursor() -> void:
+	if not _cursor_resumes or context != Context.COMBAT:
+		return
+	_cursor_resumes = false
+	_move_cursor(_cursor_seed)
+
+
+## Seeds the stepped cursor on whoever is acting. A cursor moved by a d-pad has to start
+## somewhere, and the acting fighter's own cell is the one cell certain to be on the grid
+## and on screen -- it is also what every move cost and every range is measured from.
+##
+## Only the seed: the cursor stays dark until a direction is pressed, so a mouse player
+## does not get a highlight and a hover readout thrown up at the start of every turn.
+func _on_turn_started(actor: Node) -> void:
+	if actor == null or not is_instance_valid(actor) or not ("cell" in actor):
+		return
+	_cursor_seed = actor.cell
+	if _cursor_is_stepped:
+		# A pad is driving, so follow the fight: the cursor belongs on the new actor
+		# rather than wherever the last one left it.
+		_move_cursor(_cursor_seed)
+
+
+## Watches which device the player is holding, and consumes nothing. This is the one thing
+## that cannot be answered from `_unhandled_input`: a focused Control eats exactly the
+## events that would answer it, so a pad walking the HUD's buttons would never be seen at
+## all and the HUD would decide it was a mouse the moment it took focus.
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		if (event as InputEventJoypadButton).pressed:
+			_set_using_pad(true)
+	elif event is InputEventJoypadMotion:
+		if absf((event as InputEventJoypadMotion).axis_value) >= PAD_WAKE_PUSH:
+			_set_using_pad(true)
+	elif event is InputEventMouseMotion or event is InputEventMouseButton:
+		_set_using_pad(false)
+	elif event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and not key.is_echo():
+			_set_using_pad(false)
+
+
+func _set_using_pad(using_pad: bool) -> void:
+	if _using_pad == using_pad:
+		return
+	_using_pad = using_pad
+	input_device_changed.emit(_using_pad)
 
 
 func _process(_delta: float) -> void:
@@ -181,8 +283,7 @@ func _process(_delta: float) -> void:
 	# an analog stick resting off-center emits none either.
 	# A focused Control owns the keyboard: typing WASD into a text field must not also walk
 	# the character. `_unhandled_input` gets this for free; polled input has to ask.
-	var accepts := _accepts_world_input() and get_viewport().gui_get_focus_owner() == null
-	if not accepts:
+	if not _accepts_world_input() or context != Context.EXPLORATION:
 		# Covers focus being taken without a lock or a state change.
 		if _move_axis != Vector2.ZERO:
 			_release_held_input()
@@ -229,7 +330,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event.is_action_pressed(&"confirm"):
-		confirm_pressed.emit()
+		# In a fight, with the cursor on a cell the d-pad put it on, confirm is the pad's
+		# click: it commits that cell. It is the same press either way, read against which
+		# device is driving -- a mouse player's confirm still means confirm, because a
+		# cursor the mouse moved is not a stepped one.
+		if context == Context.COMBAT and _cursor_is_stepped and _has_hover:
+			cell_selected.emit(_hovered_cell)
+		else:
+			confirm_pressed.emit()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -239,14 +347,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if context == Context.MENU:
-		var step := _menu_step(event)
-		if step != Vector2i.ZERO:
-			navigate_requested.emit(step)
+		var menu_step := _discrete_step(event)
+		if menu_step != Vector2i.ZERO:
+			navigate_requested.emit(menu_step)
 			get_viewport().set_input_as_handled()
 		return
 
 	if not _accepts_world_input():
 		return
+
+	# A direction in a fight steps the cell cursor, which is the whole of what a pad was
+	# missing: somewhere to point before `confirm` commits it.
+	#
+	# Discrete steps, not `move_axis_changed`: the axis is a velocity and a held stick
+	# would run the cursor off the far edge of the board before the player let go. The
+	# stick is tracked by direction here for the same reason a menu is.
+	if context == Context.COMBAT:
+		var cell_step := _discrete_step(event)
+		if cell_step != Vector2i.ZERO:
+			_step_cursor(cell_step)
+			get_viewport().set_input_as_handled()
+			return
 
 	if event.is_action_pressed(&"camera_rotate_left"):
 		camera_rotate_requested.emit(-1)
@@ -260,10 +381,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_hover(event.position)
 		return  # Motion is not a decision; leave it for anyone else watching the cursor.
 	elif event.is_action_pressed(&"select") and event is InputEventMouseButton:
-		# Pointer-only on purpose. `select` has no gamepad binding, because a pad has no
-		# cursor to select *with* -- that needs a real gamepad cell cursor, which is still
-		# outstanding (see SPEC.md). Binding it to the pad's confirm button instead would
-		# be dead code: `confirm` is handled above and consumes the press first.
+		# Pointer-only on purpose, and `select` still has no gamepad binding: the pad picks
+		# a cell by stepping the cursor onto it and pressing `confirm`, which is handled
+		# above. A second binding on the pad's confirm button would be dead code, since
+		# `confirm` consumes the press first.
 		var cell = _cell_at_screen(event.position)
 		if cell == null:
 			return
@@ -273,27 +394,45 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## One menu step from `event`, or zero.
+## One discrete step from `event`, or zero. Steps a menu row or a cell, depending on the
+## context that asked.
 ##
 ## A key repeats: holding a direction walks down a choice list, which is what key echo is
-## for. A stick does not. It sends a fresh motion event for every twitch past the deadzone
-## and `is_echo()` is always false on those, so taking them at face value would race the
-## cursor through the list while the stick was merely being held. The stick is therefore
+## for. A d-pad button is a single press with no echo and no analog value, so it takes the
+## same path and one press is one step.
+##
+## A stick is the awkward one. It sends a fresh motion event for every twitch past the
+## deadzone and `is_echo()` is always false on those, so taking them at face value would
+## race the cursor through the list while the stick was merely being held. It is therefore
 ## tracked as a direction and only reported when that direction changes -- one step per
-## flick, and releasing it back to centre arms the next one.
-func _menu_step(event: InputEvent) -> Vector2i:
+## flick, and falling back toward centre arms the next one. The two thresholds are what
+## stop a stick resting near the edge of one from stepping on its own jitter.
+func _discrete_step(event: InputEvent) -> Vector2i:
 	if event is InputEventJoypadMotion:
-		var axis := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
-		var direction := Vector2i.ZERO
-		if absf(axis.y) >= absf(axis.x):
-			direction = Vector2i(0, signi(roundi(axis.y)))
-		else:
-			direction = Vector2i(signi(roundi(axis.x)), 0)
-		if direction == _menu_direction:
+		if not (
+			event.is_action(&"move_left")
+			or event.is_action(&"move_right")
+			or event.is_action(&"move_up")
+			or event.is_action(&"move_down")
+		):
 			return Vector2i.ZERO
-		_menu_direction = direction
+		var axis := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
+		var magnitude := axis.length()
+		var direction := _step_direction
+		if magnitude <= STICK_STEP_RELEASE:
+			direction = Vector2i.ZERO
+		elif magnitude >= STICK_STEP_PUSH:
+			if absf(axis.y) >= absf(axis.x):
+				direction = Vector2i(0, int(signf(axis.y)))
+			else:
+				direction = Vector2i(int(signf(axis.x)), 0)
+		# Between the two thresholds the last reported direction stands: neither a new step
+		# nor a re-arm.
+		if direction == _step_direction:
+			return Vector2i.ZERO
+		_step_direction = direction
 		return direction
-	if not (event is InputEventKey or event is InputEventAction):
+	if not (event is InputEventKey or event is InputEventAction or event is InputEventJoypadButton):
 		return Vector2i.ZERO
 	# Echo allowed: a held key should keep stepping.
 	if event.is_action_pressed(&"move_up", true):
@@ -319,7 +458,12 @@ func _handle_pause() -> bool:
 
 
 func _accepts_world_input() -> bool:
-	return not is_locked() and (context == Context.EXPLORATION or context == Context.COMBAT)
+	var viewport := get_viewport()
+	return (
+		not is_locked()
+		and (context == Context.EXPLORATION or context == Context.COMBAT)
+		and (viewport == null or viewport.gui_get_focus_owner() == null)
+	)
 
 
 func _update_hover(screen: Vector2) -> void:
@@ -327,6 +471,49 @@ func _update_hover(screen: Vector2) -> void:
 	if cell == null:
 		_clear_hover()
 		return
+	# The mouse has taken the cursor back, so `confirm` goes back to meaning confirm.
+	_cursor_is_stepped = false
+	if _has_hover and cell == _hovered_cell:
+		return
+	_hovered_cell = cell
+	_has_hover = true
+	cell_hovered.emit(cell)
+
+
+## Walks the cell cursor one step. Reported as a hover, not as a signal of its own, so
+## every highlight and readout that already follows the mouse follows the d-pad for free.
+func _step_cursor(step: Vector2i) -> void:
+	var from := _hovered_cell if _has_hover else _cursor_seed
+	_move_cursor(from + _cell_delta_for(step))
+
+
+## A screen-space step (x right, y down) -> the cell delta it means, turned by however the
+## camera is turned. With the view square on it is the identity; once the rig can yaw, a
+## d-pad "right" has to follow the board as the player sees it rather than world X, or
+## after a quarter turn every direction sends the cursor somewhere else.
+##
+## Taken off the live camera's basis rather than asked of the rig, so this stays ignorant
+## of which rig is in use -- the world's or the fight's -- and of how yaw is stored.
+func _cell_delta_for(step: Vector2i) -> Vector2i:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return step
+	var basis := camera.global_transform.basis
+	# Flattened onto the grid plane: the camera is pitched, so its own axes point into the
+	# ground. +basis.z is the way back toward the viewer, which is screen-down on the board.
+	var right := Vector3(basis.x.x, 0.0, basis.x.z)
+	var toward_viewer := Vector3(basis.z.x, 0.0, basis.z.z)
+	if right.length_squared() < 0.01 or toward_viewer.length_squared() < 0.01:
+		return step  # Looking straight down the Y axis; there is no screen-right to use.
+	var delta := right.normalized() * float(step.x) + toward_viewer.normalized() * float(step.y)
+	return Vector2i(roundi(delta.x), roundi(delta.z))
+
+
+## Nothing clamps the cell to the grid, because this does not know where the grid is and
+## should not: `CellCursor` filters it. A step off the edge lights nothing and one step
+## back brings the cursor home.
+func _move_cursor(cell: Vector2i) -> void:
+	_cursor_is_stepped = true
 	if _has_hover and cell == _hovered_cell:
 		return
 	_hovered_cell = cell

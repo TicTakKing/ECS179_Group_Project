@@ -7,15 +7,17 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Exploration / Logan | Game logic | `EventBus.encounter_started(dict)` |
 | DialogueRunner | Combat | fight outcome → `encounter_started` |
 | CombatManager | UI / Audio | `combat_ended(won)` |
+| Combat commands | UI / VFX / Audio | `EventBus.fighter_moved(actor, path)` after each move, `ability_used(actor, target, ability, amount)` after each ability, for walks, hits and damage numbers |
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
 | Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — wraps `PathGrid` over the world `GridModel` |
-| AIPort | Dominic #13 | map `AIAction` → `CommandQueue`; stub walks the `Pathfinder` route, with other fighters' cells blocked |
+| AIPort | CombatManager | `build_turn(actor, foes, allies)` returns the turn's commands, planned by `AIController` (#13), with other fighters' cells blocked |
 | Alex procgen | GameManager | `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid |
 | GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
 | TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |
 | CellCursor | Combat / exploration | `EventBus.cell_clicked(cell, info)`, `cell_hovered(cell, info)`, `cell_hover_cleared` |
 | Boss cell | GameManager | `start_boss_encounter()` |
+| Recruiting an NPC in the world (#50) | PartyFollow | `add_follower(unit)` puts the NPC's world body at the back of the line, `remove_follower(unit)` takes it out |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
 | Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
@@ -86,3 +88,10 @@ off `tileset_terrain.png`, riser faces off `wall_2_3_tiles_tall.png`.
 Pixel art: set `detect_3d/compress_to=0` on any texture that will appear in the 3D world.
 Left at its default, Godot reimports it VRAM-compressed on first 3D use and the art comes
 out smeared.
+
+Text scenes (`.tscn` / `.tres`): never put `#` comments in `.tscn` or `.tres` files.
+Godot's text parser does not treat `#` as a comment — a `#` line silently swallows the
+next property (or the next `[node]` section) with no error or warning, or fails to parse
+before a section header (`Parse Error` / `Invalid color code: #`), and the editor strips
+comments on save anyway. Put scene explanations in the owning `.gd` script instead.
+Covered by `common/tests/scene_contract.tscn`.

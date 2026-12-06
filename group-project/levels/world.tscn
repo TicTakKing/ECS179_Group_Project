@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://levels/grid/tile_controller.gd" id="5_tiles"]
 [ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
 [ext_resource type="Script" path="res://levels/unit_mover.gd" id="7_mover"]
+[ext_resource type="Script" path="res://levels/party_follow.gd" id="8_follow"]
 [ext_resource type="Script" uid="uid://chyoreowfovth" path="res://entities/billboard.gd" id="3_billboard"]
 [ext_resource type="SpriteFrames" path="res://common/assets/characters/archer/archer_frames.tres" id="4_archer"]
 
@@ -26,8 +27,6 @@ rotation_degrees = Vector3(-55.0, 35.0, 0.0)
 shadow_enabled = true
 shadow_bias = 0.3
 shadow_normal_bias = 2.0
-# Single split: the scene is small and fully bounded (one screenful), so the usual
-# 4-split PSSM buys nothing and its split-boundary seams are pure downside here.
 directional_shadow_mode = 0
 directional_shadow_max_distance = 64.0
 
@@ -73,7 +72,14 @@ characters = NodePath("../Characters")
 [node name="CellCursor" type="Node" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734501]
 script = ExtResource("6_cursor")
 tile_controller = NodePath("../TileController")
+active_state = 1
 
 [node name="UnitMover" type="Node3D" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734502]
 script = ExtResource("7_mover")
 tile_controller = NodePath("../TileController")
+
+[node name="PartyFollow" type="Node" parent="." node_paths=PackedStringArray("mover", "leader", "followers")]
+script = ExtResource("8_follow")
+mover = NodePath("../UnitMover")
+leader = NodePath("../Characters/Hero")
+followers = [NodePath("../Characters/Follower")]

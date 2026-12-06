@@ -38,21 +38,77 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   button is enabled exactly when `use_ability` would accept it, an out-of-reach swing
   spends nothing, and ending the turn passes it on. Covered automatically by
   `ui/tests/combat_hud_contract.tscn` — run `godot --headless --path . ui/tests/combat_hud_contract.tscn`,
-  which exits non-zero on failure. It sets `drive_player_turns` itself; the shipped default
-  is off.
+  which exits non-zero on failure. It sets `drive_player_turns` itself; the script's default
+  is off and `main.tscn` overrides it on, now that combat has a view to pick cells against.
+- [x] A fight can be played with no mouse in the room: a d-pad direction steps the cell
+  cursor, starting from the acting fighter's cell when nothing has pointed at the board yet,
+  `confirm` picks the cell the cursor is standing on, the step follows the view when the rig
+  is turned, and a lock puts the cursor out. The pause menus take Escape and the pad's B
+  button as `InputController` intents instead of reading them, so `ui/menus.gd` implements no
+  `_unhandled_input` of its own. Covered automatically by `common/tests/input_contract.tscn`
+  — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on
+  failure.
+- [x] The ability bar can be driven without a mouse: its buttons name their focus neighbours
+  and wrap, the first one the actor can afford takes the keyboard when a player turn starts,
+  and the keyboard goes back to the world when the turn's decision moves to the board
+  (arming, or cancelling out of the bar) and when the turn ends. The handing back is the half
+  that breaks silently — `InputController` stands down while any Control holds the keyboard.
+  Covered automatically by `ui/tests/combat_hud_contract.tscn` — run
+  `godot --headless --path . ui/tests/combat_hud_contract.tscn`, which exits non-zero on
+  failure.
 - [ ] The combat HUD reads well on screen: three panels round a 640x480 edge with room for
   the fight, a legible pip row, and an armed button that reads as armed. Needs a window —
-  run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. Combat
-  has no camera yet, so the space behind the panels is empty.
+  run `godot --path . ui/tests/combat_hud_look.tscn` and look at the PNG it names. The
+  fighters behind the panels are still invisible: the enemy definitions carry no `visual`
+  (#60, #62).
+- [x] A fight has a view: the combat camera is the one in use and is framed off `IsoMetrics`,
+  the board is floor under every pixel of it, a cell under the cursor resolves to that cell
+  through `IsoMetrics.screen_to_camera`, and picking one moves the fighter whose turn it is.
+  The battlefield grid displaces the world's for the fight and hands it back afterwards.
+  Covered automatically by `common/tests/combat_view_contract.tscn` — run
+  `godot --headless --path . common/tests/combat_view_contract.tscn`, which exits non-zero on
+  failure. Run it with a window as well and it measures the rendered frame and saves it.
 - [x] The combat HUD fits the 640x480 design viewport and its panels do not overlap.
   This is the check that catches a font or margin change. Covered automatically by
   `ui/tests/layout_contract.tscn` — run `godot --headless --path . ui/tests/layout_contract.tscn`,
   which exits non-zero on failure.
-- [ ] `world.tscn` draws the real art: cobble floor, cut-stone tops over brick risers, and
-  three archers standing on their cells playing their idle cycles. Needs a window, since
-  `--headless` never reaches `frame_post_draw` — run `godot --path . common/tests/camera_contract.tscn`
-  and look at the saved frame, remembering that the contract test itself forces the
-  placeholder art back on so it has corner marks and cell borders to measure.
+- [x] The camera/grid contract (`IsoMetrics`) holds: orthogonal 45-degree rig configuration
+  is checked headless and windowed, and windowed runs verify 20x15 cells across/down, 32px
+  tile pitch, 32px sprite bounds, and 32px riser walls (`common/tests/camera_contract.tscn`
+  — `--headless` checks the rig and skips frame readback cleanly; run without `--headless`
+  to check rendered pixels).
+- [ ] `world.tscn` draws the real art cleanly by eye: cobble floor, cut-stone tops over
+  brick risers, and three archers standing on their cells playing their idle cycles. Needs
+  a window (`godot --path . common/tests/camera_contract.tscn` swaps placeholder art back
+  on to measure; run `world.tscn` or `main.tscn` directly to inspect the real art).
+- [x] No `.tscn` or `.tres` file carries `#` comments (Godot's text parser does not treat
+  `#` as a comment — it silently drops the following property or `[node]` header, or fails
+  to parse before a section header), and `world.tscn` + `combat.tscn` `SunLight` both load
+  with single-split shadows (`directional_shadow_mode == 0`, not default `2`). Covered
+  automatically by `common/tests/scene_contract.tscn` — run
+  `godot --headless --path . common/tests/scene_contract.tscn`, which exits non-zero on
+  failure.
+- [x] Screen transitions (`TransitionController` + `common/shaders/transition.gdshader`)
+  render on layer 100 (`PROCESS_MODE_ALWAYS`), map `&"fade"` to alpha fade and `&"wipe"` /
+  `&"dungeon_wipe"` / `&"dungeon_entry"` to directional wipe, block pointer input only while
+  active, emit `EventBus.transition_finished(kind)`, and reset cleanly on interruption or
+  tree exit. Covered automatically by `common/tests/transition_contract.tscn` — run
+  `godot --headless --path . common/tests/transition_contract.tscn`, which exits non-zero
+  on failure.
+- [x] Hit and damage feedback (`HitFeedback` + `billboard_sprite.gdshader` `hit_flash`)
+  suppresses `Character.setup()`'s initial `hp_changed`, flashes `Billboard` and
+  `SpriteBase3D` targets, triggers hitstop on damage and restores `Engine.time_scale`
+  cleanly across overlaps and state exits, and projects floating damage/heal numbers via
+  `IsoMetrics.camera_to_screen()` with zero `theme_override_*` properties. Covered
+  automatically by `common/tests/hit_feedback_contract.tscn` — run
+  `godot --headless --path . common/tests/hit_feedback_contract.tscn`, which exits non-zero
+  on failure.
+- [x] Performance budget and Web export filter (`export_presets.cfg`, `GridRenderer`,
+  `GridOverlay`, runtime `_process` hot paths, and `EXPLORATION` / `COMBAT` CPU frame
+  step budgets <= 16.67 ms at 60 FPS) are covered automatically by
+  `common/tests/perf_budget_contract.tscn` — run
+  `godot --headless --path . common/tests/perf_budget_contract.tscn`, which exits non-zero
+  on failure.
 
 ## GameManager transitions
 
@@ -83,30 +139,47 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 
 ## Command pattern / TurnQueue
 
-- [ ] `TurnQueue` orders by descending DEX, skips knocked-out actors.
-- [ ] `MoveCommand` sets `actor.cell` via `Pathfinder.find_path`.
-- [ ] `AbilityCommand` reduces target HP; respects KO.
-- [ ] `CommandQueue.execute_all` runs Move then Ability in order.
-- [ ] `WaitCommand` is a no-op success path when no foes remain.
+- [x] `TurnQueue` goes highest initiative first, keeps spawn order on ties, and skips knocked out
+  fighters (`test_flow.gd`, `test_rules.gd`).
+- [x] `MoveCommand` walks the `Pathfinder` route within the move budget and reports it on
+  `EventBus.fighter_moved` (`test_flow.gd`).
+- [x] `AbilityCommand` lands through armor, refuses knocked out fighters on either end, and reports
+  the result on `EventBus.ability_used` (`test_flow.gd`, `test_rules.gd`).
+- [x] `CommandQueue.execute_all` runs Move then Ability in order (`test_ai.gd`).
+- [x] `WaitCommand` is a no-op when no foes remain (`test_ai.gd`).
 
 ## CombatManager
 
-- [ ] `EventBus.encounter_started` → state `COMBAT` → battle loop starts.
-- [ ] Default slime encounter can be won by starter Hero.
-- [ ] Wipe → `combat_ended(false)` → `GAME_OVER`.
-- [ ] Win → heal party → `EXPLORATION`.
-- [ ] Snapshot taken at battle start (retry restores pre-fight HP).
-- [ ] Leaving `COMBAT` mid-fight aborts `_running` and frees actors.
-- [ ] Enemy turns go through `AIPort.build_turn` (stub today; Dominic `AIAction` later).
+- [x] `EventBus.encounter_started` → state `COMBAT` → battle loop starts (`test_flow.gd`).
+- [x] Default slime encounter can be won by starter Hero (`test_rules.gd`).
+- [x] A wipe ends in `GAME_OVER` (`test_flow.gd`).
+- [x] Win → heal party → `EXPLORATION` (`test_rules.gd`).
+- [x] Snapshot taken at battle start, so retry restores pre-fight HP (`test_flow.gd`).
+- [x] Leaving `COMBAT` mid-fight aborts `_running` and frees actors (`test_flow.gd`).
+- [x] Enemy turns, and party turns while `auto_play_party` is on, go through `AIPort.build_turn`.
 
-## AI port (integration with Dominic #13)
+## AI port (Dominic #13)
 
-- [x] Stub builds Move (only when out of range) + basic-attack AbilityCommand. The move walks
-  the `Pathfinder` route, so it detours around walls, and other living fighters' cells are
-  blocked. A fighter plugging the only gap means no move and nothing spent (`test_flow.gd`).
-- [ ] After merge: convert `AIAction.move_to` / `path` / `ability` / `target` → `MoveCommand` + `AbilityCommand`.
+- [x] `AIPort.build_turn` asks `AIController` for a plan and pushes a Move, then the action,
+  then the bonus action, or a Wait when there's nothing to do. The move walks the `Pathfinder`
+  route, so it detours around walls, and other living fighters' cells are blocked. A fighter
+  plugging the only gap means no move and nothing spent (`test_flow.gd`).
+- [x] `AIController` plans on the real rules: reach from `Pathfinder.reachable`, damage from
+  each ability's exact dice odds through the target's armor, uses and costs checked, heals only
+  when low, and an action plus a bonus action in one turn (`test_ai.gd`).
+- [x] A Fighter beats a Slime with every turn planned and played through `AIPort` (`test_ai.gd`).
 - [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
-- [ ] When the AI is wired in, build `AIBattle` from the same walkable set `Pathfinder` uses.
+
+## Watching a fight
+
+Both sides are AI-driven, through the real game loop, in four matchups: the Hero alone or with
+Rook and Mira, against two slimes or the boss.
+
+- Open `tests/fight_viewer.tscn` and press F6. The fight plays on the grid at a watchable pace,
+  with a log alongside, and the buttons along the top restart it as any matchup.
+- Or headless, printing the same log:
+  `Godot --headless --path group-project --script res://tests/watch_fight.gd -- 2`, where the
+  number picks the matchup in the viewer's button order, starting at 0.
 
 ## Combat Rules (11/10)
 
@@ -176,7 +249,9 @@ Godot --headless --path group-project --editor --quit
 It also imports the textures and fonts, which the project theme needs at load time. Then
 the commands below work.
 
-Automated (exits 1 on failure):
+### Batch verification (contract scenes + `test_flow.gd`)
+
+Run **both** every `*_contract.tscn` scene and `tests/test_flow.gd` together when verifying a change. Running only the `.tscn` contract scenes misses `SceneTree` game-flow regressions (ability commands, status expiry, AI pathing, pause/retry/restart, menus, dialogue):
 
 ```bash
 Godot --headless --path group-project --script res://tests/test_flow.gd
@@ -186,8 +261,46 @@ Godot --headless --path group-project --script res://tests/test_ai.gd
 Godot --headless --path group-project --script res://tests/test_boss.gd
 Godot --headless --path group-project ui/tests/theme_contract.tscn
 Godot --headless --path group-project ui/tests/tooltip_contract.tscn
+# From the repository root (substitute `/Applications/Godot.app/Contents/MacOS/Godot` on macOS if `Godot` is not on PATH):
+set -e
+Godot --headless --path group-project --script tests/test_flow.gd
+Godot --headless --path group-project --script tests/test_dice.gd
+Godot --headless --path group-project --script tests/test_ai.gd
+for scene in group-project/common/tests/*_contract.tscn group-project/ui/tests/*_contract.tscn; do
+  Godot --headless --path group-project "${scene#group-project/}"
+done
+```
+
+Individual automated targets (all exit non-zero on failure):
+
+```bash
+# SceneTree test scripts
+Godot --headless --path group-project --script tests/test_flow.gd
+Godot --headless --path group-project --script tests/test_dice.gd
+Godot --headless --path group-project --script tests/test_ai.gd
+Godot --headless --path group-project --script tests/test_rules.gd  # currently fails 4 combat-loop checks (needs auto_play_party / drive_player_turns)
+
+# Headless contract scenes
+Godot --headless --path group-project common/tests/billboard_contract.tscn
+Godot --headless --path group-project common/tests/camera_contract.tscn
+Godot --headless --path group-project common/tests/character_placement_contract.tscn
+Godot --headless --path group-project common/tests/combat_view_contract.tscn
+Godot --headless --path group-project common/tests/debug_hooks_contract.tscn
+Godot --headless --path group-project common/tests/grid_contract.tscn
+Godot --headless --path group-project common/tests/hit_feedback_contract.tscn
+Godot --headless --path group-project common/tests/input_contract.tscn
+Godot --headless --path group-project common/tests/iso_mesh_contract.tscn
+Godot --headless --path group-project common/tests/party_follow_contract.tscn
+Godot --headless --path group-project common/tests/perf_budget_contract.tscn
+Godot --headless --path group-project common/tests/scene_contract.tscn
+Godot --headless --path group-project common/tests/transition_contract.tscn
+Godot --headless --path group-project common/tests/unit_mover_contract.tscn
 Godot --headless --path group-project ui/tests/combat_hud_contract.tscn
 Godot --headless --path group-project ui/tests/layout_contract.tscn
+Godot --headless --path group-project ui/tests/main_menu_contract.tscn
+Godot --headless --path group-project ui/tests/state_rig_contract.tscn
+Godot --headless --path group-project ui/tests/theme_contract.tscn
+Godot --headless --path group-project ui/tests/tooltip_contract.tscn
 ```
 
 Headless smoke (manual until CI):
@@ -246,6 +359,18 @@ marking whoever is acting — two owners of one gesture is how a unit gets moved
 Not covered, because combat has no camera of its own yet: moving a fighter during a
 battle. The gesture exists (`CombatHud._on_cell_selected` with nothing armed calls
 `CombatManager.move_current`) but there is nothing on screen to pick a cell against.
+
+## Followers (#52)
+
+`PartyFollow` on `levels/world.tscn` walks each follower into the cell the unit ahead of it
+just left, stepping through `UnitMover` so followers face and tween like any walk.
+
+- [x] The line follows one cell at a time; a follower out of line walks back into place once
+  the leader stops, and the ones behind follow its steps; no two units ever share a cell; a
+  recruit added with `add_follower` joins the back; and catching up holds input, giving it
+  back when it ends, when exploration ends, or when a follower is walled in. Covered
+  automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
+  failure.
 
 ## Test hooks: F1-F4 (#38)
 

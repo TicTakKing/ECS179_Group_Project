@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_test_ability_command_lands_through_armor()
 	_test_roll_math()
 	_test_roll_spread()
+	_test_roll_distribution()
 	_test_member_uses()
 	_test_snapshot_copies_state()
 	_test_heal_keeps_uses()
@@ -162,6 +163,20 @@ func _test_roll_spread() -> void:
 	_check(absf(sum / 6000.0 - 7.0) < 0.15, "2d6 averages close to 7 over 6000 rolls")
 
 
+func _test_roll_distribution() -> void:
+	var two_d6 := Roll.distribution(2, 6)
+	_check(two_d6.size() == 11, "2d6 has 11 possible sums")
+	_check(is_equal_approx(two_d6[5], 6.0 / 36.0) and is_equal_approx(two_d6[0], 1.0 / 36.0), "2d6 rolls 7 in 6 of 36 ways, 2 in 1")
+	var eight_d6 := Roll.distribution(8, 6)
+	var total := 0.0
+	var mean := 0.0
+	for i in eight_d6.size():
+		total += eight_d6[i]
+		mean += eight_d6[i] * (8 + i)
+	_check(eight_d6.size() == 41 and is_equal_approx(total, 1.0), "8d6 chances cover 8 through 48 and sum to 1")
+	_check(is_equal_approx(mean, Roll.average(8, 6)), "8d6 chances agree with the average")
+
+
 func _test_member_uses() -> void:
 	var hero := PartyMemberData.new(&"hero", "Hero", FIGHTER)
 	_check(hero.hp == 24 and hero.max_hp == 24, "a new member starts at full HP")
@@ -225,6 +240,11 @@ func _test_turn_order_ties_keep_spawn_order() -> void:
 func _test_combat_loop_still_runs() -> void:
 	var main: Node = load("res://common/scenes/main.tscn").instantiate()
 	root.add_child(main)
+	# These fights play the party through the AI too, handed back the way F4 does, whatever the shipped scenes set
+	var hud := main.get_node_or_null(^"UI/CombatHud")
+	if hud != null:
+		hud.drive_player_turns = false
+	main.get_node("Combat").auto_play_party = true
 	await process_frame
 	var bus := root.get_node("EventBus")
 	var outcome := []
@@ -235,6 +255,10 @@ func _test_combat_loop_still_runs() -> void:
 		await process_frame
 		waited += 1.0 / 60.0
 	_check(outcome == [true], "the starting Fighter still beats the default Slime")
+	var game := root.get_node("GameManager")
+	var winner: PartyMemberData = root.get_node("PartyManager").members[0]
+	_check(game.current_state == game.State.EXPLORATION and winner.hp == winner.max_hp,
+			"a win heals the party and goes back to exploring")
 
 	var runner := main.get_node("DialogueRunner")
 	runner.request_talk(&"rook")
