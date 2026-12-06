@@ -224,6 +224,9 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 			"normal movement reaches encounter %s" % target)
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			return
+		if target == data.encounter_cells[0]:
+			_expect(encounters.size() == 1 and encounters[0] == EncounterData.slime_default().to_dict(),
+				"the generated trail reaches the original single Slime as the first fight")
 		combat._finish(true, false)
 		await get_tree().process_frame
 		_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,

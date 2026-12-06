@@ -155,6 +155,8 @@ func run() -> void:
 	await mover.move_finished
 	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(4, 1),
 		"the route stops when the hero steps on an encounter")
+	_expect(_fights.size() == 2 and _fights[1] == EncounterData.slime_default().to_dict(),
+		"the first regular fight is the original single Slime even after an NPC fight")
 	_expect(not guidance.visible, "the exploration trail hides during combat")
 	combat._finish(false)
 	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat enters Game Over")

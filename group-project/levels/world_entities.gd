@@ -16,6 +16,7 @@ var _world_grid: GridModel
 var _npcs: Dictionary[Vector2i, ExplorationCharacter] = {}
 var _encounters: Dictionary[Vector2i, ExplorationCharacter] = {}
 var _encounter_rng := RandomNumberGenerator.new()
+var _intro_fight_started := false
 var _needs_enemy_variety := false
 var _boss: ExplorationCharacter
 var _exit_cell := Vector2i(-1, -1)
@@ -386,6 +387,10 @@ func _seed_encounters(seed_value: int) -> void:
 
 
 func _next_regular_encounter() -> EncounterData:
+	# The opening fight is run-wide. Retry reuses Main's saved encounter payload.
+	if not _intro_fight_started:
+		_intro_fight_started = true
+		return EncounterData.slime_default()
 	var encounter := EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
 	if not _needs_enemy_variety:
 		return encounter
