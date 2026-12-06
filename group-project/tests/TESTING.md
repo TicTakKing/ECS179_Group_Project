@@ -309,6 +309,7 @@ Godot --headless --path group-project common/tests/grid_contract.tscn
 Godot --headless --path group-project common/tests/hit_feedback_contract.tscn
 Godot --headless --path group-project common/tests/input_contract.tscn
 Godot --headless --path group-project common/tests/iso_mesh_contract.tscn
+Godot --headless --path group-project common/tests/lighting_contract.tscn
 Godot --headless --path group-project common/tests/party_follow_contract.tscn
 Godot --headless --path group-project common/tests/perf_budget_contract.tscn
 Godot --headless --path group-project common/tests/scene_contract.tscn

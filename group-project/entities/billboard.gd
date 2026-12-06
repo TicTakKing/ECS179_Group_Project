@@ -119,6 +119,12 @@ var _frame_clock: float = 0.0
 var _finished: bool = false
 
 
+func _enter_tree() -> void:
+	ShaderLighting.subscribe(_on_lighting_changed)
+	if _material != null:
+		ShaderLighting.apply_to(_material)
+
+
 func _ready() -> void:
 	_build()
 	_apply_cell()
@@ -127,9 +133,18 @@ func _ready() -> void:
 	_restart()
 
 
+func _exit_tree() -> void:
+	ShaderLighting.unsubscribe(_on_lighting_changed)
+
+
 func _process(delta: float) -> void:
 	_material.set_shader_parameter(&"camera_right", CameraRig.screen_right)
 	_advance(delta)
+
+
+func _on_lighting_changed() -> void:
+	if _material != null:
+		ShaderLighting.apply_to(_material)
 
 
 ## Swaps the artwork. Takes a texture rather than a path so generated placeholder art
@@ -167,6 +182,7 @@ func _build() -> void:
 	_material.shader = load("res://common/shaders/billboard_sprite.gdshader")
 	_material.set_shader_parameter(&"camera_right", CameraRig.screen_right)
 	material_override = _material
+	ShaderLighting.apply_to(_material)
 	_apply_frame()
 
 	# The shader rebuilds the quad around the origin from the camera's yaw, so the

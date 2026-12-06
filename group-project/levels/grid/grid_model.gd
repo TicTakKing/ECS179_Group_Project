@@ -89,6 +89,28 @@ func height_at(cell: Vector2i) -> int:
 	return TileType.height(terrain_at(cell))
 
 
+## Encodes `rect` as an R8 occlusion mask for shader raymarching (`255` where terrain blocks
+## light, `0` for floor/void). Returns a 1x1 zero image when `rect` has no area.
+func build_occluder_image() -> Image:
+	if not rect.has_area():
+		var empty := Image.create(1, 1, false, Image.FORMAT_R8)
+		empty.set_pixel(0, 0, Color(0.0, 0.0, 0.0, 1.0))
+		return empty
+	var data := PackedByteArray()
+	data.resize(rect.size.x * rect.size.y)
+	var idx: int = 0
+	for y: int in range(rect.position.y, rect.end.y):
+		for x: int in range(rect.position.x, rect.end.x):
+			var terrain := terrain_at(Vector2i(x, y))
+			var blocks: bool = (
+				terrain == TileType.Id.WALL
+				or (not TileType.is_walkable(terrain) and TileType.height(terrain) > 0)
+			)
+			data[idx] = 255 if blocks else 0
+			idx += 1
+	return Image.create_from_data(rect.size.x, rect.size.y, false, Image.FORMAT_R8, data)
+
+
 ## The in-bounds edge neighbours of `cell`, walkable or not.
 func neighbors(cell: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []

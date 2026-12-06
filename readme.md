@@ -247,11 +247,11 @@ flowchart TB
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
-  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, Roll
+  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, Roll, ShaderLighting
   common/scripts/SHARED_INTERFACES.md   the contract between tracks (read before adding a signal)
   common/scenes/main.tscn     the scene that runs
-  common/shaders/             tile, billboard (hit flash), selection marker, grid overlay,
-                              transition (fade/wipe), iso_mesh.tres (drop-on material for any new mesh)
+  common/shaders/             tile, billboard (hit flash, derived normals), iso_mesh.tres, lighting.gdshaderinc,
+                              selection marker, grid overlay, transition (fade/wipe)
   levels/                     camera_rig.gd, unit_mover.gd, party_follow.gd, world.tscn
   levels/grid/                GridModel, TileType, renderer, overlay, cursor, TileController
   common/scripts/cell_step.gd the one per-cell step: UnitMover and Character share it
@@ -369,6 +369,14 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
   [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
   hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
+- [`group-project/common/shaders/lighting.gdshaderinc`](group-project/common/shaders/lighting.gdshaderinc),
+  [`group-project/common/shaders/tile.gdshader`](group-project/common/shaders/tile.gdshader),
+  [`group-project/common/shaders/iso_mesh.gdshader`](group-project/common/shaders/iso_mesh.gdshader),
+  [`group-project/common/scripts/shader_lighting.gd`](group-project/common/scripts/shader_lighting.gd),
+  [`group-project/common/scenes/game_environment.tres`](group-project/common/scenes/game_environment.tres),
+  and [`group-project/levels/grid/grid_renderer.gd`](group-project/levels/grid/grid_renderer.gd):
+  shaped `N.L` and `LIGHT_COLOR` diffuse accumulation, procedural sprite normals and rim
+  light, floor specular, warm dungeon environment, and R8 grid-raymarched shader torches
 - [`group-project/entities/character.gd`](group-project/entities/character.gd): `IsoMetrics`
   cell placement and `step_to()` / `walk_path()`
 - [`group-project/export_presets.cfg`](group-project/export_presets.cfg) and
