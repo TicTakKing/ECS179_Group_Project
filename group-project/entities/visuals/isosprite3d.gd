@@ -81,6 +81,16 @@ func footprint_px() -> Vector2i:
 	return body_px.size if body_px.has_area() else frame_size_px()
 
 
+## The selectable body in viewport coordinates, using the same transform as the
+## canvas artwork. The sheet padding and attack effects are outside this rectangle.
+func screen_body_rect() -> Rect2:
+	if artwork == null or not artwork.is_visible_in_tree() or artwork.texture == null:
+		return Rect2()
+	var size := Vector2(footprint_px())
+	var body := Rect2(Vector2(-size.x * 0.5, -size.y), size)
+	return artwork.get_global_transform_with_canvas() * body
+
+
 ## Replace the sheet with the calibrated one-cell artwork used by render tests.
 func use_measurable_art() -> void:
 	region_enabled = false

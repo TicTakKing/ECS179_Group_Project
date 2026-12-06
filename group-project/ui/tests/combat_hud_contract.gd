@@ -609,12 +609,27 @@ func _check_targeting() -> void:
 	var camera := viewport.get_camera_3d()
 	var input := _main.get_node("InputController") as InputController
 	var sprite := enemy.visuals.sprite
-	var body_top := sprite.global_position + Vector3.UP * (
-		IsoMetrics.sprite_size(sprite.footprint_px()).y * 0.85
-	)
-	var pointer := IsoMetrics.camera_to_screen(
-		camera.unproject_position(body_top), viewport.get_visible_rect().size,
-	)
+	var rig := camera.get_parent() as CameraRig
+	var original_yaw := rig.yaw_steps
+	var pointer: Vector2
+	for yaw in range(4):
+		rig.yaw_steps = yaw
+		sprite._update_artwork()
+		var body := sprite.screen_body_rect()
+		pointer = body.position + body.size * Vector2(0.5, 0.2)
+		var floor_center := IsoMetrics.cell_to_world(enemy.cell)
+		floor_center.y = input.pick_plane_height
+		var floor := IsoMetrics.camera_to_screen(
+			camera.unproject_position(floor_center), viewport.get_visible_rect().size,
+		)
+		_expect(input._pointer_cell_at_screen(pointer) == enemy.cell,
+			"the visible enemy body resolves to its cell at yaw %d" % yaw)
+		_expect(input._pointer_cell_at_screen(floor) == enemy.cell,
+			"the highlighted enemy tile resolves to its cell at yaw %d" % yaw)
+	rig.yaw_steps = original_yaw
+	sprite._update_artwork()
+	var body := sprite.screen_body_rect()
+	pointer = body.position + body.size * Vector2(0.5, 0.2)
 	_expect(input._cell_at_screen(pointer) != enemy.cell,
 		"the enemy's upper body appears over a different floor cell")
 	var motion := InputEventMouseMotion.new()

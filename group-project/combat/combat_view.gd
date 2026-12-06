@@ -493,6 +493,7 @@ func _update_side_labels() -> void:
 	if fighters == null or combat_camera == null or not combat_camera.is_current():
 		return
 	var viewport_rect := get_viewport().get_visible_rect()
+	var placed: Array[Rect2] = []
 	for actor in _side_labels.keys():
 		if not is_instance_valid(actor) or actor.is_queued_for_deletion() or actor.is_knocked_out():
 			var label := _side_labels[actor]
@@ -508,11 +509,23 @@ func _update_side_labels() -> void:
 		var label := _side_labels[actor]
 		var projected := combat_camera.unproject_position(actor.global_position)
 		var foot := IsoMetrics.camera_to_screen(projected, viewport_rect.size)
-		label.position = (foot + Vector2(-label.size.x * 0.5, 3.0)).round()
-		label.visible = (
-			not combat_camera.is_position_behind(actor.global_position)
-			and viewport_rect.encloses(label.get_rect())
-		)
+		var area := Rect2((foot + Vector2(-label.size.x * 0.5, 3.0)).round(), label.size)
+		if combat_camera.is_position_behind(actor.global_position) or not viewport_rect.encloses(area):
+			label.hide()
+			continue
+		# Nearby bodies often share a screen row. Stack their labels with a small gap.
+		while viewport_rect.encloses(area):
+			var next_y := area.position.y
+			for earlier: Rect2 in placed:
+				if area.intersects(earlier):
+					next_y = maxf(next_y, earlier.end.y + 2.0)
+			if next_y == area.position.y:
+				break
+			area.position.y = next_y
+		label.position = area.position
+		label.visible = viewport_rect.encloses(area)
+		if label.visible:
+			placed.append(area)
 
 
 func _add_side_label(actor: Character) -> void:

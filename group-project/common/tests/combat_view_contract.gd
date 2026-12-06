@@ -310,6 +310,7 @@ func _check_combat_sides() -> void:
 	var queue := _hud.get_node(^"TurnOrder/Entries") as TurnOrderBar
 	var actors: Array[Character] = _combat.turn_order()
 	var sides: Array[String] = []
+	var label_areas: Array[Rect2] = []
 	for index in actors.size():
 		var actor := actors[index]
 		var label: Label = _view._side_labels.get(actor)
@@ -331,6 +332,11 @@ func _check_combat_sides() -> void:
 			and not label.has_theme_font_size_override(&"font_size")
 			and label.get_theme_constant(&"outline_size") == 4,
 			"the %s label inherits its size and outline from the theme" % expected)
+		if label != null and label.visible:
+			var area := label.get_rect()
+			_expect(not label_areas.any(func(previous: Rect2) -> bool: return area.intersects(previous)),
+				"%s's label does not overlap other fighters' labels" % actor.name)
+			label_areas.append(area)
 		sides.append(expected)
 	_expect(sides.has("Ally") and sides.has("Enemy"), "the test exercises both sides")
 

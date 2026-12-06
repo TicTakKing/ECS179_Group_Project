@@ -250,44 +250,33 @@ func occupant_of(cell: Vector2i) -> Character:
 	return null
 
 
-## The upright body covers cells behind the fighter's feet on screen. Use the same
-## yaw and vertical stretch as the billboard shader, and prefer the frontmost body.
+## An attack-marked floor cell is selectable even if another sprite overlaps it.
+## Above the floor, pick the frontmost visible body from the live canvas bounds.
 func _fighter_cell_at_pointer(screen: Vector2) -> Variant:
 	var ability := _ability_bar.armed
 	if ability == null or ability.target == AbilityData.Target.CELL or not _is_player_turn():
 		return null
-	var viewport := get_viewport()
-	var camera := viewport.get_camera_3d()
-	if camera == null:
-		return null
-	var right := camera.global_basis.x
-	right.y = 0.0
-	right = right.normalized()
-	var viewport_size := viewport.get_visible_rect().size
-	var closest_depth := -INF
+	var floor_cell: Variant = _input._cell_at_screen(screen) if is_instance_valid(_input) else null
+	if floor_cell is Vector2i and _target_for(ability, floor_cell) != null:
+		return floor_cell
+	var highest_order := -INF
+	var closest_distance := INF
 	var picked: Variant = null
 	for fighter: Character in _live_combat().turn_order():
 		if not is_instance_valid(fighter) or fighter.is_knocked_out() or fighter.visuals == null:
 			continue
 		var sprite := fighter.visuals.sprite
-		if sprite == null or not sprite.is_visible_in_tree():
+		if sprite == null:
 			continue
-		var feet := sprite.global_position
-		var depth := camera.to_local(feet).z
-		if depth <= closest_depth or camera.is_position_behind(feet):
+		var body := sprite.screen_body_rect()
+		if not body.has_point(screen):
 			continue
-		var size := IsoMetrics.sprite_size(sprite.footprint_px())
-		var half_width := right * (size.x * 0.5)
-		var top_left := IsoMetrics.camera_to_screen(
-			camera.unproject_position(feet - half_width + Vector3.UP * size.y), viewport_size,
-		)
-		var bottom_right := IsoMetrics.camera_to_screen(
-			camera.unproject_position(feet + half_width), viewport_size,
-		)
-		var box := Rect2(top_left, bottom_right - top_left)
-		if box.abs().has_point(screen):
+		var order := sprite.artwork.z_index
+		var distance := screen.distance_squared_to(body.get_center())
+		if order > highest_order or (order == highest_order and distance < closest_distance):
 			picked = fighter.cell
-			closest_depth = depth
+			highest_order = order
+			closest_distance = distance
 	return picked
 
 

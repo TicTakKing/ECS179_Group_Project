@@ -1453,6 +1453,7 @@ _data = {
 
 [node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
 frame = 0
+body_px = Rect2i(16, 15, 32, 32)
 
 [node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
 libraries/m_enemy_visuals = SubResource("AnimationLibrary_coheh")
