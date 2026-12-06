@@ -324,19 +324,20 @@ func _reset_hitstop() -> void:
 
 
 func _collect_visuals(node: Node, out: Array[Node]) -> void:
-	if node is GeometryInstance3D:
+	if node is GeometryInstance3D or node is Sprite2D:
 		out.append(node)
 	for child: Node in node.get_children():
 		_collect_visuals(child, out)
 
 
 func _flash_shader_material(node: Node) -> ShaderMaterial:
-	var geo := node as GeometryInstance3D
-	if geo == null:
-		return null
-	var mat := geo.material_override as ShaderMaterial
-	if mat == null and geo is MeshInstance3D:
-		var mesh_inst := geo as MeshInstance3D
+	var mat: ShaderMaterial
+	if node is Sprite2D:
+		mat = node.material as ShaderMaterial
+	elif node is GeometryInstance3D:
+		mat = node.material_override as ShaderMaterial
+	if mat == null and node is MeshInstance3D:
+		var mesh_inst := node as MeshInstance3D
 		if mesh_inst.get_surface_override_material_count() > 0:
 			mat = mesh_inst.get_surface_override_material(0) as ShaderMaterial
 	if mat != null and _shader_has_uniform(mat.shader, &"hit_flash"):

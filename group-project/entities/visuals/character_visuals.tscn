@@ -6,8 +6,7 @@
 [node name="CharacterVisuals" type="Node3D" unique_id=1160024994]
 script = ExtResource("1_1g317")
 
-[node name="IsoSprite3D" type="Sprite3D" parent="." unique_id=98734552]
-texture_filter = 0
+[node name="IsoSprite3D" type="Node3D" parent="." unique_id=98734552]
 script = ExtResource("2_1g317")
 metadata/_custom_type_script = "uid://dcy642utuwiwa"
 

@@ -283,8 +283,12 @@ func _on_screen(cell: Vector2i) -> bool:
 ## Where a cell's center renders, which is not where the camera thinks it projects: the world
 ## shaders stretch clip space by sqrt(2) and `Camera3D` knows nothing about it.
 func _screen_position(cell: Vector2i) -> Vector2:
+	return _project_to_screen(IsoMetrics.cell_to_world(cell))
+
+
+func _project_to_screen(world_position: Vector3) -> Vector2:
 	var camera := get_viewport().get_camera_3d()
-	var projected := camera.unproject_position(IsoMetrics.cell_to_world(cell))
+	var projected := camera.unproject_position(world_position)
 	return IsoMetrics.camera_to_screen(projected, get_viewport().get_visible_rect().size)
 
 
@@ -568,6 +572,22 @@ func _check_the_view_turns_without_eating_input() -> void:
 		_view.overlay.model == _battlefield.model,
 		"and the reach overlay tracks the rotated floor model"
 	)
+
+	var actor: Character = _combat.turn_order()[0]
+	var sprite := actor.visuals.sprite
+	for yaw: int in range(4):
+		rig.yaw_steps = yaw
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var foot := _project_to_screen(sprite.global_position).round()
+		_expect(
+			sprite.artwork.visible and sprite.artwork.texture == sprite.texture
+			and sprite.artwork.position.is_equal_approx(foot),
+			"combat canvas artwork tracks the fighter's feet at camera yaw %d" % yaw
+		)
+	actor.hide()
+	_expect(not sprite.artwork.visible, "hiding a fighter immediately hides its canvas artwork")
+	actor.show()
 
 	# Back to where the rest of the contract expects it.
 	rig.yaw_steps = 0

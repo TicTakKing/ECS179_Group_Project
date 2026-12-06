@@ -113,8 +113,7 @@ static func _phase_for_cell(cell: Vector2i) -> float:
 	return float(mixed % PHASE_STEPS) / float(PHASE_STEPS)
 
 
-## Set frame counts before the texture so its change signal lays out the new sheet with the
-## right dimensions. Set all three before playback so frame_coords keys address the new sheet
+## Set the sheet before playback so frame_coords keys address the new sheet
 ## even when their track comes first.
 func _apply_sheet(anim: Animation) -> void:
 	for property: StringName in [&"hframes", &"vframes", &"texture"]:

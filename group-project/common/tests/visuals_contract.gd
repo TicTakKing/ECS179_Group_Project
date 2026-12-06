@@ -2,12 +2,12 @@
 ## 1) Base scene `character_visuals.tscn` has an empty `IsoSprite3D` and zero animation
 ##    libraries on `AnimationPlayer` so no base art/library overrides inherited scenes.
 ## 2) Character visual scenes (`archer`, `hero`, `healer`, `mage`) carry a 32x32 `body_px`
-##    footprint, `billboard_sprite.gdshader` `ShaderMaterial` with `albedo` synced on play,
+##    footprint, canvas sprite with a flash shader,
 ##    exactly one non-default `AnimationLibrary`, valid `<state>_<facing>` tracks/keys/loops,
 ##    and self-contained lookup via `CharacterVisuals.find()`.
 ## 3) `Character.tscn` is a bare `Node3D` before `setup()`; each party `CharacterDefinition`
-##    mounts `CharacterVisuals` before `hp_changed` (no initial `hurt`), configures a valid
-##    `custom_aabb` and `pixel_size`, and handles `face()`, `play_and_wait(&"attack")` +
+##    mounts `CharacterVisuals` before `hp_changed` (no initial `hurt`), keeps the artwork on a canvas sprite,
+##    and handles `face()`, `play_and_wait(&"attack")` +
 ##    `hit`, non-lethal `take_hit()` -> `hurt` -> `idle`, lethal `take_hit()` -> `death`, and
 ##    missing declared one-shot `play_and_wait(&"attack")` on empty visuals without hanging.
 ## 4) `IsoSprite3D.use_measurable_art()` switches to `FakeArt.character()` (32x32, 1x1,
@@ -20,7 +20,7 @@
 extends Node
 
 const BASE_VISUAL_PATH := "res://entities/visuals/character_visuals.tscn"
-const SHADER_PATH := "res://common/shaders/billboard_sprite.gdshader"
+const SHADER_PATH := "res://entities/visuals/combat_sprite.gdshader"
 const CHARACTER_SCENE_PATH := "res://entities/Character.tscn"
 const HERO_DEF_PATH := "res://entities/characters/hero.tres"
 
@@ -144,15 +144,12 @@ func _audit_character_visual_scene(scene_path: String) -> void:
 	_expect(sprite.body_px.size == Vector2i(32, 32), "%s IsoSprite3D.body_px is 32x32" % scene_path.get_file())
 	_expect(sprite.footprint_px() == Vector2i(32, 32), "%s IsoSprite3D.footprint_px() == (32, 32)" % scene_path.get_file())
 
-	var mat := sprite.material_override as ShaderMaterial
-	_expect(mat != null, "%s IsoSprite3D.material_override is ShaderMaterial" % scene_path.get_file())
+	var mat := sprite.artwork.material as ShaderMaterial
+	_expect(mat != null, "%s artwork has a ShaderMaterial" % scene_path.get_file())
 	if mat != null:
-		var shader_path := mat.shader.resource_path if mat.shader != null else ""
-		_expect(shader_path == SHADER_PATH, "%s ShaderMaterial points to billboard_sprite.gdshader" % scene_path.get_file())
-		visuals.play(&"idle", &"down")
-		_expect(sprite.texture != null, "%s playing idle_down assigns non-null sprite texture" % scene_path.get_file())
-		_expect(mat.get_shader_parameter(&"albedo") == sprite.texture,
-			"%s shader albedo uniform syncs with sprite.texture on play" % scene_path.get_file())
+		_expect(mat.shader.resource_path == SHADER_PATH, "%s artwork has the canvas flash shader" % scene_path.get_file())
+	visuals.play(&"idle", &"down")
+	_expect(sprite.texture != null, "%s playing idle_down assigns non-null sprite texture" % scene_path.get_file())
 
 	var all_libs := player.get_animation_library_list()
 	var non_default_libs: Array[StringName] = []
@@ -320,7 +317,6 @@ func _check_character_definitions_and_mounting() -> void:
 		_expect(bare.visuals == null, "Character.visuals is null before setup()")
 		bare.free()
 
-	var expected_pixel_size := IsoMetrics.CELL / float(IsoMetrics.TILE_PX)
 	for def_path: String in PARTY_DEF_PATHS:
 		var def := load(def_path) as CharacterDefinition
 		_expect(def != null and def.visual != null, "%s loads with non-null visual" % def_path.get_file())
@@ -346,11 +342,7 @@ func _check_character_definitions_and_mounting() -> void:
 			_expect(character.visuals.state == &"idle",
 				"%s initial setup stays in idle rather than triggering hurt (state=%s)" % [def.id, character.visuals.state])
 			var sprite := character.visuals.sprite
-			var aabb := sprite.get_custom_aabb()
-			_expect(aabb.size.x >= 1.0 and aabb.size.y >= 1.0,
-				"%s IsoSprite3D custom_aabb has size >= 1.0 (got %s)" % [def.id, aabb.size])
-			_expect(is_equal_approx(sprite.pixel_size, expected_pixel_size),
-				"%s IsoSprite3D pixel_size matches IsoMetrics (%.6f)" % [def.id, sprite.pixel_size])
+			_expect(sprite.artwork is Sprite2D, "%s mounts canvas artwork" % def.id)
 
 		character.queue_free()
 		await get_tree().process_frame
@@ -392,19 +384,14 @@ func _check_runtime_cycle() -> void:
 			"face(%s) plays idle_%s" % [dir, expected_dir])
 
 	var idle_columns := visuals.sprite.hframes
-	var idle_offset := visuals.sprite.offset
 	var tween := hero.create_tween()
 	tween.tween_callback(func() -> void:
 		visuals.play(&"walk")
 		_expect(visuals.sprite.hframes != idle_columns,
 			"hero walk and idle use different sheet widths")
-		_expect(visuals.sprite.offset.is_equal_approx(idle_offset),
-			"starting a walk after sprite processing keeps the hero centered")
 	)
 	tween.tween_callback(func() -> void:
 		visuals.play(&"idle")
-		_expect(visuals.sprite.offset.is_equal_approx(idle_offset),
-			"returning to idle after sprite processing keeps the hero centered")
 	)
 	await tween.finished
 
