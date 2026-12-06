@@ -4,6 +4,7 @@ extends Node
 const ENCOUNTER_GUIDANCE := preload("res://levels/encounter_guidance.gd")
 const FLOOR_CHANGE_LOCK := &"floor_change"
 const TUTORIAL_ALLIES := [&"rook", &"mira", &"vella"]
+const TAG_GAP := 3.0
 
 @export var tiles: TileController
 @export var hero: ExplorationCharacter
@@ -33,6 +34,8 @@ var _last_ally_availability: Dictionary[Vector2i, bool] = {}
 
 
 func _ready() -> void:
+	# Read the artwork after it projects, and before the HUD avoids the resulting tags.
+	process_priority = 10
 	_guidance.name = &"EncounterGuidance"
 	add_child(_guidance)
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
@@ -82,31 +85,57 @@ func _process(_delta: float) -> void:
 	var camera := viewport.get_camera_3d()
 	if camera == null:
 		return
-	var viewport_rect := viewport.get_visible_rect()
-	var occupied_labels: Array[Rect2] = []
+	_place_tags(viewport.get_visible_rect())
+
+
+func _place_tags(viewport_rect: Rect2) -> void:
+	var bodies: Dictionary[ExplorationCharacter, Rect2] = {}
 	for body: ExplorationCharacter in _labels:
+		var artwork := body.get_node_or_null(^"Artwork") as AnimatedSprite2D
 		var label := _labels[body]
-		var anchor := body.global_position + Vector3.UP * (1.1 * body.artwork_scale)
-		var point := IsoMetrics.camera_to_screen(camera.unproject_position(anchor), viewport_rect.size)
-		label.visible = viewport_rect.has_point(point) and not camera.is_position_behind(anchor)
-		if not label.visible:
+		if artwork == null or not artwork.is_visible_in_tree():
+			label.hide()
 			continue
-		var position := point - Vector2(label.size.x * 0.5, label.size.y)
-		position.x = clampf(position.x, viewport_rect.position.x, viewport_rect.end.x - label.size.x)
-		var area := Rect2(position, label.size).grow(2)
-		for attempt in occupied_labels.size():
-			var collision := false
-			for other in occupied_labels:
-				if area.intersects(other):
-					area.position.y = other.position.y - area.size.y
-					collision = true
-					break
-			if not collision:
-				break
-		label.position = area.position + Vector2(2, 2)
-		label.visible = viewport_rect.has_point(label.position)
+		var size := Vector2(32.0, 32.0) * artwork.scale
+		var bounds := Rect2(artwork.position - Vector2(size.x * 0.5, size.y), size)
+		label.visible = viewport_rect.intersects(bounds)
 		if label.visible:
-			occupied_labels.append(area)
+			bodies[body] = bounds
+
+	var occupied: Array[Rect2] = []
+	occupied.assign(bodies.values())
+	for body in bodies:
+		var label := _labels[body]
+		# Measure even on the first visible frame, before Godot fits the Label.
+		var size := label.get_combined_minimum_size()
+		label.size = size
+		label.position = _tag_position(viewport_rect, bodies[body], size, occupied)
+		occupied.append(Rect2(label.position, size).grow(TAG_GAP))
+
+
+static func _tag_position(viewport: Rect2, bounds: Rect2, size: Vector2, occupied: Array[Rect2]) -> Vector2:
+	var center := bounds.get_center()
+	var candidates: Array[Vector2] = [
+		Vector2(center.x - size.x * 0.5, bounds.position.y - size.y - TAG_GAP),
+		Vector2(bounds.end.x + TAG_GAP, center.y - size.y * 0.5),
+		Vector2(bounds.position.x - size.x - TAG_GAP, center.y - size.y * 0.5),
+		Vector2(center.x - size.x * 0.5, bounds.end.y + TAG_GAP),
+	]
+	var limits := (viewport.end - size).max(viewport.position)
+	var best := viewport.position
+	var best_overlap := INF
+	for candidate in candidates:
+		var position := candidate.round().clamp(viewport.position, limits)
+		var rect := Rect2(position, size)
+		var overlap := 0.0
+		for obstacle in occupied:
+			overlap += rect.intersection(obstacle).get_area()
+		if overlap < best_overlap:
+			best = position
+			best_overlap = overlap
+		if is_zero_approx(overlap):
+			break
+	return best
 
 
 func _on_state_changed(state: int) -> void:

@@ -50,6 +50,8 @@ func run() -> void:
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
 	_check_class_art(world_entities._npcs[Vector2i(14, 8)], "mage")
+	await _check_edge_tags(world_entities, hero, world_entities._npcs[Vector2i(11, 6)],
+		world_entities._npcs[Vector2i(14, 8)])
 	_expect(world_entities._encounters.size() == 2, "the authored floor has two regular encounters")
 	for encounter_marker in world_entities._encounters.values():
 		_check_class_art(encounter_marker, "m_enemy")
@@ -238,6 +240,34 @@ func run() -> void:
 	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")
 	print("World entities contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
+
+
+func _check_edge_tags(world_entities: Node, hero: ExplorationCharacter,
+		rook: ExplorationCharacter, vella: ExplorationCharacter) -> void:
+	var viewport := get_viewport()
+	var bounds := viewport.get_visible_rect()
+	var camera := viewport.get_camera_3d()
+	var actors := [hero, rook, vella]
+	var original: Array[Vector3] = []
+	for i in actors.size():
+		var actor: ExplorationCharacter = actors[i]
+		original.append(actor.global_position)
+		var foot := bounds.position + Vector2(26.0, 19.0 + 22.0 * i)
+		actor.global_position = camera.project_position(
+			IsoMetrics.screen_to_camera(foot, bounds.size), 32.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var tags: Array[Rect2] = []
+	for i in actors.size():
+		var actor: ExplorationCharacter = actors[i]
+		var tag: Label = world_entities._labels[actor]
+		_expect(tag.visible and bounds.encloses(tag.get_rect()),
+			"%s tag fits beside the upper-left cluster" % tag.text)
+		for other in tags:
+			_expect(not tag.get_rect().intersects(other), "%s tag is separate from its neighbor" % tag.text)
+		tags.append(tag.get_rect())
+		actor.global_position = original[i]
+	await get_tree().process_frame
 
 
 func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
