@@ -14,6 +14,9 @@ const SLIME := preload("res://entities/stats/slime.tres")
 const HEALER := preload("res://entities/stats/healer.tres")
 const SMITE := preload("res://combat/abilities/smite.tres")
 const MEND := preload("res://combat/abilities/mend.tres")
+const SPIT := preload("res://combat/abilities/spit.tres")
+const SPITTER := preload("res://entities/stats/spitter.tres")
+const SHAMAN := preload("res://entities/stats/shaman.tres")
 
 var _tree: SceneTree
 var _failures := 0
@@ -43,6 +46,9 @@ func run(tree: SceneTree) -> int:
 	_test_clear_line_geometry()
 	_test_walls_block_a_clear_line_and_units_dont()
 	_test_steps_out_for_a_clear_line()
+	_test_keeps_its_distance()
+	_test_port_plays_the_class_profile()
+	_test_support_heals_sooner()
 	_test_action_and_bonus_split_targets()
 	_test_fireball_takes_the_whole_turn()
 	_test_skips_spent_abilities()
@@ -297,6 +303,41 @@ func _test_steps_out_for_a_clear_line() -> void:
 	_check(turn.action == BOW and turn.action_target == slime, "still shoots the slime")
 	_check(turn.move_to != archer.cell, "steps out from behind the pillar first")
 	_check(BOW.reaches(turn.move_to, slime.cell, _paths), "and only to a cell with a clear line")
+	_cleanup()
+
+
+## A skirmisher shoots from as far back as its range allows, where the shared profile shoots from where it stands
+func _test_keeps_its_distance() -> void:
+	_room(Vector2i(10, 1))
+	var spitter := _unit(_stats(7, [SPIT]), Vector2i(5, 0))
+	var foe := _swordsman(Vector2i(0, 0))
+	var turn := _plan(spitter, [foe], [], SPITTER.ai_profile)
+	_check(turn.action == SPIT and turn.move_to == Vector2i(6, 0), "backs off to the edge of its range, then spits")
+	var plain := _plan(spitter, [foe])
+	_check(plain.action == SPIT and plain.move_to == spitter.cell, "the shared profile spits from where it stands")
+	_cleanup()
+
+
+## AIPort plays a fighter by its class's profile, so the real Spitter backs off without being told
+func _test_port_plays_the_class_profile() -> void:
+	_room(Vector2i(10, 1))
+	var spitter := _unit(SPITTER, Vector2i(5, 0))
+	var foe := _swordsman(Vector2i(0, 0))
+	AIPortScript.build_turn(spitter, _team([foe])).execute_all()
+	_check(spitter.cell == Vector2i(6, 0) and foe.data.hp < 20, "the Spitter steps back and spits in one turn")
+	_cleanup()
+
+
+## The support profile mends an ally the shared one would leave, since it heals from three quarters HP
+func _test_support_heals_sooner() -> void:
+	_room(Vector2i(8, 3))
+	var shaman := _unit(SHAMAN, Vector2i(2, 1))
+	var ally := _unit(SLIME, Vector2i(3, 1), 6)
+	var foe := _swordsman(Vector2i(6, 1))
+	var turn := _plan(shaman, [foe], [shaman, ally], SHAMAN.ai_profile)
+	_check(turn.bonus == MEND and turn.bonus_target == ally, "mends the Monster at 6 of 10 HP")
+	var plain := _plan(shaman, [foe], [shaman, ally])
+	_check(plain.bonus == null, "the shared profile keeps Mend for an ally at half HP or less")
 	_cleanup()
 
 

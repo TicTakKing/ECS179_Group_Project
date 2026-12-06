@@ -12,6 +12,11 @@ const ZAP := preload("res://combat/abilities/zap.tres")
 const FIREBALL := preload("res://combat/abilities/fireball.tres")
 const POTION := preload("res://combat/abilities/health_potion.tres")
 const SLIME_BASH := preload("res://combat/abilities/slime_bash.tres")
+const SPITTER := preload("res://entities/stats/spitter.tres")
+const SHAMAN := preload("res://entities/stats/shaman.tres")
+const SPIT := preload("res://combat/abilities/spit.tres")
+const HEX := preload("res://combat/abilities/hex.tres")
+const MEND := preload("res://combat/abilities/mend.tres")
 
 var _tree: SceneTree
 var _failures := 0
@@ -21,6 +26,8 @@ func run(tree: SceneTree) -> int:
 	_tree = tree
 	_test_preset_hp()
 	_test_preset_loadouts()
+	_test_monster_types()
+	_test_regular_pool()
 	_test_ability_rules()
 	_test_averages()
 	_test_armor_curve()
@@ -55,6 +62,47 @@ func _test_preset_hp() -> void:
 	frail.base_hp = 1
 	frail.strength = -3
 	_check(frail.max_hp() == 1, "max HP never drops below 1")
+
+
+## The monsters beyond the Monster itself, each played by its own AI profile while the party classes share one
+func _test_monster_types() -> void:
+	_check(SPITTER.max_hp() == 7 and _carries(SPITTER, [SPIT]), "the Spitter has 7 HP and spits")
+	_check(SPIT.min_range == 2 and SPIT.max_range == 6 and SPIT.needs_clear_line,
+			"Spit reaches 2 to 6 steps with a clear line, so it can't be used point blank")
+	_check(SHAMAN.max_hp() == 8 and _carries(SHAMAN, [HEX, MEND]) and SHAMAN.uses.get(MEND) == 2,
+			"the Shaman has 8 HP, hexes, and mends twice a fight")
+	_check(SPITTER.ai_profile != null and SPITTER.ai_profile.keep_away_weight > 0.0, "the Spitter keeps its distance")
+	_check(SHAMAN.ai_profile != null and SHAMAN.ai_profile.heal_below > 0.5, "the Shaman heals before half HP")
+	_check(FIGHTER.ai_profile == null and ARCHER.ai_profile == null and SLIME.ai_profile == null,
+			"the party classes and the Monster keep the shared profile")
+
+
+## Every ordinary fight an encounter cell can start, each one a fight CombatManager can stage
+func _test_regular_pool() -> void:
+	var pool := EncounterData.regular_pool()
+	var pack_ids := {}
+	var sound := true
+	for encounter in pool:
+		pack_ids[encounter.id] = true
+		var entry_ids := {}
+		for entry in encounter.enemies:
+			var character: CharacterDefinition = entry.get("character")
+			sound = sound and character != null and character.stats != null and not entry_ids.has(entry["id"])
+			entry_ids[entry["id"]] = true
+		sound = sound and not encounter.is_boss and not encounter.enemies.is_empty()
+	_check(pool.size() == 5 and pack_ids.size() == 5, "five regular fights, each with its own id")
+	_check(sound, "each is an ordinary fight of characters with stats and distinct ids")
+	_check(pool[0].id == EncounterData.slime_default().id, "the easiest is the single Monster F1 starts")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 179
+	var alone := {}
+	var full := {}
+	for _draw in 200:
+		alone[EncounterData.random_regular(rng, 1).id] = true
+		full[EncounterData.random_regular(rng, 4).id] = true
+	_check(alone.size() == 3 and not alone.has(&"shaman_pack") and not alone.has(&"mixed_pack"),
+			"a lone Hero only meets the three easiest fights")
+	_check(full.size() == 5, "a full party can meet all five")
 
 
 func _carries(stats: CharacterStats, expected: Array) -> bool:

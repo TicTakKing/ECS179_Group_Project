@@ -20,7 +20,8 @@ static func _static_init() -> void:
 ## through each other.
 static func build_turn(actor: Character, foes: Array[Character], allies: Array[Character] = []) -> RefCounted:
 	var queue = CommandQueueScript.new()
-	var plan := AIController.plan_turn(actor, foes, allies, _profile, _rng, Pathfinder)
+	var profile: AIProfile = actor.data.stats.ai_profile if actor.data.stats.ai_profile != null else _profile
+	var plan := AIController.plan_turn(actor, foes, allies, profile, _rng, Pathfinder)
 	var acted := false
 	if plan.move_to != actor.cell:
 		queue.push(MoveCommandScript.new(actor, plan.move_to, AIController.blocked_for(actor, foes, allies)))

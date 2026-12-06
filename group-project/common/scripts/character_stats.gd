@@ -31,6 +31,8 @@ const STAT_LABELS := {
 @export var abilities: Array[AbilityData] = []
 ## Uses per dungeon for limited abilities, abilities left out are unlimited
 @export var uses: Dictionary[AbilityData, int] = {}
+## How a fighter of this class weighs its options when the AI plays it, null for the shared default
+@export var ai_profile: AIProfile
 
 
 func max_hp() -> int:
