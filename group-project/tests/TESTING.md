@@ -219,6 +219,9 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   each ability's exact dice odds through the target's armor, uses and costs checked, heals only
   when low, and an action plus a bonus action in one turn (`test_ai.gd`).
 - [x] A Fighter beats a Slime with every turn planned and played through `AIPort` (`test_ai.gd`).
+- [x] Walls block abilities that need a clear line and fighters never do. `AbilityCommand` and the AI
+  both ask `AbilityData.reaches()`, so an archer behind a pillar steps out before it shoots.
+  The line reads the same from either end (`test_ai.gd`).
 - [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
 
 ## Watching a fight
