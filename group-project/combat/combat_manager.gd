@@ -18,7 +18,7 @@ signal _player_turn_ended
 ## For the combat UI's initiative bar icons (Macie: done / in progress / not started).
 enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
 
-## Until combat UI exists, party members auto-act like enemies. Combat UI sets this false.
+## Standalone combat can run both sides. The live HUD starts each battle in manual mode.
 @export var auto_play_party: bool = true
 ## Plays out each turn's walks and swings before the next turn starts, off for checks that only want the outcome
 @export var pace_to_animations: bool = true
@@ -31,6 +31,8 @@ var _party: Array[Character] = []
 var _enemies: Array[Character] = []
 var _queue = TurnQueueScript.new()
 var _running: bool = false
+var _manual_turn_waiting := false
+var _manual_mode_requested := false
 ## Bumped per battle so a stale loop from an aborted battle can't keep running.
 var _battle_id: int = 0
 ## Which round the fight is on, starting at 1.
@@ -65,6 +67,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_done_this_round.clear()
 	_last_position = -1
 	_running = true
+	_manual_mode_requested = false
 	_battle_id += 1
 	var battle := _battle_id
 	var is_boss := bool(encounter_data.get("is_boss", false))
@@ -87,19 +90,27 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			return
 
 		_track_round(actor)
+		if _manual_mode_requested:
+			auto_play_party = false
+			_manual_mode_requested = false
 		current_actor = actor
 		_move_history.clear()
 		actor.start_turn()
 		actor.tick_status_effects()
 		if not actor.is_knocked_out():
+			var manual_turn := actor.is_player_side and not auto_play_party
+			_manual_turn_waiting = manual_turn
 			EventBus.turn_started.emit(actor)
 			EventBus.combat_state_changed.emit()
-			if actor.is_player_side and not auto_play_party:
-				await _player_turn_ended
+			if manual_turn:
+				if _manual_turn_waiting:
+					await _player_turn_ended
 			else:
 				_take_turn(actor)
 				# Played out while it's still this fighter's turn, so the turn mark stays on it until it's done
 				await _animations_played(battle)
+		if not _running or battle != _battle_id:
+			return
 		_done_this_round[actor] = true
 		current_actor = null
 		# The next turn waits for this one to finish playing, or its damage would show before the swings ahead of it
@@ -270,11 +281,32 @@ func _track_round(actor: Character) -> void:
 
 func end_turn() -> void:
 	if _is_player_turn():
+		_release_manual_turn()
+
+
+func request_party_autoplay(enabled: bool) -> void:
+	if not _running or not GameManager.is_state(GameManager.State.COMBAT):
+		return
+	_manual_mode_requested = not enabled and auto_play_party
+	if enabled:
+		auto_play_party = true
+		# Finish the current manual turn. The AI starts at the next turn boundary.
+		_release_manual_turn()
+	EventBus.combat_state_changed.emit()
+
+
+func party_autoplay_requested() -> bool:
+	return auto_play_party and not _manual_mode_requested
+
+
+func _release_manual_turn() -> void:
+	if _manual_turn_waiting:
+		_manual_turn_waiting = false
 		_player_turn_ended.emit()
 
 
 func _is_player_turn() -> bool:
-	return _running and current_actor != null and current_actor.is_player_side and not auto_play_party
+	return _running and _manual_turn_waiting and current_actor != null and not auto_play_party
 
 
 func _run_player_command(command) -> bool:
@@ -299,7 +331,7 @@ func _on_state_changed(new_state: int) -> void:
 	# PAUSE keeps the fight alive; it resumes on unpause.
 	if new_state not in [GameManager.State.COMBAT, GameManager.State.PAUSE] and _running:
 		_running = false
-		_player_turn_ended.emit()  # release a loop waiting on the player
+		_release_manual_turn()
 		_clear_fighters()
 
 
