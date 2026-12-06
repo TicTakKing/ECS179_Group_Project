@@ -4,6 +4,9 @@ signal generation_finished
 
 const MIN_PLAYABLE_CELLS := 7
 const MAX_NEXT_FLOOR_ATTEMPTS := 3
+const MIN_REGULAR_ENCOUNTERS := 2
+const MAX_REGULAR_ENCOUNTERS := 4
+const TARGET_ENCOUNTER_SPACING := 8
 const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 
 @export var template: Image
@@ -277,10 +280,15 @@ static func _place_encounters(data: DungeonData, final_floor: bool) -> void:
 		data.exit_cell = final_cell
 	var route := grid.path(data.player_spawn, final_cell, {})
 	if route.size() >= 4:
-		# Put two regular fights along the shortest route while leaving both endpoints free.
-		var first := maxi(1, route.size() / 3)
-		var second := clampi(2 * route.size() / 3, first + 1, route.size() - 2)
-		data.encounter_cells = [route[first], route[second]]
+		# Divide the route into even legs, including the walks from spawn and to the exit or boss.
+		var steps := route.size() - 1
+		@warning_ignore("integer_division")
+		var count := clampi(steps / TARGET_ENCOUNTER_SPACING - 1,
+			MIN_REGULAR_ENCOUNTERS, MAX_REGULAR_ENCOUNTERS)
+		for encounter in range(1, count + 1):
+			@warning_ignore("integer_division")
+			var route_index := encounter * steps / (count + 1)
+			data.encounter_cells.append(route[route_index])
 	else:
 		data.encounter_cells = [cells[-3], cells[-2]]
 

@@ -116,9 +116,11 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	var world_entities := main.get_node("World/WorldEntities")
 	_expect(tiles.model.is_walkable(data.exit_cell) and tiles.model.occupant_at(data.player_spawn) == hero,
 		"the live world uses the generated floor and starting position")
-	_expect(world_entities._npcs.size() == 3 and world_entities._encounters.size() == 2
+	_expect(world_entities._npcs.size() == 3
+		and world_entities._encounters.size() == data.encounter_cells.size()
 		and world_entities._boss == null and world_entities._exit_cell == data.exit_cell,
 		"the first floor spawns dialogue, regular encounters, and a marked exit")
+	_check_encounter_spacing(data)
 	for cell in data.encounter_cells:
 		_expect(_uses_hostile_art(world_entities._encounters.get(cell))
 			and not tiles.model.is_occupied(cell),
@@ -247,6 +249,7 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		and not rig.focus.is_equal_approx(exit_focus),
 		"the camera follows Hero into the distinct final floor")
 	_check_layout(final_floor, Vector2i(loader.map_width, loader.map_height))
+	_check_encounter_spacing(final_floor)
 	for target in final_floor.encounter_cells:
 		await _walk_to(main, final_floor, target, hero)
 		if not GameManager.is_state(GameManager.State.COMBAT):
@@ -258,7 +261,8 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	if GameManager.is_state(GameManager.State.COMBAT):
 		combat._finish(true, true)
 	EventBus.encounter_started.disconnect(record)
-	_expect(hero.cell == final_floor.boss_cell and encounters.size() == 5
+	var expected_encounters := data.encounter_cells.size() + final_floor.encounter_cells.size() + 1
+	_expect(hero.cell == final_floor.boss_cell and encounters.size() == expected_encounters
 		and encounters[-1].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.VICTORY),
 		"normal movement reaches the final boss and winning declares victory")
@@ -325,7 +329,24 @@ func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
 	for cell in markers:
 		if distances.has(cell):
 			seen[cell] = true
-	_expect(markers.size() == 7 and seen.size() == markers.size(), "all seven markers are distinct and reachable")
+	_expect(data.npc_spawns.size() == 3 and data.encounter_cells.size() >= 2
+		and seen.size() == markers.size(), "all generated markers are distinct and reachable")
+
+
+func _check_encounter_spacing(data: DungeonData) -> void:
+	var grid := PathGrid.new(data.walkable_cells)
+	var distances := grid.steps_from([data.player_spawn], {})
+	var end := data.exit_cell if data.exit_cell.x >= 0 else data.boss_cell
+	_expect(data.encounter_cells.size() >= 3 and data.encounter_cells.size() <= 4,
+		"the full-size dungeon floor has three or four regular encounters")
+	var previous_distance := 0
+	var encounter_route := data.encounter_cells.duplicate()
+	encounter_route.append(end)
+	for cell in encounter_route:
+		var distance: int = distances.get(cell, -1)
+		_expect(distance - previous_distance >= 8,
+			"regular encounters are separated from each other and the floor endpoints")
+		previous_distance = distance
 
 
 func _expect(passed: bool, message: String) -> void:
