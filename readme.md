@@ -258,8 +258,8 @@ group-project/
   levels/dungeon/             stub for Alex's generator; fills DungeonData
   combat/                     CombatManager, CombatView, HitFeedback, Battlefield, TurnQueue, CommandQueue, commands/, ai/
   combat/abilities/*.tres     one resource per ability: cost, dice, stat, range
-  entities/                   Character, Billboard, CharacterDefinition
-  entities/characters/*.tres  hero, rook, mira, slime, boss
+  entities/                   Character, Billboard, CharacterDefinition, visuals/ (CharacterVisuals, IsoSprite3D)
+  entities/characters/*.tres  hero, rook, mira, vella, slime, boss
   entities/stats/*.tres       stat presets and their ability lists
   dialogue/*.json             conversation trees; rook and mira are recruitable
   ui/                         theme/, hud/, party/, menus, tooltip/, dice/, pause/

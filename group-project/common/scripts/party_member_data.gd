@@ -8,6 +8,8 @@ var display_name: String
 var stats: CharacterStats
 ## Face for the pause menu and dialogue box, from the CharacterDefinition. Null = no art yet.
 var portrait: Texture2D
+## Character visuals (ie. all animations) from character_definition.gd
+var visual: PackedScene
 var hp: int
 var max_hp: int:
 	get:
@@ -67,6 +69,7 @@ func refill_uses() -> void:
 func duplicate_data() -> PartyMemberData:
 	var copy := PartyMemberData.new(id, display_name, stats)
 	copy.portrait = portrait
+	copy.visual = visual
 	copy.hp = hp
 	copy.uses_left.assign(uses_left)
 	return copy

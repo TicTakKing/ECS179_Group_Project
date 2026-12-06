@@ -15,7 +15,7 @@ const MoverScript := preload("res://levels/unit_mover.gd")
 const FollowScript := preload("res://levels/party_follow.gd")
 const BillboardScript := preload("res://entities/billboard.gd")
 ## Real sheets, so the walk and idle animations a follower is left on can be checked
-const ARCHER_FRAMES := preload("res://common/assets/characters/archer/archer_frames.tres")
+const ARCHER_FRAMES := preload("res://common/assets/characters/archer/sprite_sheets/archer_frames.tres")
 
 ## Frames to wait for followers to settle before calling it a hang, about ten seconds at 60 fps
 const MAX_FRAMES := 600

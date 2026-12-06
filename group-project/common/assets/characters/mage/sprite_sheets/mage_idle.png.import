@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b8chyuox7fvcd"
-path="res://.godot/imported/archer_run.png-f2f7d97d268db839ae94d6c0174e1e29.ctex"
+uid="uid://bdcyt8xw3gxkk"
+path="res://.godot/imported/mage_idle.png-840c008bc0bd645401bb7781417e140d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://common/assets/characters/archer/archer_run.png"
-dest_files=["res://.godot/imported/archer_run.png-f2f7d97d268db839ae94d6c0174e1e29.ctex"]
+source_file="res://common/assets/characters/mage/sprite_sheets/mage_idle.png"
+dest_files=["res://.godot/imported/mage_idle.png-840c008bc0bd645401bb7781417e140d.ctex"]
 
 [params]
 
