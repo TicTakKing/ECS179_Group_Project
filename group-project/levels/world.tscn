@@ -96,6 +96,7 @@ script = ExtResource("11_dungeon")
 template = ExtResource("13_template")
 color_palette = ExtResource("14_palette")
 generation_seed = 11
+feature_seed = 6
 map_width = 48
 map_height = 48
 

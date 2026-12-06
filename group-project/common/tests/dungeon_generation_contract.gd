@@ -15,6 +15,7 @@ func _run() -> void:
 		get_tree().quit(1)
 	)
 	_check_disconnected_fixture()
+	_check_marked_doorways()
 	var default_floor := await _check_shipped_world()
 	var other_floor := await _check_shipped_world(1)
 	_expect(default_floor != other_floor, "different seeds produce different floors")
@@ -46,6 +47,29 @@ func _check_disconnected_fixture() -> void:
 	_check_layout(data, image.get_size())
 
 
+func _check_marked_doorways() -> void:
+	var image := Image.create_empty(5, 2, false, Image.FORMAT_RGBAF)
+	image.fill(Color.WHITE)
+	var upper_door := Vector2i(2, 0)
+	var lower_door := Vector2i(2, 1)
+	image.set_pixelv(upper_door, Color.RED)
+	image.set_pixelv(lower_door, Color.RED)
+	var palette := PackedColorArray([Color.WHITE, Color.BLACK, Color.RED, Color.BLUE])
+	var loader := DungeonLoader.new()
+	var data := loader._build_layout(image, palette)
+	var repeat := loader._build_layout(image, palette)
+	loader.free()
+	_expect(data != null and repeat != null, "marked doorways create a playable layout")
+	if data == null or repeat == null:
+		return
+	_expect(data.walkable_cells.has(upper_door) != data.walkable_cells.has(lower_door),
+		"one marked edge doorway connects the regions without opening a redundant door")
+	_expect(data.walkable_cells.size() == 9 and data.rooms.size() == 1,
+		"the doorway joins both regions before corridor repair")
+	_expect(data.walkable_cells == repeat.walkable_cells, "the same seeds choose the same doorway")
+	_check_layout(data, image.get_size())
+
+
 func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	GameManager.current_dungeon = null
 	var main := MAIN.instantiate()
@@ -53,6 +77,9 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	if seed_override >= 0:
 		loader.generation_seed = seed_override
 	var expected_seed := loader.generation_seed
+	var outputs: Array[Image] = []
+	var processor := loader.get_node("WFCProcessor") as WFCProcessor
+	processor.wfc_finished.connect(func(output: Image) -> void: outputs.append(output))
 	add_child(main)
 	var start := main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
 	var world := main.get_node("World") as Node3D
@@ -70,6 +97,12 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 		main.queue_free()
 		return []
 	_check_layout(data, Vector2i(loader.map_width, loader.map_height))
+	var palette := loader.color_palette.duplicate() as Image
+	palette.convert(Image.FORMAT_RGBAF)
+	var marked_door_color := palette.get_data().to_color_array()[2]
+	_expect(not outputs.is_empty() and outputs[0] != null and data.walkable_cells.any(
+		func(cell: Vector2i) -> bool: return outputs[0].get_pixelv(cell).is_equal_approx(marked_door_color)
+	), "the shipped template opens a marked doorway")
 
 	var tiles := main.get_node("World/TileController") as TileController
 	var hero := main.get_node("World/Characters/Hero") as Billboard

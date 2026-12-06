@@ -8,6 +8,7 @@ const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 @export var template: Image
 @export var color_palette: Image
 @export var generation_seed: int
+@export var feature_seed: int = 6
 @export var map_width: int
 @export var map_height: int
 
@@ -83,6 +84,7 @@ func _finish_generation() -> void:
 func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 	var bounds := Rect2i(Vector2i.ZERO, output.get_size())
 	var floor_cells: Array[Vector2i] = []
+	var door_candidates: Array[Vector2i] = []
 	var remaining: Dictionary[Vector2i, bool] = {}
 	# WFC wraps when matching patterns, but exploration uses a bounded grid.
 	for y in bounds.size.y:
@@ -92,6 +94,11 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 			if color.is_equal_approx(palette[0]) or color.is_equal_approx(palette[3]):
 				floor_cells.append(cell)
 				remaining[cell] = true
+			elif color.is_equal_approx(palette[2]):
+				door_candidates.append(cell)
+	if floor_cells.is_empty():
+		return null
+	_open_connecting_doors(floor_cells, remaining, door_candidates, bounds.size)
 	if floor_cells.size() < MIN_PLAYABLE_CELLS:
 		return null
 
@@ -113,6 +120,48 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 
 	_place_encounters(data)
 	return data
+
+
+## Use the template's marked doorways before carving any additional corridors. Each opened
+## door must join two bounded floor regions, so later doors cannot create redundant links.
+func _open_connecting_doors(
+	floor_cells: Array[Vector2i], floor_lookup: Dictionary[Vector2i, bool],
+	door_candidates: Array[Vector2i], dimensions: Vector2i
+) -> void:
+	if door_candidates.is_empty():
+		return
+	var regions := DisjointSet.new(dimensions.x * dimensions.y)
+	for cell in floor_cells:
+		for direction: Vector2i in [Vector2i.LEFT, Vector2i.UP]:
+			var neighbor := cell + direction
+			if floor_lookup.has(neighbor):
+				regions.union(_cell_index(cell, dimensions.x), _cell_index(neighbor, dimensions.x))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = generation_seed ^ feature_seed
+	for i in range(door_candidates.size() - 1, 0, -1):
+		var other := rng.randi_range(0, i)
+		var candidate := door_candidates[i]
+		door_candidates[i] = door_candidates[other]
+		door_candidates[other] = candidate
+
+	for door in door_candidates:
+		var neighbors: Dictionary[int, bool] = {}
+		for direction in PathGrid.DIRECTIONS:
+			var neighbor := door + direction
+			if floor_lookup.has(neighbor):
+				neighbors[regions.find(_cell_index(neighbor, dimensions.x))] = true
+		if neighbors.size() < 2:
+			continue
+		var index := _cell_index(door, dimensions.x)
+		for region in neighbors:
+			regions.union(index, region)
+		floor_cells.append(door)
+		floor_lookup[door] = true
+
+
+static func _cell_index(cell: Vector2i, width: int) -> int:
+	return cell.y * width + cell.x
 
 
 static func _take_component(start: Vector2i, remaining: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
