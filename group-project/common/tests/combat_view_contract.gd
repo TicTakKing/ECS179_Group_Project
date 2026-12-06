@@ -60,6 +60,7 @@ func _ready() -> void:
 		return
 	_check_the_board_covers_the_fight()
 	_check_live_wall_cover()
+	_check_attack_highlights_follow_targeting()
 	_check_the_camera_is_the_fight_s()
 	_check_the_fight_is_on_screen()
 	await _check_combat_sides()
@@ -189,6 +190,50 @@ func _check_live_wall_cover() -> void:
 		"movement can route around the wall")
 	_expect(not _combat.can_target_cell(shot, covered) and _combat.can_target_cell(shot, clear),
 		"the same action rejects a covered cell and accepts a clear cell")
+
+
+func _check_attack_highlights_follow_targeting() -> void:
+	print("-- an armed ability highlights only legal targets")
+	var overlay := _view.overlay
+	var bar := _hud.get_node(^"Actions/Bar") as AbilityBar
+	var actor := _combat.current_actor as Character
+	var enemy := _combat._enemies[0] as Character
+	var original_cell := enemy.cell
+	var diagonal := actor.cell + Vector2i(1, 1)
+	var adjacent := actor.cell + Vector2i(0, 1)
+	var covered := actor.cell + Vector2i(0, 3)
+
+	var melee := AbilityData.new()
+	bar._toggle(melee)
+	enemy.cell = diagonal
+	EventBus.combat_state_changed.emit()
+	_expect(not overlay.has_layer(CombatView.LAYER_ATTACK), "a one-step melee attack excludes diagonal targets")
+	enemy.cell = adjacent
+	EventBus.combat_state_changed.emit()
+	_expect(overlay.layer_cells(CombatView.LAYER_ATTACK) == [adjacent], "a one-step melee attack marks the adjacent enemy")
+
+	var ranged := AbilityData.new()
+	ranged.max_range = 6
+	ranged.needs_clear_line = true
+	bar._toggle(ranged)
+	enemy.cell = diagonal
+	EventBus.combat_state_changed.emit()
+	_expect(overlay.layer_cells(CombatView.LAYER_ATTACK) == [diagonal], "a ranged attack marks a legal diagonal enemy")
+	enemy.cell = covered
+	EventBus.combat_state_changed.emit()
+	_expect(not overlay.has_layer(CombatView.LAYER_ATTACK), "wall cover removes the enemy's attack highlight")
+
+	var area := ranged.duplicate() as AbilityData
+	area.target = AbilityData.Target.CELL
+	area.area_radius = 1
+	bar._toggle(area)
+	var aims := overlay.layer_cells(CombatView.LAYER_ATTACK)
+	_expect(aims.has(diagonal) and not aims.has(covered) and not aims.has(Battlefield.COVER_CELL),
+		"an area attack marks valid empty aim cells and excludes walls and covered cells")
+	enemy.cell = original_cell
+	_hud._on_cancel()
+	_expect(not overlay.has_layer(CombatView.LAYER_ATTACK) and overlay.has_layer(CombatView.LAYER_REACH),
+		"cancel clears attack highlights while leaving move reach")
 
 
 func _check_the_board_covers_the_fight() -> void:

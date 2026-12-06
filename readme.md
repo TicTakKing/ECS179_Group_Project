@@ -178,7 +178,7 @@ flowchart TB
       AIP["AIPort → ai_controller"]
       BF["Battlefield<br/>owns terrain-only GridModel and wall cover"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
-      CV["CombatView<br/>camera, viewport floor coverage, highlights, side labels"]
+      CV["CombatView<br/>camera, movement and attack highlights, side labels"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
@@ -257,7 +257,8 @@ flowchart TB
   CM -->|"turn_started<br/>combat_state_changed"| EB
   EB --> HUD
   EB --> CV
-  CV -->|"reachable_cells() + path + hover + turn mark"| GO["GridOverlay"]
+  HUD -->|"ability_armed_changed"| CV
+  CV -->|"movement reach, legal attack targets, hover, turn mark"| GO["GridOverlay"]
   CV -->|"follow, teleport snap, zoom-to-fit"| CR2["Combat CameraRig"]
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
@@ -294,7 +295,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `f70ceaa` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `a5932ac` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

@@ -14,12 +14,13 @@ class_name CombatView
 extends Node
 
 const LAYER_REACH := &"reach"
+const LAYER_ATTACK := &"attack"
 const LAYER_PATH := &"path"
 const LAYER_HOVER := &"hover"
 const LAYER_ACTOR := &"actor"
 
 const PRIORITY_REACH := 0
-const PRIORITY_ATTACK := 10  # Reserved for future attack-range layer once LoS lands.
+const PRIORITY_ATTACK := 10
 const PRIORITY_PATH := 20
 const PRIORITY_HOVER := 30
 ## Over the hover layer: a hovered cell is where the player is thinking of going, and the
@@ -33,6 +34,9 @@ const SAFE_EDGE_PX: float = 32.0
 
 ## Move range: cool blue so reachable cells read clearly over dark stone and warm UI accents.
 const COLOR_REACH := Color(0.28, 0.58, 0.96, 0.30)
+## Valid targets for the armed ability, including empty ground for area targets.
+const COLOR_ATTACK := Color(0.98, 0.37, 0.33, 0.55)
+const COLOR_HOVER_ATTACK := Color(1.0, 0.54, 0.46, 0.72)
 ## Hovered path preview along the `Pathfinder` route.
 const COLOR_PATH := Color(0.37, 0.78, 0.52, 0.45)
 ## Hovered reachable cell: matches `UiDesign.ACCENT` so the destination stands out.
@@ -175,6 +179,7 @@ func refresh_highlights() -> void:
 	var reach_cells: Array[Vector2i] = []
 	reach_cells.assign(_reach.keys())
 	overlay.show_cells(LAYER_REACH, reach_cells, COLOR_REACH, PRIORITY_REACH)
+	_refresh_attack_layer()
 	_refresh_hover_layers()
 
 
@@ -185,14 +190,38 @@ func clear_highlights() -> void:
 		overlay.clear_all()
 
 
-## Reach, path and hover: the three layers that answer "where can this fighter go", which
-## only an active player turn has an answer for. The turn mark is not one of them.
+## Clear player decisions while leaving the acting fighter's mark intact.
 func _clear_decision_layers() -> void:
 	if overlay == null:
 		return
 	overlay.clear(LAYER_REACH)
+	overlay.clear(LAYER_ATTACK)
 	overlay.clear(LAYER_PATH)
 	overlay.clear(LAYER_HOVER)
+
+
+func _refresh_attack_layer() -> void:
+	if overlay == null:
+		return
+	var ability := _hud.armed_ability() if _hud != null else null
+	if ability == null or overlay.model == null or not _is_player_turn():
+		overlay.clear(LAYER_ATTACK)
+		return
+	var targets: Array[Vector2i] = []
+	if ability.target == AbilityData.Target.CELL:
+		var actor := fighters.current_actor as Character
+		var radius := Vector2i.ONE * ability.max_range
+		var aim_bounds := Rect2i(actor.cell - radius, radius * 2 + Vector2i.ONE)
+		var bounds := overlay.model.rect.intersection(aim_bounds)
+		for y in range(bounds.position.y, bounds.end.y):
+			for x in range(bounds.position.x, bounds.end.x):
+				var cell := Vector2i(x, y)
+				if fighters.can_target_cell(ability, cell):
+					targets.append(cell)
+	else:
+		for fighter: Character in fighters.targets_for(ability):
+			targets.append(fighter.cell)
+	overlay.show_cells(LAYER_ATTACK, targets, COLOR_ATTACK, PRIORITY_ATTACK)
 
 
 ## Tints the acting fighter's cell, so a fight says on the board whose turn it is and not
@@ -253,8 +282,11 @@ func _refresh_hover_layers() -> void:
 		)
 	else:
 		overlay.clear(LAYER_PATH)
+		var color := COLOR_HOVER_OTHER
+		if armed and overlay.layer_cells(LAYER_ATTACK).has(hovered):
+			color = COLOR_HOVER_ATTACK
 		overlay.show_cells(
-			LAYER_HOVER, [hovered] as Array[Vector2i], COLOR_HOVER_OTHER, PRIORITY_HOVER
+			LAYER_HOVER, [hovered] as Array[Vector2i], color, PRIORITY_HOVER
 		)
 	overlay.rebuild()
 
@@ -389,6 +421,7 @@ func _on_ability_used(
 
 
 func _on_ability_armed_changed(_ability: AbilityData) -> void:
+	_refresh_attack_layer()
 	_refresh_hover_layers()
 
 
