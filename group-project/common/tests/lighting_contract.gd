@@ -243,6 +243,16 @@ func _check_scene_wiring() -> void:
 	var world := WORLD_SCENE.instantiate()
 	add_child(world)
 	await get_tree().process_frame
+	var environment := (world.get_node(^"WorldLighting") as WorldEnvironment).environment
+	var camera_depth := CameraRig.BOOM_LENGTH
+	var depth_per_cell := IsoMetrics.CELL * cos(deg_to_rad(IsoMetrics.PITCH_DEG))
+	_expect(
+		environment.fog_enabled and environment.fog_mode == Environment.FOG_MODE_DEPTH
+		and environment.fog_depth_begin > camera_depth
+		and environment.fog_depth_end <= camera_depth + 8.0 * depth_per_cell
+		and environment.fog_density >= 0.35,
+		"depth fog leaves the focus clear and reaches visible density within eight floor cells"
+	)
 	var hero := world.get_node(^"Characters/Hero") as ExplorationCharacter
 	var hero_shadow := hero.get_node_or_null(^"ActorShadow") as ActorShadow
 	var visuals := preload("res://entities/visuals/hero_visuals.tscn").instantiate()
@@ -362,6 +372,7 @@ func _check_rendered_lighting() -> void:
 	await _check_multi_light_clamp()
 	await _check_torch_wall_occlusion()
 	await _check_billboard_lighting()
+	await _check_depth_fog()
 
 
 func _make_test_viewport(ambient_off: bool = true) -> Dictionary:
@@ -404,6 +415,43 @@ func _settle_viewport() -> void:
 	await RenderingServer.frame_post_draw
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+
+
+func _check_depth_fog() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+	var camera := rig["cam"] as Camera3D
+	var environment := preload("res://common/scenes/game_environment.tres").duplicate() as Environment
+	vp.world_3d.environment = environment
+	camera.size = 14.0
+	camera.position = camera.basis.z * CameraRig.BOOM_LENGTH
+
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://common/shaders/iso_mesh.gdshader")
+	material.set_shader_parameter(&"albedo", _solid_tex(Color("#5a5550")))
+	var surface := PlaneMesh.new()
+	surface.size = Vector2(32.0, 32.0)
+	var floor := MeshInstance3D.new()
+	floor.mesh = surface
+	floor.material_override = material
+	vp.add_child(floor)
+
+	environment.fog_enabled = false
+	await _settle_viewport()
+	var clear := vp.get_texture().get_image()
+	environment.fog_enabled = true
+	await _settle_viewport()
+	var foggy := vp.get_texture().get_image()
+	var near_delta := _color_difference(clear.get_pixel(64, 96), foggy.get_pixel(64, 96))
+	var far_delta := _color_difference(clear.get_pixel(64, 20), foggy.get_pixel(64, 20))
+	_expect(far_delta > near_delta + 0.05,
+		"fog changes distant floor more than nearby floor (%.3f vs %.3f)" % [far_delta, near_delta])
+	vp.queue_free()
+	await get_tree().process_frame
+
+
+func _color_difference(first: Color, second: Color) -> float:
+	return Vector3(first.r, first.g, first.b).distance_to(Vector3(second.r, second.g, second.b))
 
 
 func _check_normal_and_light_color() -> void:

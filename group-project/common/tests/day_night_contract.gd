@@ -19,6 +19,7 @@ func _ready() -> void:
 	var dawn_color := world_light.light_color
 	var dawn_rotation := world_light.rotation_degrees
 	var dawn_ambient := world_environment.environment.ambient_light_color
+	var dawn_fog := world_environment.environment.fog_light_color
 	await get_tree().process_frame
 	_expect(is_zero_approx(cycle.elapsed), "title screen holds the dawn phase")
 	_expect(GameManager.change_state(GameManager.State.EXPLORATION), "run enters exploration")
@@ -30,6 +31,7 @@ func _ready() -> void:
 	cycle._process(45.0 - cycle.elapsed)
 	var noon_color := world_light.light_color
 	var noon_energy := world_light.light_energy
+	var noon_fog := world_environment.environment.fog_light_color
 	_expect(noon_color != dawn_color and world_light.rotation_degrees != dawn_rotation,
 		"noon moves the sun and changes color temperature")
 	_expect(GameManager.change_state(GameManager.State.COMBAT), "exploration enters combat")
@@ -44,6 +46,11 @@ func _ready() -> void:
 	_expect(world_environment.environment == combat_environment.environment
 		and world_environment.environment.ambient_light_color != dawn_ambient,
 		"both branches share the changing ambient light")
+	var night_fog := world_environment.environment.fog_light_color
+	_expect(dawn_fog.r > dawn_fog.b and night_fog.b > night_fog.r
+		and not night_fog.is_equal_approx(noon_fog)
+		and combat_environment.environment.fog_light_color.is_equal_approx(night_fog),
+		"fog shifts from warm twilight to cool night in both branches")
 	_expect(GameManager.request_pause(), "combat pauses")
 	cycle._process(30.0)
 	_expect(is_equal_approx(cycle.elapsed, 135.0), "pause holds the clock still")
@@ -52,6 +59,8 @@ func _ready() -> void:
 	_expect(is_zero_approx(cycle.elapsed) and world_light.light_color.is_equal_approx(dawn_color)
 		and world_light.rotation_degrees.is_equal_approx(dawn_rotation),
 		"180 seconds wraps back to dawn")
+	_expect(world_environment.environment.fog_light_color.is_equal_approx(dawn_fog),
+		"fog color wraps back with the dawn lighting")
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	cycle._process(15.0)
 	await _press_preview()

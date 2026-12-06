@@ -11,6 +11,9 @@ const LIGHT_COLORS := [
 ]
 const DAY_AMBIENT := Color("#f5d9bd")
 const NIGHT_AMBIENT := Color("#a9beff")
+const DAY_FOG := Color("#74869c")
+const NIGHT_FOG := Color("#36486e")
+const TWILIGHT_FOG := Color("#846957")
 
 @export var world_light: DirectionalLight3D
 @export var combat_light: DirectionalLight3D
@@ -68,6 +71,10 @@ func _apply_lighting() -> void:
 	_apply_light(combat_light, rotation, temperature, energy)
 	_environment.ambient_light_color = NIGHT_AMBIENT.lerp(DAY_AMBIENT, daylight)
 	_environment.ambient_light_energy = lerpf(0.16, 0.25, daylight)
+	# Approximate the warmer horizon and cooler skylight with one depth-fog tint.
+	var twilight := 1.0 - absf(daylight * 2.0 - 1.0)
+	_environment.fog_light_color = NIGHT_FOG.lerp(DAY_FOG, daylight).lerp(
+		TWILIGHT_FOG, twilight * twilight)
 
 
 func _apply_light(
