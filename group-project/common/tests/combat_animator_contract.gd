@@ -247,7 +247,7 @@ func _check_fifo_move_then_ability() -> void:
 		)
 		_expect(
 			int(hits[1]["time"]) > int(hits[0]["time"])
-			and timeline == [&"hit_Hero", &"hero_anim_finished", &"enemy_anim_finished", &"hit_Archer"],
+			and timeline == [&"hit_Hero", &"hero_anim_finished", &"hit_Archer", &"enemy_anim_finished"],
 			"second ability runs strictly after first ability finishes (timeline=%s)" % [timeline]
 		)
 
@@ -359,8 +359,7 @@ func _check_ability_anim_selection_and_hit_timing() -> void:
 	_expect(hero.visuals.state == &"attack", "hero selects attack for normal ACTION Sword")
 	await _wait_until(func() -> bool: return not animator.is_playing(), 2000)
 
-	# 3) Archer has no bigattack and no emit_hit -> falls back to attack cleanly,
-	#    faces up toward slime at (2, 0) from (2, 1), and fires hit_landed on completion.
+	# 3) Archer falls back to attack, faces up, and lands the hit at the release frame.
 	timeline.clear()
 	var archer_finished := func(_anim: StringName) -> void:
 		timeline.append(&"anim_finished")
@@ -370,18 +369,27 @@ func _check_ability_anim_selection_and_hit_timing() -> void:
 	_expect(archer.visuals.facing == &"up", "archer faces up toward target (0, -1)")
 	_expect(archer.visuals.state == &"attack", "archer falls back cleanly to attack when bigattack is absent")
 
-	await get_tree().create_timer(0.15).timeout
+	await _wait_until(func() -> bool: return not animator.is_playing(), 2500)
 	_expect(
-		not timeline.has(&"hit_landed"),
-		"without emit_hit(), hit_landed does NOT fire before animation completes"
+		timeline == [&"hit_landed", &"anim_finished"],
+		"archer emits the hit before animation completion (got %s)" % [timeline]
 	)
 
+	# Disable the authored cue for one swing to exercise the completion fallback.
+	var archer_attack := archer.visuals.player.get_animation(archer.visuals.find(&"attack", &"up"))
+	var method_track := archer_attack.find_track(NodePath("."), Animation.TYPE_METHOD)
+	_expect(method_track >= 0, "archer attack has a method track")
+	if method_track >= 0:
+		archer_attack.track_set_enabled(method_track, false)
+	timeline.clear()
+	EventBus.ability_used.emit(archer, slime, FIREBALL, 9)
 	await _wait_until(func() -> bool: return not animator.is_playing(), 2500)
+	if method_track >= 0:
+		archer_attack.track_set_enabled(method_track, true)
 
 	_expect(
-		timeline.has(&"anim_finished") and timeline.has(&"hit_landed")
-		and timeline.find(&"anim_finished") < timeline.find(&"hit_landed"),
-		"archer fires hit_landed on animation completion (got %s)" % [timeline]
+		timeline == [&"anim_finished", &"hit_landed"],
+		"archer lands the hit on completion with the cue disabled (got %s)" % [timeline]
 	)
 	_expect(archer.visuals.state == &"idle", "archer returns to idle after attack")
 	archer.visuals.animation_finished.disconnect(archer_finished)

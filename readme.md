@@ -272,7 +272,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `550db11` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `f428636` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -336,6 +336,8 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
   data, re-composing while open
 - [`group-project/ui/party/`](group-project/ui/party/): out-of-combat party list driven by
   `PartyManager` and `EventBus.party_changed`
+- [`party_panel.gd`](group-project/ui/pause/party_panel.gd) hides the previous member's stats
+  when the pointer moves directly to another member.
 - [`GameManager`](group-project/common/scripts/autoloads/game_manager.gd) opens the title screen
   on boot and restart. Start enters exploration.
 
@@ -355,6 +357,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
   the main camera basis directly. World and combat sun lights use a depth bias of `0.03`.
 - [`archer_visuals.tscn`](group-project/entities/visuals/archer_visuals.tscn) loads the death
   sprite sheet for each of the four facings.
+- Archer, healer, and mage attack animations emit `hit` on the impact frame. The slime and
+  boss use the existing archer scene until their enemy visuals are integrated.
 - [`group-project/combat/combat_view.gd`](group-project/combat/combat_view.gd),
   [`group-project/combat/battlefield.gd`](group-project/combat/battlefield.gd),
   [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd), and
