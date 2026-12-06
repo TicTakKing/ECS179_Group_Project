@@ -62,9 +62,8 @@ restores the fight after a defeat.
 | F4 | Hands the party's turns to the AI, or takes them back |
 
 F1 starts the encounter with the party under player control. F4 lets the AI take the
-party's turns. The slime and boss use the archer sprite as a stand-in. Ranged attacks
-currently ignore walls. The bow, zap and fireball tooltips show the line-of-sight
-property, which still needs to be enforced in combat rules.
+party's turns. The slime and boss use the archer sprite as a stand-in. Walls block
+abilities that require line of sight. The hover readout explains when a wall blocks a target.
 
 ### Controls
 
@@ -265,7 +264,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `c45b339` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `cb2f03c` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

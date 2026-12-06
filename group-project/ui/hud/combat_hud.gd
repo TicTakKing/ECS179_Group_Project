@@ -411,8 +411,11 @@ func _armed_hover_readout(armed: AbilityData, cell: Vector2i) -> Array:
 	var occupant := occupant_of(cell)
 	if occupant != null:
 		var actor := _live_actor()
-		if actor != null and not armed.in_range(actor.cell, cell):
-			return ["%s: out of range" % ability_name, &"Unavailable"]
+		if actor != null:
+			if not armed.in_range(actor.cell, cell):
+				return ["%s: out of range" % ability_name, &"Unavailable"]
+			if not armed.reaches(actor.cell, cell, Pathfinder):
+				return ["%s: line of sight blocked" % ability_name, &"Unavailable"]
 		return ["%s: invalid target" % ability_name, &"Unavailable"]
 	return ["%s: pick a target" % ability_name, &"Figures"]
 

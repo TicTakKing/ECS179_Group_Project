@@ -44,7 +44,7 @@ static func plan_turn(
 				if bonus_value <= 0.0:
 					continue
 				value += bonus_value
-			var cell: Variant = _closest_cell(actor, reach, action, bonus)
+			var cell: Variant = _best_cell(actor, reach, action, bonus, paths, living_foes, profile)
 			if cell == null:
 				continue
 			var turn := AITurn.new(actor, cell)
@@ -53,7 +53,7 @@ static func plan_turn(
 			if bonus != null:
 				turn.bonus = bonus.ability
 				turn.bonus_target = bonus.target
-			turn.score = value - profile.step_cost * reach[cell]
+			turn.score = value - _cell_cost(cell, reach, living_foes, profile)
 			turns.append(turn)
 
 	if turns.is_empty():
@@ -166,21 +166,51 @@ static func _follow_up_value(actor: Character, first: Option, second: Option, pr
 	return _value(actor, second.ability, second.target, first.hp_after, profile).value
 
 
-## Fewest-steps cell in reach that action and bonus (if any) both reach their targets from, null when none does
-static func _closest_cell(actor: Character, reach: Dictionary[Vector2i, int], action: Option, bonus: Option) -> Variant:
-	var closest: Variant = null
+## Cheapest cell in reach that action and bonus (if any) both reach their targets from, null when none does
+## Ties go to fewer steps
+static func _best_cell(
+	actor: Character,
+	reach: Dictionary[Vector2i, int],
+	action: Option,
+	bonus: Option,
+	paths,
+	foes: Array[Character],
+	profile: AIProfile,
+) -> Variant:
+	var best: Variant = null
+	var best_cost := 0.0
 	for cell: Vector2i in reach:
-		if not _in_range(actor, action, cell) or (bonus != null and not _in_range(actor, bonus, cell)):
+		if not _in_range(actor, action, cell, paths) or (bonus != null and not _in_range(actor, bonus, cell, paths)):
 			continue
-		if closest == null or reach[cell] < reach[closest]:
-			closest = cell
-	return closest
+		var cost := _cell_cost(cell, reach, foes, profile)
+		if best == null or cost < best_cost or (cost == best_cost and reach[cell] < reach[best]):
+			best = cell
+			best_cost = cost
+	return best
 
 
-## Whether option reaches its target with actor standing on cell, a self-target always being where actor stands
-static func _in_range(actor: Character, option: Option, cell: Vector2i) -> bool:
+## What ending the turn on cell costs: the steps there, less the distance kept from the nearest foe
+static func _cell_cost(
+	cell: Vector2i,
+	reach: Dictionary[Vector2i, int],
+	foes: Array[Character],
+	profile: AIProfile,
+) -> float:
+	var cost := profile.step_cost * reach[cell]
+	if profile.keep_away_weight != 0.0 and not foes.is_empty():
+		# Straight-line steps rather than routes, so it's cheap and walls don't make a foe look farther than it is
+		var nearest := PathGrid.distance(cell, foes[0].cell)
+		for foe in foes:
+			nearest = mini(nearest, PathGrid.distance(cell, foe.cell))
+		cost -= profile.keep_away_weight * nearest
+	return cost
+
+
+## Whether option reaches its target from cell, by range and clear line, a self-target always standing on cell
+## Asks the same AbilityData.reaches() the command does, so the AI never plans a use the rules refuse
+static func _in_range(actor: Character, option: Option, cell: Vector2i, paths) -> bool:
 	var aim := cell if option.target == actor else option.target.cell
-	return option.ability.in_range(cell, aim)
+	return option.ability.reaches(cell, aim, paths)
 
 
 ## Walk the route toward the nearest foe as far as reach allows, using a bonus action that fits on the way
@@ -214,7 +244,7 @@ static func _approach(
 
 	var best: Option = null
 	for bonus in bonuses:
-		if _in_range(actor, bonus, turn.move_to) and (best == null or bonus.value > best.value):
+		if _in_range(actor, bonus, turn.move_to, paths) and (best == null or bonus.value > best.value):
 			best = bonus
 	if best != null:
 		turn.bonus = best.ability

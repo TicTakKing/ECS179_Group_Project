@@ -74,6 +74,12 @@ func is_walkable(cell: Vector2i) -> bool:
 	return not _has_grid() or _grid.is_walkable(cell)
 
 
+## Whether walls leave the line between two cells open, the sight rule for abilities that need a clear line
+## Always open with no grid, like the open-floor fallback
+func has_clear_line(from: Vector2i, to: Vector2i) -> bool:
+	return not _has_grid() or _path_grid().has_clear_line(from, to)
+
+
 func distance(a: Vector2i, b: Vector2i) -> int:
 	return PathGrid.distance(a, b)
 

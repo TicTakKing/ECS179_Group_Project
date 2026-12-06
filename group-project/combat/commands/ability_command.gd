@@ -28,7 +28,7 @@ func can_execute() -> bool:
 		and not target.is_knocked_out()
 		and actor.can_pay(ability.cost)
 		and actor.data.can_use(ability)
-		and ability.in_range(actor.cell, target.cell)
+		and ability.reaches(actor.cell, target.cell, Pathfinder)
 	)
 
 

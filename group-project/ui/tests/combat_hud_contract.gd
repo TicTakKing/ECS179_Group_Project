@@ -13,6 +13,7 @@
 extends Node
 
 const MAIN := preload("res://common/scenes/main.tscn")
+const BOW: AbilityData = preload("res://combat/abilities/bow.tres")
 const SWORD: AbilityData = preload("res://combat/abilities/sword.tres")
 const POTION: AbilityData = preload("res://combat/abilities/health_potion.tres")
 ## A fight that stalls would otherwise hang the run forever.
@@ -54,6 +55,7 @@ func _ready() -> void:
 	_check_target_sides()
 	_check_armed_follows_the_rules()
 	_check_hover_feedback()
+	_check_hover_line_of_sight()
 	await _check_end_turn()
 	if await _wait_for_player_turn():
 		await _check_targeting()
@@ -815,6 +817,29 @@ func _check_hover_feedback() -> void:
 			GameManager.resume_from_pause()
 		_hud._on_cancel()
 		input.hover_cleared.emit()
+
+
+func _check_hover_line_of_sight() -> void:
+	var actor := _hero()
+	var enemy := _enemy()
+	_expect(enemy != null, "the line-of-sight check has a target")
+	if enemy == null:
+		return
+	var original_cell := enemy.cell
+	var original_grid := Pathfinder.get_grid()
+	var grid := GridModel.new(Rect2i(actor.cell, Vector2i(3, 1)))
+	var middle := actor.cell + Vector2i.RIGHT
+	enemy.cell = middle + Vector2i.RIGHT
+	Pathfinder.set_grid(grid)
+	_expect(_hud._target_for(BOW, enemy.cell) == enemy, "the bow can target along open floor")
+	grid.set_terrain(middle, TileType.Id.WALL)
+	_expect(_hud._target_for(BOW, enemy.cell) == null, "a wall removes the enemy from bow targets")
+	_expect(
+		_hud._armed_hover_readout(BOW, enemy.cell)[0] == "Bow: line of sight blocked",
+		"hover explains why the in-range enemy cannot be targeted"
+	)
+	enemy.cell = original_cell
+	Pathfinder.set_grid(original_grid)
 
 
 ## A walkable, unoccupied cell next to `cell`, or null. Returns the cell itself rather than

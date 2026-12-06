@@ -219,12 +219,21 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   each ability's exact dice odds through the target's armor, uses and costs checked, heals only
   when low, and an action plus a bonus action in one turn (`test_ai.gd`).
 - [x] A Fighter beats a Slime with every turn planned and played through `AIPort` (`test_ai.gd`).
+- [x] Walls block abilities that need a clear line and fighters never do. `AbilityCommand` and the AI
+  both ask `AbilityData.reaches()`, so an archer behind a pillar steps out before it shoots.
+  The line reads the same from either end (`test_ai.gd`).
 - [x] `Pathfinder` and the AI share one algorithm (`PathGrid`).
+- [x] A class sheet can carry its own `AIProfile`, which `AIPort` plays it by. The Spitter backs off
+  to the edge of its range before it spits, and the Shaman mends allies from three quarters HP, where
+  the shared profile waits for half (`test_ai.gd`).
+- [x] `EncounterData.regular_pool()` holds five ordinary fights, easiest first, each with distinct
+  ids. `random_regular()` gives a lone Hero only the three easiest, and each member opens one more
+  (`test_rules.gd`).
 
 ## Watching a fight
 
 Both sides are AI-driven, through the real game loop, in four matchups: the Hero alone or with
-Rook and Mira, against two monsters or the boss.
+Rook, Mira and Vella, against two monsters or the boss.
 
 - Open `tests/fight_viewer.tscn` and press F6. The fight plays on the grid at a watchable pace,
   with a log alongside, and the buttons along the top restart it as any matchup.
@@ -268,7 +277,7 @@ Rook and Mira, against two monsters or the boss.
   (`test_boss.gd`).
 - [x] The boss takes the archer, mage and healer forms at 75, 50 and 25% HP, keeping its share
   of HP rounded up, never knocked out by a change, and a blow past several thresholds goes
-  straight to the deepest form. Rook and Mira join it at half HP unless the party recruited
+  straight to the deepest form. Rook, Mira and Vella join it at half HP unless the party recruited
   them (`test_boss.gd`).
 
 ## Character
