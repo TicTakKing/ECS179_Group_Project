@@ -383,6 +383,21 @@ func _play_visual_ability(
 	):
 		state["anim_done"] = true
 
+	# Allow time for slow playback, but release the queue if the player never completes.
+	var timeout_seconds := 1.0
+	if is_instance_valid(anim_player) and anim_player.has_animation(full_anim_name):
+		var animation := anim_player.get_animation(full_anim_name)
+		var speed := absf(anim_player.get_playing_speed())
+		var duration := animation.length / speed if speed > 0.0 else animation.length
+		timeout_seconds = maxf(timeout_seconds, duration * 3.0)
+	var watchdog := get_tree().create_timer(timeout_seconds, false)
+	var on_timeout := func() -> void:
+		if not bool(state["anim_done"]) and not bool(state["aborted"]):
+			push_warning("Combat animation '%s' timed out" % full_anim_name)
+			state["anim_done"] = true
+			gate.emit_step()
+	watchdog.timeout.connect(on_timeout)
+
 	if has_emit_hit:
 		while not bool(state["hit_seen"]) and not bool(state["anim_done"]) and not bool(state["aborted"]):
 			await gate.stepped
@@ -408,6 +423,7 @@ func _play_visual_ability(
 		):
 			hit_landed.emit(actor, target, ability, amount)
 
+	watchdog.timeout.disconnect(on_timeout)
 	if is_instance_valid(visuals):
 		if has_emit_hit and visuals.hit.is_connected(on_hit):
 			visuals.hit.disconnect(on_hit)

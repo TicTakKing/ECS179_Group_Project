@@ -9,7 +9,7 @@
 ##    falls back cleanly to `attack` on `archer_visuals.tscn` without missing-anim warnings,
 ##    fires `hit_landed` on `emit_hit` before `animation_finished` when present, fires on
 ##    completion when absent, handles `visuals == null` without hanging, and recovers cleanly
-##    if `hurt` or `death` interrupts an in-flight ability.
+##    if `hurt` or `death` interrupts an in-flight ability or playback stalls.
 ## 5) A fighter that joins a fight under way (a boss's adds) walks and swings like the rest;
 ##    `Character.setup()` has already mounted its visual, so the animator mounts nothing.
 ## 6) `combat_ended` / leaving `COMBAT` aborts queued events and active tweens cleanly on
@@ -42,6 +42,7 @@ func _ready() -> void:
 	await _check_attack_then_move_and_chained_move_undo()
 	await _check_ability_anim_selection_and_hit_timing()
 	await _check_ability_interrupted_by_hurt_and_death()
+	await _check_stalled_attack()
 	await _check_fighters_joined()
 	await _check_abort_on_end_leave_pause_and_undo()
 	await _check_actor_freed_mid_walk()
@@ -435,6 +436,43 @@ func _check_ability_interrupted_by_hurt_and_death() -> void:
 	_expect(not hit_actors.has(hero_ko), "knocked-out actor does not emit hit_landed after death interruption")
 	_expect(hit_actors.has(enemy), "follow-up queued ability still runs after death interruption")
 	_expect(hero_ko.visuals.state == &"death", "hero_ko visuals stay in death without clobbering to idle")
+
+	await _teardown_harness(harness)
+
+
+func _check_stalled_attack() -> void:
+	print("-- stalled attack times out and releases the next event")
+	var harness := _make_harness(0.06)
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var archer := _make_actor(root, &"archer", "Archer", ARCHER_STATS, ARCHER_VISUAL, Vector2i(0, 0), true)
+	var enemy := _make_actor(root, &"enemy", "Enemy", FIGHTER_STATS, null, Vector2i(1, 0), false)
+	await get_tree().process_frame
+
+	var hits: Array[Node] = []
+	animator.hit_landed.connect(func(actor: Node, _target: Node, _ability: AbilityData, _amount: int) -> void:
+		hits.append(actor)
+	)
+	# A zero-speed player keeps the attack current without emitting its completion signal.
+	var player := archer.visuals.player
+	player.speed_scale = 0.0
+	EventBus.ability_used.emit(archer, enemy, SWORD, 6)
+	_expect(
+		player.is_playing() and player.get_playing_speed() == 0.0
+		and player.current_animation == String(archer.visuals.find(&"attack", &"right")),
+		"the selected attack is active with zero playback speed"
+	)
+	# Allow three nominal clip lengths (minimum one second), plus scheduling headroom.
+	var clip_seconds := player.current_animation_length if player.is_playing() else 0.0
+	var deadline_ms := ceili((maxf(1.0, clip_seconds * 3.0) + 1.0) * 1000.0)
+	EventBus.ability_used.emit(enemy, enemy, POTION, 3)
+	await get_tree().process_frame
+	_expect(animator.pending_count() == 1 and hits.is_empty(), "the next event waits behind the stalled attack")
+
+	var drained := await _wait_until(func() -> bool: return not animator.is_playing(), deadline_ms)
+	_expect(drained and animator.pending_count() == 0, "watchdog releases the stalled attack and drains the queue")
+	_expect(hits == [archer, enemy], "watchdog delivers the attack's fallback hit once, then the next event")
+	_expect(archer.visuals.state == &"idle", "the watchdog returns the stalled attacker to idle")
 
 	await _teardown_harness(harness)
 

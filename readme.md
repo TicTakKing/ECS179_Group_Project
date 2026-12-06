@@ -193,7 +193,7 @@ flowchart TB
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
-      CA["CombatAnimator<br/>walks and swings fighters"]
+      CA["CombatAnimator<br/>queues fighter movement and attacks"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 
@@ -218,17 +218,19 @@ flowchart TB
 
 ## The path a click takes
 
-`InputController` is the only node that reads `Input`. It publishes intents, `CellCursor`
-resolves them against whichever `GridModel` is current, and from there a click or hover is
-a cell that something in the active state decides what to do with. Nothing queries the grid
-twice, and the HUD holds no copy of the rules.
+`InputController` reads `Input` and publishes cell intents. `CellCursor` resolves
+them against the active `GridModel` for exploration clicks and hover feedback.
+`CombatHud` takes selections directly from `InputController` and sends commands to
+`CombatManager`.
 
 ```mermaid
 flowchart TB
-  MOUSE["mouse / keyboard / gamepad"] -->|"cell_selected / cell_hovered"| CUR
+  MOUSE["mouse / keyboard / gamepad"] --> IN["InputController"]
+  IN -->|"cell_selected / cell_hovered"| CUR
+  IN -->|"cell_selected(cell)"| HUD["CombatHud<br/>in COMBAT (+ hover readout)"]
   CUR["CellCursor<br/>drops off-map cells, attaches cell info"]
   CUR -->|"EventBus.cell_clicked(cell, info)"| UM["UnitMover<br/>in EXPLORATION"]
-  CUR -->|"EventBus.cell_clicked(cell, info)"| HUD["CombatHud<br/>in COMBAT (+ hover readout)"]
+  CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
   HUD -->|"move_current(cell)<br/>use_ability(ability, target)"| CM["CombatManager"]
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
@@ -370,6 +372,9 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/common/shaders/transition.gdshader`](group-project/common/shaders/transition.gdshader) and
   [`group-project/common/scripts/transition_controller.gd`](group-project/common/scripts/transition_controller.gd):
   full-screen fade and directional dungeon-entry wipe driven from `EventBus.transition_requested`
+- [`group-project/combat/combat_animator.gd`](group-project/combat/combat_animator.gd):
+  queued fighter movement and attacks, with a timeout so a stalled animation cannot
+  block later turns
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
   [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
   hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
