@@ -336,6 +336,16 @@ func _check_combat_hud() -> void:
 		not info.intersects(actions),
 		"the unit info panel and the ability bar do not overlap"
 	)
+	var actor := combat.current_actor as Character
+	actor.has_action = false
+	EventBus.combat_state_changed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var unavailable := hud.get_node("UnitInfo/Fields/UnavailableAction") as Label
+	_expect(unavailable.is_visible_in_tree(), "the action refusal is visible")
+	_fits_within(unavailable, hud.get_node("UnitInfo") as Control, "the short action refusal")
+	actor.has_action = true
+	EventBus.combat_state_changed.emit()
 	var reach: Dictionary[Vector2i, int] = combat.reachable_cells()
 	if not reach.is_empty():
 		var input := _main.get_node("InputController") as InputController

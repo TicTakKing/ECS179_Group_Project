@@ -5,6 +5,13 @@ const ENCOUNTER_GUIDANCE := preload("res://levels/encounter_guidance.gd")
 const FLOOR_CHANGE_LOCK := &"floor_change"
 const TUTORIAL_ALLIES := [&"rook", &"mira", &"vella"]
 const TAG_GAP := 3.0
+const ALERT_DURATION_SEC := 1.0
+const ALERT_TEXT := "!"
+const ALERT_COLOR := Color("#f6cf79")
+const AGGRO_OVERLAY_LAYER := &"aggro_range"
+const JOIN_OVERLAY_LAYER := &"join_range"
+const AGGRO_OVERLAY_COLOR := Color(0.95, 0.72, 0.25, 0.26)
+const JOIN_OVERLAY_COLOR := Color(0.92, 0.34, 0.30, 0.32)
 
 @export var tiles: TileController
 @export var hero: ExplorationCharacter
@@ -40,7 +47,17 @@ var _talking_to: ExplorationCharacter
 ## The bodies the current fight was pulled from. A win removes all of them; a loss keeps
 ## them, so Retry re-fights the same group.
 var _pending_group: Array[ExplorationCharacter] = []
+## Idle hostiles pulled into an in-place fight on round 2+. Cleared back onto the world on
+## defeat so Retry re-fights only the initial encounter, and removed on victory.
+var _joined_group: Array[ExplorationCharacter] = []
+var _used_enemy_ids: Dictionary[StringName, bool] = {}
+var _combat_bodies: Array[ExplorationCharacter] = []
+var _combat_bystanders: Array[ExplorationCharacter] = []
 var _labels: Dictionary[ExplorationCharacter, Label] = {}
+var _alert_timers: Dictionary[ExplorationCharacter, float] = {}
+var _alert_originals: Dictionary[ExplorationCharacter, Dictionary] = {}
+var _aggro_overlay: GridOverlay
+var aggro_overlay_enabled: bool = false
 var _guidance := ENCOUNTER_GUIDANCE.new()
 var _guidance_dirty := true
 var _last_ally_availability: Dictionary[Vector2i, bool] = {}
@@ -58,6 +75,9 @@ func _ready() -> void:
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
 	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
 	_input = get_parent().get_node_or_null(^"../InputController") as InputController
+	_aggro_overlay = get_parent().get_node_or_null(^"GridOverlay") as GridOverlay
+	if _input != null and _input.has_signal(&"aggro_overlay_toggle_requested"):
+		_input.aggro_overlay_toggle_requested.connect(toggle_aggro_overlay)
 	_world_grid = tiles.model
 	for child in tiles.characters.get_children():
 		if child is ExplorationCharacter:
@@ -130,8 +150,14 @@ func _check_tutorial_availability() -> void:
 	_update_tutorial()
 
 
-func _process(_delta: float) -> void:
-	if not GameManager.is_state(GameManager.State.EXPLORATION):
+func _process(delta: float) -> void:
+	var in_exploration := GameManager.is_state(GameManager.State.EXPLORATION)
+	var in_place_combat := GameManager.is_state(GameManager.State.COMBAT) and not _combat_bodies.is_empty()
+	if not in_exploration and not in_place_combat:
+		return
+	if not _alert_timers.is_empty():
+		_tick_alert_marks(delta, in_place_combat)
+	if not in_exploration:
 		return
 	if Pathfinder.get_grid() == _world_grid:
 		var ally_availability := _ally_availability()
@@ -202,6 +228,12 @@ func _on_state_changed(state: int) -> void:
 		_guidance.hide()
 		for label: Label in _labels.values():
 			label.hide()
+	if state != GameManager.State.COMBAT and state != GameManager.State.PAUSE:
+		_clear_alert_marks()
+	if state != GameManager.State.COMBAT and state != GameManager.State.PAUSE and state != GameManager.State.GAME_OVER:
+		_joined_group.clear()
+		_used_enemy_ids.clear()
+	_refresh_aggro_overlay()
 
 
 func _on_grid_ready(grid: GridModel) -> void:
@@ -211,6 +243,7 @@ func _on_grid_ready(grid: GridModel) -> void:
 		_world_grid = grid
 		_install(dungeon)
 	_guidance_dirty = true
+	_refresh_aggro_overlay()
 
 
 func _ally_availability() -> Dictionary[Vector2i, bool]:
@@ -291,6 +324,7 @@ func _install_preview() -> void:
 	_boss = _spawn_body(&"Boss", Vector2i(18, 9), ExplorationCharacter.Art.MELEE_ENEMY)
 	_install_hostiles(0)
 	_check_tutorial_availability()
+	_refresh_aggro_overlay()
 
 
 func _install(data: DungeonData) -> void:
@@ -304,6 +338,7 @@ func _install(data: DungeonData) -> void:
 		placeholder_enemy = null
 	if data.walkable_cells.is_empty():
 		_check_tutorial_availability()
+		_refresh_aggro_overlay()
 		return
 	_exit_cell = data.exit_cell
 
@@ -378,6 +413,7 @@ func _install(data: DungeonData) -> void:
 		follower.cell = spot
 		taken[spot] = true
 		ahead = spot
+	_refresh_aggro_overlay()
 
 
 ## Where the next unit in the line parks: a free cell next to `ahead`, preferring the one
@@ -463,6 +499,7 @@ func _label_body(body: ExplorationCharacter, label: String, color: Color = Color
 
 
 func _clear_triggers() -> void:
+	_clear_alert_marks()
 	for body in _npcs.values():
 		_remove_body(body)
 	for body in _encounters.values():
@@ -476,9 +513,13 @@ func _clear_triggers() -> void:
 	_exit_cell = Vector2i(-1, -1)
 	_talking_to = null
 	_pending_group = []
+	_joined_group = []
+	_used_enemy_ids.clear()
 
 
 func _remove_body(body: ExplorationCharacter) -> void:
+	_alert_timers.erase(body)
+	_alert_originals.erase(body)
 	if _labels.has(body):
 		_labels[body].hide()
 		_labels[body].queue_free()
@@ -520,6 +561,7 @@ func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 	# next room's fight unprompted (#193).
 	var group := AggroQuery.find_group(cell, _hostiles, _sight_grid(), aggro_range, join_range)
 	if group.is_empty():
+		_refresh_aggro_overlay()
 		return
 	_pending_group = []
 	var has_boss := false
@@ -528,10 +570,169 @@ func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 		has_boss = has_boss or record["is_boss"]
 	# Emitting is enough to stop the walk: `UnitMover._on_state_changed` cancels it on COMBAT.
 	if has_boss:
-		GameManager.start_boss_encounter()
+		GameManager.start_boss_encounter(_group_payload(group))
+	else:
+		_intro_fight_started = true
+		EventBus.encounter_started.emit(_group_payload(group))
+	if GameManager.is_state(GameManager.State.COMBAT) and not _combat_bodies.is_empty():
+		for body in _pending_group:
+			_show_alert_mark(body)
+
+
+func toggle_aggro_overlay() -> void:
+	set_aggro_overlay_enabled(not aggro_overlay_enabled)
+
+
+func set_aggro_overlay_enabled(enabled: bool) -> void:
+	aggro_overlay_enabled = enabled
+	_refresh_aggro_overlay()
+
+
+func _refresh_aggro_overlay() -> void:
+	if _aggro_overlay == null:
 		return
-	_intro_fight_started = true
-	EventBus.encounter_started.emit(_group_payload(group))
+	if not aggro_overlay_enabled or not GameManager.is_state(GameManager.State.EXPLORATION) or _world_grid == null:
+		_aggro_overlay.clear_all()
+		return
+	_aggro_overlay.model = _world_grid
+	var paths := _sight_grid()
+	var aggro_set: Dictionary[Vector2i, bool] = {}
+	if is_instance_valid(hero):
+		_collect_sight_cells(hero.cell, aggro_range, paths, aggro_set)
+	var aggro_cells: Array[Vector2i] = []
+	aggro_cells.assign(aggro_set.keys())
+
+	var join_set: Dictionary[Vector2i, bool] = {}
+	for record in _hostiles:
+		var body := record.get("body") as ExplorationCharacter
+		if not is_instance_valid(body):
+			continue
+		var origin: Vector2i = record.get("cell", body.cell)
+		_collect_sight_cells(origin, join_range, paths, join_set)
+	var join_cells: Array[Vector2i] = []
+	join_cells.assign(join_set.keys())
+
+	_aggro_overlay.show_cells(AGGRO_OVERLAY_LAYER, aggro_cells, AGGRO_OVERLAY_COLOR, 0)
+	_aggro_overlay.show_cells(JOIN_OVERLAY_LAYER, join_cells, JOIN_OVERLAY_COLOR, 1)
+
+
+func _collect_sight_cells(origin: Vector2i, radius: int, paths: PathGrid,
+		into: Dictionary[Vector2i, bool]) -> void:
+	if radius < 0 or _world_grid == null:
+		return
+	var min_x := maxi(_world_grid.rect.position.x, origin.x - radius)
+	var max_x := mini(_world_grid.rect.end.x - 1, origin.x + radius)
+	var min_y := maxi(_world_grid.rect.position.y, origin.y - radius)
+	var max_y := mini(_world_grid.rect.end.y - 1, origin.y + radius)
+	for y in range(min_y, max_y + 1):
+		var remain := radius - absi(y - origin.y)
+		var row_min_x := maxi(min_x, origin.x - remain)
+		var row_max_x := mini(max_x, origin.x + remain)
+		for x in range(row_min_x, row_max_x + 1):
+			var cell := Vector2i(x, y)
+			if into.has(cell) or not _world_grid.is_walkable(cell):
+				continue
+			if paths == null or paths.has_clear_line(origin, cell):
+				into[cell] = true
+
+
+func _show_alert_mark(body: ExplorationCharacter) -> void:
+	if not is_instance_valid(body) or not _labels.has(body):
+		return
+	var label := _labels[body]
+	if not _alert_originals.has(body):
+		_alert_originals[body] = {
+			"text": label.text,
+			"color": label.get_theme_color(&"font_color"),
+		}
+	label.text = ALERT_TEXT
+	label.add_theme_color_override(&"font_color", ALERT_COLOR)
+	_alert_timers[body] = ALERT_DURATION_SEC
+	if GameManager.is_state(GameManager.State.COMBAT) and not _combat_bodies.is_empty():
+		_place_alert_marks()
+
+
+func _tick_alert_marks(delta: float, place_in_combat: bool) -> void:
+	var needs_place := false
+	for body: ExplorationCharacter in _alert_timers.keys():
+		if not is_instance_valid(body) or not _labels.has(body):
+			_alert_timers.erase(body)
+			_alert_originals.erase(body)
+			continue
+		_alert_timers[body] -= delta
+		if _alert_timers[body] <= 0.0:
+			_restore_alert_mark(body, place_in_combat)
+		elif place_in_combat or not body.is_visible_in_tree():
+			needs_place = true
+	if needs_place:
+		_place_alert_marks()
+
+
+func _restore_alert_mark(body: ExplorationCharacter, hide_label: bool = false) -> void:
+	_alert_timers.erase(body)
+	var original: Dictionary = _alert_originals.get(body, {})
+	_alert_originals.erase(body)
+	if not is_instance_valid(body) or not _labels.has(body):
+		return
+	var label := _labels[body]
+	if not original.is_empty():
+		label.text = original["text"]
+		label.add_theme_color_override(&"font_color", original["color"])
+	if hide_label:
+		label.hide()
+
+
+func _clear_alert_marks() -> void:
+	for body: ExplorationCharacter in _alert_timers.keys():
+		_restore_alert_mark(body, true)
+	_alert_timers.clear()
+	_alert_originals.clear()
+
+
+func _place_alert_marks() -> void:
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d() if viewport != null else null
+	var viewport_rect := viewport.get_visible_rect() if viewport != null else Rect2()
+	var active: Dictionary[ExplorationCharacter, Rect2] = {}
+	for body: ExplorationCharacter in _alert_timers:
+		if not is_instance_valid(body) or not _labels.has(body):
+			continue
+		var label := _labels[body]
+		var bounds: Variant = _alert_body_bounds(body, camera, viewport_rect)
+		if bounds == null:
+			label.hide()
+			continue
+		active[body] = bounds
+	var occupied: Array[Rect2] = []
+	occupied.assign(active.values())
+	for body: ExplorationCharacter in active:
+		_place_alert_label(body, viewport_rect, active[body], occupied)
+
+
+func _alert_body_bounds(body: ExplorationCharacter, camera: Camera3D,
+		viewport_rect: Rect2) -> Variant:
+	if camera == null:
+		return null
+	var world_pos := IsoMetrics.cell_to_world(body.cell)
+	if camera.is_position_behind(world_pos):
+		return null
+	var projected := camera.unproject_position(world_pos)
+	var foot := IsoMetrics.camera_to_screen(projected, viewport_rect.size)
+	var pixel_scale := viewport_rect.size.x / (camera.size * IsoMetrics.PX_PER_UNIT) \
+			if camera.projection == Camera3D.PROJECTION_ORTHOGONAL else 1.0
+	var sprite_size := Vector2(32.0, 32.0) * pixel_scale * body.artwork_scale
+	var bounds := Rect2(foot - Vector2(sprite_size.x * 0.5, sprite_size.y), sprite_size)
+	return bounds if viewport_rect.intersects(bounds) else null
+
+
+func _place_alert_label(body: ExplorationCharacter, viewport_rect: Rect2, bounds: Rect2,
+		occupied: Array[Rect2]) -> void:
+	var label := _labels[body]
+	var label_size := label.get_combined_minimum_size()
+	label.size = label_size
+	label.position = _tag_position(viewport_rect, bounds, label_size, occupied)
+	label.show()
+	occupied.append(Rect2(label.position, label_size).grow(TAG_GAP))
 
 
 func _request_next_floor() -> void:
@@ -565,7 +766,12 @@ func _install_hostiles(seed_value: int) -> void:
 		register_hostile(_encounters[cell], cell,
 			_next_regular_encounter(cells.size() - index), false)
 	if is_instance_valid(_boss):
-		register_hostile(_boss, _boss.cell, EncounterData.boss_stub(), true)
+		var boss_spec := EncounterData.boss_stub()
+		var dungeon := GameManager.current_dungeon as DungeonData
+		if dungeon != null and not dungeon.boss_encounter.is_empty():
+			var authored: Dictionary = dungeon.boss_encounter
+			boss_spec = EncounterData.new(StringName(authored.get("id", &"boss")), authored.get("enemies", EncounterData.slime_default().enemies), true)
+		register_hostile(_boss, _boss.cell, boss_spec, true)
 
 
 ## The pack the next marker on the floor carries, `remaining` counting it and the markers
@@ -627,29 +833,81 @@ func _sight_grid() -> PathGrid:
 	return Pathfinder._path_grid()
 
 
-## The payload for a pulled group: every hostile's enemies in one `enemies` array, under the
-## first pulled pack's id. Entry ids are made distinct, since two copies of one pack would
-## otherwise arrive carrying the same ones.
+## Reserves each marker's cell for its first fighter. A multi-enemy pack uses the
+## nearest available floor cells for its other fighters.
 func _group_payload(group: Array) -> Dictionary:
-	var specs: Array[EncounterData] = []
-	for record in group:
-		if record["spec"] != null:
-			specs.append(record["spec"])
-	if specs.size() == 1:
-		return specs[0].to_dict()
 	var enemies: Array[Dictionary] = []
-	var used: Dictionary[StringName, int] = {}
-	for spec in specs:
-		for enemy: Dictionary in spec.enemies:
-			var entry := enemy.duplicate()
-			var id := StringName(entry.get("id", &""))
-			if used.has(id):
-				used[id] += 1
-				entry["id"] = StringName("%s_%d" % [id, used[id]])
-			else:
-				used[id] = 1
+	var anchors: Array[Vector2i] = []
+	var encounter_id: StringName = &""
+	var is_boss := false
+	var used: Dictionary[StringName, bool] = {}
+	for record in group:
+		var spec := record["spec"] as EncounterData
+		if spec == null:
+			continue
+		if encounter_id == &"" or record["is_boss"]:
+			encounter_id = spec.id
+		is_boss = is_boss or record["is_boss"]
+		for enemy in spec.enemies:
+			var entry := _unique_enemy_entry(enemy, used)
 			enemies.append(entry)
-	return EncounterData.new(specs[0].id if not specs.is_empty() else &"", enemies, false).to_dict()
+			anchors.append(record["cell"])
+	var payload := EncounterData.new(encounter_id, enemies, is_boss).to_dict()
+	var dungeon := GameManager.current_dungeon as DungeonData
+	if is_boss and dungeon != null and not dungeon.boss_encounter.is_empty():
+		var authored: Dictionary = dungeon.boss_encounter.duplicate(true)
+		authored.merge(payload, true)
+		payload = authored
+	var path_grid := _sight_grid()
+	if path_grid == null:
+		return payload
+
+	var follower_cells: Array[Vector2i] = []
+	for member in PartyManager.members.slice(1):
+		for follower in party_follow.followers:
+			if is_instance_valid(follower) and follower.get_meta(&"npc_id", &"") == member.id:
+				follower_cells.append(follower.cell)
+				break
+	var blocked: Array[Vector2i] = []
+	blocked.assign(_npcs.keys())
+	for hostile in _hostiles:
+		if not group.has(hostile):
+			blocked.append(hostile["cell"])
+	var closed_blocked: Dictionary[Vector2i, bool] = {}
+	for cell in blocked + anchors:
+		closed_blocked[cell] = true
+	var party_cells: Array[Vector2i] = [hero.cell]
+	party_cells.append_array(follower_cells)
+	if follower_cells.size() == PartyManager.members.size() - 1:
+		party_cells = PartyFollow.close_up_cells(hero.cell, follower_cells, path_grid, closed_blocked)
+	# Tiny authored fixtures or a roster without matching exploration bodies can
+	# still play the encounter in the arena.
+	if party_cells.size() != PartyManager.members.size() or not _valid_party_cells(party_cells, blocked, anchors):
+		return payload
+	var taken: Dictionary[Vector2i, bool] = {}
+	for cell in blocked + party_cells + anchors:
+		taken[cell] = true
+	var enemy_cells: Array[Vector2i] = []
+	for anchor in anchors:
+		var cell: Vector2i = anchor
+		if enemy_cells.has(anchor):
+			var nearby := path_grid.steps_from([anchor], taken)
+			nearby.erase(anchor)
+			if nearby.is_empty():
+				return payload
+			cell = nearby.keys()[0]
+		taken[cell] = true
+		enemy_cells.append(cell)
+	return EncounterData.with_cells(payload, party_cells, enemy_cells, blocked)
+
+
+func _valid_party_cells(cells: Array[Vector2i], blocked: Array[Vector2i], anchors: Array[Vector2i]) -> bool:
+	var seen: Dictionary[Vector2i, bool] = {}
+	for cell in cells:
+		if seen.has(cell) or blocked.has(cell) or anchors.has(cell) or not tiles.model.is_walkable(cell):
+			return false
+		seen[cell] = true
+	return true
 
 
 func _on_dialogue_finished(outcome: StringName) -> void:
@@ -671,12 +929,201 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 			_pending_group = [body]
 
 
-func _on_combat_ended(won: bool) -> void:
-	# On defeat the whole pulled group stays associated with the encounter across Retry.
-	if not won:
+## Replace exploration sprites with the combat fighters on the same terrain.
+## Idle enemies already occupy their cells. Give nonblocking dialogue NPCs
+## temporary occupancy so combat AI and area movement also route around them.
+func begin_in_place_combat() -> void:
+	if not _combat_bodies.is_empty():
 		return
-	var group := _pending_group
-	_pending_group = []
+	_joined_group.clear()
+	_used_enemy_ids.clear()
+	for body in _pending_group:
+		var record := _hostile_record(body)
+		var spec := record.get("spec") as EncounterData
+		if spec == null:
+			continue
+		for enemy in spec.enemies:
+			_unique_enemy_entry(enemy, _used_enemy_ids)
+	_combat_bodies.assign([hero] + party_follow.followers + _pending_group)
+	for body in _combat_bodies:
+		if not is_instance_valid(body):
+			continue
+		mover.finish_step(body)
+		body.hide()
+		tiles.model.remove_occupant(body)
+	for npc: ExplorationCharacter in _npcs.values():
+		if not tiles.model.has_occupant(npc):
+			tiles.model.move_occupant(npc, npc.cell)
+			_combat_bystanders.append(npc)
+
+
+## Pulls idle hostiles within `join_range` (with clear sight) of any living fighter on round 2+
+## of an in-place fight. Both living and knocked-out fighters reserve space for spawns.
+func pull_round_joiners(
+	living_cells: Array[Vector2i], occupied_cells: Array[Vector2i],
+) -> Array[Dictionary]:
+	if _combat_bodies.is_empty() or living_cells.is_empty():
+		return []
+	var idle_hostiles: Array[Dictionary] = []
+	for record in _hostiles:
+		var body := record.get("body") as ExplorationCharacter
+		if not is_instance_valid(body):
+			continue
+		if _pending_group.has(body) or _joined_group.has(body):
+			continue
+		idle_hostiles.append(record)
+	if idle_hostiles.is_empty():
+		return []
+	var path_grid := _sight_grid()
+	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, join_range)
+	if pulled.is_empty():
+		return []
+
+	var base_taken: Dictionary[Vector2i, bool] = {}
+	for cell in occupied_cells:
+		base_taken[cell] = true
+	for cell in _npcs:
+		base_taken[cell] = true
+	var pulled_bodies: Dictionary[ExplorationCharacter, bool] = {}
+	for record in pulled:
+		pulled_bodies[record["body"]] = true
+	for record in idle_hostiles:
+		if not pulled_bodies.has(record["body"]):
+			base_taken[record["cell"]] = true
+
+	var reserved: Dictionary[Vector2i, bool] = base_taken.duplicate()
+	for record in pulled:
+		reserved[record["cell"]] = true
+
+	var join_entries: Array[Dictionary] = []
+	for record in pulled:
+		var body := record["body"] as ExplorationCharacter
+		var spec := record.get("spec") as EncounterData
+		if spec == null or spec.enemies.is_empty():
+			continue
+		var anchor: Vector2i = record["cell"]
+		var pack_entries: Array[Dictionary] = []
+		var pack_taken: Dictionary[Vector2i, bool] = reserved.duplicate()
+		var pack_used: Dictionary[StringName, bool] = _used_enemy_ids.duplicate()
+		var anchor_used := base_taken.has(anchor) \
+				or (tiles != null and tiles.model != null and not tiles.model.is_walkable(anchor))
+		var is_boss := bool(record.get("is_boss", false))
+		var fits := true
+		for enemy in spec.enemies:
+			var cell: Vector2i = anchor
+			if anchor_used:
+				if path_grid == null:
+					fits = false
+					break
+				var nearby := path_grid.steps_from([anchor], pack_taken)
+				nearby.erase(anchor)
+				if nearby.is_empty():
+					fits = false
+					break
+				cell = nearby.keys()[0]
+			anchor_used = true
+			pack_taken[cell] = true
+			var entry := _unique_enemy_entry(enemy, pack_used)
+			var join_entry := {"spec": entry, "cell": cell}
+			if is_boss:
+				join_entry["is_boss"] = true
+			pack_entries.append(join_entry)
+		if not fits:
+			continue
+		for item in pack_entries:
+			var cell: Vector2i = item["cell"]
+			base_taken[cell] = true
+			reserved[cell] = true
+		_used_enemy_ids = pack_used
+		mover.finish_step(body)
+		body.hide()
+		tiles.model.remove_occupant(body)
+		_joined_group.append(body)
+		_combat_bodies.append(body)
+		_show_alert_mark(body)
+		join_entries.append_array(pack_entries)
+	return join_entries
+
+
+static func _unique_enemy_entry(enemy: Dictionary, used: Dictionary[StringName, bool]) -> Dictionary:
+	var entry := enemy.duplicate()
+	var base_id := StringName(entry.get("id", &"enemy"))
+	var unique_id := base_id
+	var suffix := 2
+	while used.has(unique_id):
+		unique_id = StringName("%s_%d" % [base_id, suffix])
+		suffix += 1
+	used[unique_id] = true
+	entry["id"] = unique_id
+	return entry
+
+
+func _hostile_record(body: ExplorationCharacter) -> Dictionary:
+	for record in _hostiles:
+		if record.get("body") == body:
+			return record
+	return {}
+
+
+## A defeat restores the exploration bodies at their original cells for Retry.
+## On victory the party resumes marching from the fighter's final hero cell.
+func end_in_place_combat(final_hero_cell: Variant) -> void:
+	if _combat_bodies.is_empty():
+		return
+	for npc in _combat_bystanders:
+		if is_instance_valid(npc):
+			tiles.model.remove_occupant(npc)
+	_combat_bystanders.clear()
+	if final_hero_cell is Vector2i:
+		_regroup_after_combat(final_hero_cell)
+	for body in _combat_bodies:
+		if is_instance_valid(body) and not body.is_queued_for_deletion():
+			if body.grid == tiles.model:
+				tiles.model.move_occupant(body, body.cell)
+			body.show()
+	_combat_bodies.clear()
+	party_follow.reset_after_combat()
+
+
+func _regroup_after_combat(destination: Vector2i) -> void:
+	var paths := _sight_grid()
+	if paths == null or not tiles.model.is_walkable(destination) or tiles.model.is_occupied(destination) \
+			or _npcs.has(destination):
+		return
+	var blocked: Dictionary[Vector2i, bool] = {}
+	for cell in tiles.model.occupied_cells():
+		blocked[cell] = true
+	for cell in _npcs:
+		blocked[cell] = true
+	if _exit_cell.x >= 0 and _exit_cell != destination:
+		blocked[_exit_cell] = true
+	var parking := paths.steps_from([destination], blocked)
+	parking.erase(destination)
+	var followers: Array[Node3D] = party_follow.followers.filter(is_instance_valid)
+	if parking.size() < followers.size():
+		return
+	hero.cell = destination
+	var ahead := destination
+	var taken: Dictionary[Vector2i, bool] = {}
+	for follower in followers:
+		var spot := _parking_behind(ahead, destination, parking, taken)
+		follower.cell = spot
+		taken[spot] = true
+		ahead = spot
+
+
+func _on_combat_ended(won: bool) -> void:
+	# On defeat the initial group stays in _pending_group across Retry, while mid-fight
+	# joiners return to idle hostiles on the map.
+	if not won:
+		_joined_group.clear()
+		return
+	var group: Array[ExplorationCharacter] = []
+	group.append_array(_pending_group)
+	group.append_array(_joined_group)
+	_pending_group.clear()
+	_joined_group.clear()
+	_used_enemy_ids.clear()
 	for body in group:
 		if not is_instance_valid(body):
 			continue

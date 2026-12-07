@@ -83,6 +83,7 @@ func _ready() -> void:
 	else:
 		await _check_the_frame_is_all_floor()
 	_check_the_world_gets_its_grid_back()
+	await _check_in_place_combat_view()
 	_finish()
 
 
@@ -1540,3 +1541,115 @@ func _check_the_world_gets_its_grid_back() -> void:
 	cursor.active_state = GameManager.State.COMBAT
 	_battlefield.clear_board()
 	EventBus.grid_ready.emit(tiles.model)
+
+
+func _check_in_place_combat_view() -> void:
+	print("-- in-place combat view (world grid, camera, zoom restore, blocked hover preview)")
+	var tiles := _world.get_node(^"TileController") as TileController
+	var world_rig := _world.get_node(^"CameraRig") as CameraRig
+	var world_cam := world_rig.get_node(^"Camera3D") as Camera3D
+	var combat_rig := _combat.get_node(^"CameraRig") as CameraRig
+
+	var dungeon := DungeonData.new()
+	for y in range(10):
+		for x in range(12):
+			dungeon.walkable_cells.append(Vector2i(x, y))
+	dungeon.player_spawn = Vector2i(2, 4)
+	dungeon.encounter_cells = [Vector2i(9, 7)]
+	GameManager.load_dungeon(dungeon)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	world_rig.zoom = 1.5
+	var blocker_cell := Vector2i(3, 4)
+	var hover_target := Vector2i(4, 4)
+	var payload := EncounterData.with_cells(
+		EncounterData.slime_default().to_dict(),
+		[Vector2i(2, 4)] as Array[Vector2i],
+		[Vector2i(9, 7)] as Array[Vector2i],
+		[blocker_cell] as Array[Vector2i],
+	)
+
+	EventBus.encounter_started.emit(payload)
+	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if not GameManager.is_state(GameManager.State.COMBAT):
+			_fail("in-place fight ended before a player turn arrived")
+			return
+		var actor := _combat.current_actor as Character
+		if actor != null and actor.is_player_side and _view._framed:
+			break
+
+	_expect(_combat.in_place, "CombatManager enters in_place mode")
+	_expect(Pathfinder.get_grid() == tiles.model, "Pathfinder.get_grid() stays on the world grid")
+	_expect(_battlefield.model == null, "Battlefield keeps no arena board in place")
+	_expect(get_viewport().get_camera_3d() == world_cam, "World/CameraRig/Camera3D remains current")
+	_expect(is_equal_approx(world_rig.zoom, 1.0), "framing an in-place fight resets zoom to fit (1.0)")
+	_expect(_view.cursor.grid_override == tiles.model, "combat CellCursor overrides to world grid")
+	_expect(_view.overlay.model == tiles.model, "combat GridOverlay binds to world grid")
+	_expect(_view._hit_feedback != null and _view._hit_feedback.camera_rig == world_rig,
+		"HitFeedback follows World/CameraRig during in-place fight")
+
+	# Hover path preview must route around blocked_cells (NPC / idle-hostile cells).
+	_input.cell_hovered.emit(hover_target)
+	await get_tree().process_frame
+	var path_cells := _view.overlay.layer_cells(CombatView.LAYER_PATH)
+	var reach_cells := _view.overlay.layer_cells(CombatView.LAYER_REACH)
+	_expect(
+		_view.overlay.has_layer(CombatView.LAYER_PATH)
+		and not path_cells.has(blocker_cell)
+		and not reach_cells.has(blocker_cell),
+		"hover path preview and reach avoid blocked_cells %s" % blocker_cell
+	)
+	_input.cell_hovered.emit(blocker_cell)
+	await get_tree().process_frame
+	_expect(not _view.overlay.has_layer(CombatView.LAYER_PATH),
+		"hovering a blocked_cell directly produces no walk path")
+	_input.hover_cleared.emit()
+	await get_tree().process_frame
+
+	# frame_cells() must still frame an in-place fight if battlefield is null.
+	var saved_bf := _view.battlefield
+	_view.battlefield = null
+	_view.frame_cells(_view.fighter_cells())
+	_expect(_view.overlay.model == tiles.model and get_viewport().get_camera_3d() == world_cam,
+		"frame_cells() frames in-place fights even when battlefield is null")
+	_view.battlefield = saved_bf
+
+	# Victory exit restores exploration zoom (1.5) and cleans up combat view overrides.
+	_combat._finish(true)
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "in-place victory returns to EXPLORATION")
+	_expect(is_equal_approx(world_rig.zoom, 1.5), "victory restores non-default exploration zoom (1.5)")
+	_expect(Pathfinder.get_grid() == tiles.model, "world grid remains active after in-place victory")
+	_expect(get_viewport().get_camera_3d() == world_cam, "world camera stays current after in-place victory")
+	_expect(_view.cursor.grid_override == null and _view.overlay.model == null,
+		"combat cursor override and overlay model clear after in-place victory")
+	_expect(_view._hit_feedback.camera_rig == combat_rig,
+		"HitFeedback reverts to Combat/CameraRig after in-place victory")
+
+	# Defeat exit also restores exploration zoom (1.5).
+	EventBus.encounter_started.emit(payload)
+	deadline = Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if _view._framed and _combat.current_actor != null:
+			break
+	_expect(get_viewport().get_camera_3d() == world_cam and is_equal_approx(world_rig.zoom, 1.0),
+		"second in-place fight keeps world camera current and frames to 1.0")
+	_combat._finish(false)
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "in-place defeat enters GAME_OVER")
+	_expect(is_equal_approx(world_rig.zoom, 1.5), "defeat restores non-default exploration zoom (1.5)")
+	_expect(get_viewport().get_camera_3d() == world_cam, "world camera stays current after in-place defeat")
+	_expect(_view._hit_feedback.camera_rig == combat_rig,
+		"HitFeedback reverts to Combat/CameraRig after in-place defeat")
+
+	_main.request_retry()
+	deadline = Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while Time.get_ticks_msec() < deadline and not _view._framed:
+		await get_tree().process_frame
+	_combat._finish(true)
+	await get_tree().process_frame
+	_expect(is_equal_approx(world_rig.zoom, 1.5), "post-retry victory keeps exploration zoom (1.5)")

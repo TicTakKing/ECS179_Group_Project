@@ -64,6 +64,12 @@ layout_mode = 2
 theme_type_variation = &"Figures"
 text = ""
 
+[node name="UnavailableAction" type="Label" parent="UnitInfo/Fields"]
+visible = false
+layout_mode = 2
+theme_type_variation = &"Unavailable"
+autowrap_mode = 3
+
 [node name="Actions" type="PanelContainer" parent="."]
 layout_mode = 1
 anchors_preset = 3

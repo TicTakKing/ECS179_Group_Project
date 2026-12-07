@@ -492,6 +492,9 @@ func _check_player_roll_before_impact() -> void:
 	var command := AbilityCommandScript.new(attacker, target, SWORD)
 	command.execute()
 	_expect(overlay.visible and input.is_locked() and events.is_empty(), "the player roll opens before any impact")
+	var caption := overlay.get_node("RollCaption") as Label
+	_expect(caption.text == "Sword damage before armor\nDice + stat bonus = roll total",
+		"the first roll explains the result and names the attack")
 	# The HUD can refocus the ability bar after the command spends the action.
 	hud_button.grab_focus()
 	await get_tree().process_frame
@@ -514,6 +517,8 @@ func _check_player_roll_before_impact() -> void:
 	_expect(not animator.is_playing(), "enemy rolls skip the dice cut-in")
 
 	EventBus.ability_rolled.emit(attacker, SWORD, command.roll)
+	_expect(caption.text == "Sword damage before armor",
+		"later rolls retain the attack caption without repeating the explanation")
 	EventBus.ability_used.emit(attacker, target, SWORD, 1)
 	EventBus.combat_ended.emit(false)
 	_expect(not animator.is_playing() and not overlay.visible and not input.is_locked(),

@@ -14,6 +14,7 @@
 [ext_resource type="Image" path="res://levels/dungeon/generation_template.exr" id="13_template"]
 [ext_resource type="Image" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
 [ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="15_backdrop"]
+[ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="16_overlay"]
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_backdrop"]
 size = Vector2(1, 1)
@@ -46,6 +47,9 @@ script = ExtResource("2_grid")
 cast_shadow = 0
 mesh = SubResource("PlaneMesh_backdrop")
 material_override = SubResource("ShaderMaterial_backdrop")
+
+[node name="GridOverlay" type="MeshInstance3D" parent="." unique_id=1900100205]
+script = ExtResource("16_overlay")
 
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
 

@@ -2,7 +2,7 @@ class_name PartyFollow
 extends Node
 ## Followers walk behind the leader in exploration, each stepping into the cell the unit ahead of it just left (#52)
 ## Steps go through UnitMover, so a follower faces, tweens and keeps the grid's occupancy the same way a walk does
-## No regroup after combat, since fights happen off the map and nothing in the world moves during one
+## In-place fights can reposition the marching line before exploration resumes.
 
 const LOCK_REASON := InputController.FOLLOW_LOCK
 ## Beats a catch-up may run, so followers that can't settle still give input back
@@ -226,6 +226,63 @@ func _restart() -> void:
 	_walk_context = -1
 	if is_instance_valid(leader):
 		_leader_at = leader.cell
+
+
+## Drop old footsteps after the exploration bodies return to the grid.
+func reset_after_combat() -> void:
+	_restart()
+
+
+## Places the party in marching order starting at `hero_cell` and closing followers up into the
+## nearest reachable cells so corridor fights do not strand trailing allies outside sight or range (#192).
+static func close_up_cells(
+	hero_cell: Vector2i,
+	follower_cells: Array[Vector2i],
+	paths: PathGrid,
+	blocked: Dictionary[Vector2i, bool],
+) -> Array[Vector2i]:
+	var result: Array[Vector2i] = [hero_cell]
+	if paths == null:
+		result.append_array(follower_cells)
+		return result
+	var steps := paths.steps_from([hero_cell], blocked)
+	steps.erase(hero_cell)
+	var taken: Dictionary[Vector2i, bool] = {hero_cell: true}
+	for current_cell in follower_cells:
+		var chosen := _pick_close_up_cell(current_cell, steps, taken)
+		taken[chosen] = true
+		steps.erase(chosen)
+		result.append(chosen)
+	return result
+
+
+static func _pick_close_up_cell(
+	current_cell: Vector2i,
+	steps: Dictionary[Vector2i, int],
+	taken: Dictionary[Vector2i, bool],
+) -> Vector2i:
+	var min_steps := -1
+	for cell: Vector2i in steps:
+		if taken.has(cell):
+			continue
+		var step_dist: int = steps[cell]
+		if min_steps < 0 or step_dist < min_steps:
+			min_steps = step_dist
+	if min_steps < 0:
+		return current_cell
+	if steps.has(current_cell) and not taken.has(current_cell) and steps[current_cell] == min_steps:
+		return current_cell
+	var best := current_cell
+	var best_dist := -1
+	for cell: Vector2i in steps:
+		if taken.has(cell) or steps[cell] != min_steps:
+			continue
+		var dist := PathGrid.distance(cell, current_cell)
+		if best_dist < 0 or dist < best_dist \
+				or (dist == best_dist and (cell.y < best.y or (cell.y == best.y and cell.x < best.x))):
+			best = cell
+			best_dist = dist
+	return best
 
 
 ## A real change of state stops any catch-up and gives input back at once, the same way UnitMover drops a walk
