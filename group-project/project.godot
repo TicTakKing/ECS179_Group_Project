@@ -173,3 +173,7 @@ dungeon_fog_range={
 "type": "vec2",
 "value": Vector2(0, 1)
 }
+dungeon_sky_sun_height={
+"type": "float",
+"value": 0.0
+}

@@ -20,6 +20,9 @@ func _ready() -> void:
 	var dawn_rotation := world_light.rotation_degrees
 	var dawn_ambient := world_environment.environment.ambient_light_color
 	var dawn_fog := world_environment.environment.fog_light_color
+	var can_read_shader_globals := DisplayServer.get_name() != "headless"
+	_expect(ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_height"),
+		"the sky backdrop receives a shared sun height")
 	await get_tree().process_frame
 	_expect(is_zero_approx(cycle.elapsed), "title screen holds the dawn phase")
 	_expect(GameManager.change_state(GameManager.State.EXPLORATION), "run enters exploration")
@@ -35,6 +38,8 @@ func _ready() -> void:
 	var noon_fog := world_environment.environment.fog_light_color
 	_expect(noon_color != dawn_color and world_light.rotation_degrees != dawn_rotation,
 		"noon moves the sun and changes color temperature")
+	if can_read_shader_globals:
+		_expect(is_equal_approx(_sky_sun_height(), 1.0), "noon sets the backdrop to full daylight")
 	_expect(GameManager.change_state(GameManager.State.COMBAT), "exploration enters combat")
 	_expect(is_equal_approx(cycle.elapsed, 45.0), "combat starts at the same phase")
 	cycle._process(90.0)
@@ -52,11 +57,11 @@ func _ready() -> void:
 		and not night_fog.is_equal_approx(noon_fog)
 		and combat_environment.environment.fog_light_color.is_equal_approx(night_fog),
 		"fog shifts from warm twilight to cool night in both branches")
-	var can_read_shader_globals := DisplayServer.get_name() != "headless"
 	_expect(ProjectSettings.has_setting("shader_globals/dungeon_fog_color")
 		and ProjectSettings.has_setting("shader_globals/dungeon_fog_range"),
 		"projected actors and spatial materials share fog parameters")
 	if can_read_shader_globals:
+		_expect(is_equal_approx(_sky_sun_height(), -1.0), "midnight sets the backdrop to its star field")
 		var tint := night_fog.srgb_to_linear()
 		var night_haze: Variant = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
 		_expect(night_haze is Vector4 and night_haze.is_equal_approx(
@@ -72,6 +77,8 @@ func _ready() -> void:
 		"180 seconds wraps back to dawn")
 	_expect(world_environment.environment.fog_light_color.is_equal_approx(dawn_fog),
 		"fog color wraps back with the dawn lighting")
+	if can_read_shader_globals:
+		_expect(is_zero_approx(_sky_sun_height()), "wrapping the cycle returns the sky to the dawn gradient")
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	cycle._process(15.0)
 	await _press_preview()
@@ -97,11 +104,16 @@ func _ready() -> void:
 	main.queue_free()
 	await get_tree().process_frame
 	if can_read_shader_globals:
+		_expect(is_zero_approx(_sky_sun_height()), "freeing the run resets the backdrop sun height")
 		_expect(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
 			== Vector4.ZERO, "freeing the current run clears the shared fog")
 
 	print("day/night contract: %d failures" % failures)
 	get_tree().quit(1 if failures else 0)
+
+
+func _sky_sun_height() -> float:
+	return float(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SKY_SUN_HEIGHT_PARAMETER))
 
 
 func _check_fog_range(main: Node) -> void:

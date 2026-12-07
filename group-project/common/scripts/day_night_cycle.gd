@@ -6,6 +6,7 @@ const PREVIEW_CYCLE_SECONDS := 10.0
 const LIGHT_UPDATE_SECONDS := 0.15
 const FOG_COLOR_PARAMETER := &"dungeon_fog_color"
 const FOG_RANGE_PARAMETER := &"dungeon_fog_range"
+const SKY_SUN_HEIGHT_PARAMETER := &"dungeon_sky_sun_height"
 
 # RGB temperatures apply with the Compatibility renderer's default (nonphysical) lights.
 const LIGHT_COLORS := [
@@ -47,6 +48,7 @@ func _exit_tree() -> void:
 	if _fog_owner == self:
 		RenderingServer.global_shader_parameter_set(FOG_COLOR_PARAMETER, Vector4.ZERO)
 		RenderingServer.global_shader_parameter_set(FOG_RANGE_PARAMETER, Vector2(0.0, 1.0))
+		RenderingServer.global_shader_parameter_set(SKY_SUN_HEIGHT_PARAMETER, 0.0)
 		_fog_owner = null
 
 
@@ -76,7 +78,8 @@ func _on_state_changed(state: int) -> void:
 
 func _apply_lighting() -> void:
 	var phase := elapsed / CYCLE_SECONDS
-	var daylight := 0.5 + 0.5 * sin(phase * TAU)
+	var sun_height := sin(phase * TAU)
+	var daylight := 0.5 + 0.5 * sun_height
 	var color_position := phase * 4.0
 	var color_index := mini(floori(color_position), 3)
 	var blend := smoothstep(0.0, 1.0, color_position - color_index)
@@ -92,6 +95,7 @@ func _apply_lighting() -> void:
 	_environment.fog_light_color = NIGHT_FOG.lerp(DAY_FOG, daylight).lerp(
 		TWILIGHT_FOG, twilight * twilight)
 	if _fog_owner == self:
+		RenderingServer.global_shader_parameter_set(SKY_SUN_HEIGHT_PARAMETER, sun_height)
 		var haze := _environment.fog_light_color.srgb_to_linear()
 		var amount := far_fog_opacity if _environment.fog_enabled else 0.0
 		RenderingServer.global_shader_parameter_set(
