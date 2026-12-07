@@ -687,6 +687,19 @@ func _check_in_place_combat_camera_rig() -> void:
 		striker_target.ability_impact_presented.emit(-3, false)
 		_expect(Vector2(world_cam.h_offset, world_cam.v_offset).is_equal_approx(strike_offset),
 			"simultaneous impacts do not add camera offsets")
+		var target_material := striker_target.visuals.sprite.artwork.material as ShaderMaterial
+		_expect(_rgb_approx(target_material.get_shader_parameter(&"flash_color"), Color.WHITE),
+			"an ordinary damaging strike keeps its white flash")
+		striker_target.ability_impact_presented.emit(-3, true)
+		var defeat_offset := Vector2(world_cam.h_offset, world_cam.v_offset)
+		_expect(defeat_offset.distance_to(original_offset) > 2.0 * strike_offset.distance_to(original_offset),
+			"a killing blow shakes the camera harder than an ordinary strike")
+		_expect(_rgb_approx(target_material.get_shader_parameter(&"flash_color"), HitFeedback.DEFEAT_FLASH_COLOR),
+			"a killing blow flashes the target red")
+		var other_target: Character = combat._enemies[0] if striker_target.is_player_side else combat._party[0]
+		other_target.ability_impact_presented.emit(-3, false)
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset).is_equal_approx(defeat_offset),
+			"a later target in the same area attack does not weaken the killing shake")
 		Engine.time_scale = 0.05
 		await get_tree().create_timer(0.24, true, false, true).timeout
 		Engine.time_scale = 1.0
@@ -724,16 +737,36 @@ func _check_in_place_combat_camera_rig() -> void:
 	deadline = Time.get_ticks_msec() + 3000
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-		if GameManager.is_state(GameManager.State.COMBAT) and combat.current_actor != null:
+		if GameManager.is_state(GameManager.State.COMBAT) and combat.current_actor != null and combat.current_actor.is_player_side:
 			break
 	var arena_target := combat.current_actor as Character
-	_expect(arena_target != null, "arena combat has a target for strike feedback")
-	if arena_target != null:
+	_expect(arena_target != null and arena_target.is_player_side, "arena combat reaches a player turn")
+	if arena_target != null and arena_target.is_player_side:
 		arena_target.ability_impact_presented.emit(-3, false)
 		_expect(Vector2(combat_cam.h_offset, combat_cam.v_offset).distance_to(arena_offset) > 0.0
 			and Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
 			"a damaging strike shakes the active arena camera only")
-	combat._finish(true)
+		var defeated: Character = combat._enemies[0]
+		arena_target.cell = Vector2i.ZERO
+		defeated.cell = Vector2i.RIGHT
+		defeated.data.hp = 1
+		var defeat_material := defeated.visuals.sprite.artwork.material as ShaderMaterial
+		var visible_defeat := [0]
+		defeated.ability_impact_presented.connect(func(delta: int, lethal: bool) -> void:
+			if delta < 0 and lethal and combat.is_visible_in_tree() and defeated.is_visible_in_tree() \
+				and _rgb_approx(defeat_material.get_shader_parameter(&"flash_color"), HitFeedback.DEFEAT_FLASH_COLOR):
+				visible_defeat[0] = Time.get_ticks_msec()
+		)
+		var sword: AbilityData = preload("res://combat/abilities/sword.tres")
+		_expect(combat.use_ability(sword, defeated), "the arena player can defeat the last enemy with Sword")
+		deadline = Time.get_ticks_msec() + 6000
+		while GameManager.is_state(GameManager.State.COMBAT) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		_expect(visible_defeat[0] > 0 and Time.get_ticks_msec() - visible_defeat[0] >= 150
+			and GameManager.is_state(GameManager.State.EXPLORATION),
+			"the final enemy flashes on screen before the arena closes")
+	if GameManager.is_state(GameManager.State.COMBAT):
+		combat._finish(true)
 
 	GameManager.current_dungeon = saved_dungeon
 	if GameManager.can_change_to(GameManager.State.MAIN_MENU):

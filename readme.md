@@ -183,7 +183,7 @@ flowchart TB
       CGR["GridRenderer<br/>battlefield tiles, torches, and a DungeonBackdrop child for sky past the board edge"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
-      HF["HitFeedback<br/>flash, hitstop, strike shake, floating numbers"]
+      HF["HitFeedback<br/>flash, hitstop, strike shake, stronger defeat feedback, floating numbers"]
       CA["CombatAnimator<br/>queues fighter movement and attacks"]
       CVS["CharacterVisuals<br/>projected artwork lit by the same sun and torches as exploration, directional cast shadows, replaced at boss phases"]
       DICE["DiceLayer / DiceOverlay<br/>shows the player roll before impact"]
@@ -286,7 +286,7 @@ flowchart TB
   HUD -->|"ability_armed_changed"| CV
   CV -->|"movement reach, legal attack targets, hover, turn mark"| GO["GridOverlay"]
   CV -->|"follow, teleport snap, zoom-to-fit"| CR2["World or arena CameraRig"]
-  HF -->|"brief camera offset at a damaging ability impact"| CR2
+  HF -->|"brief camera offset at a damaging ability impact, stronger on defeat"| CR2
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
 
@@ -444,6 +444,7 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
   [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
   hit flash, unscaled hitstop and strike shake, and `IsoMetrics`-projected floating damage/heal numbers.
+  A defeat adds a longer red flash on the defeated fighter and a stronger shake.
   The shake restores the active camera's starting offset after the strike and when combat pauses or ends.
 - [`group-project/common/shaders/lighting.gdshaderinc`](group-project/common/shaders/lighting.gdshaderinc),
   [`group-project/common/shaders/tile.gdshader`](group-project/common/shaders/tile.gdshader),
