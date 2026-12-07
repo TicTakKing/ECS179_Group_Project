@@ -1,0 +1,5 @@
+[gd_scene format=3 uid="uid://d1gef04p2oxya"]
+
+[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_mgqr7"]
+
+[node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_mgqr7")]

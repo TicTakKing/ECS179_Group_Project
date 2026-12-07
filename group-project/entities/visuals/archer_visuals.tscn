@@ -1192,11 +1192,11 @@ _data = {
 
 [node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
 body_px = Rect2i(16, 15, 32, 32)
-texture = ExtResource("3_uqasn")
-hframes = 8
+texture = ExtResource("6_death")
+hframes = 7
 vframes = 4
-frame = 16
-frame_coords = Vector2i(0, 2)
+frame = 7
+frame_coords = Vector2i(0, 1)
 
 [node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
 libraries/archer_visuals = SubResource("AnimationLibrary_xumt0")
