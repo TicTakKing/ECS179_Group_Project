@@ -141,6 +141,10 @@ func _check_shader_lighting_api() -> void:
 		count > 0 and count <= ShaderLighting.MAX_TORCHES,
 		"placeholder_layout generates %d torches (1..%d)" % [count, ShaderLighting.MAX_TORCHES]
 	)
+	_expect(
+		is_equal_approx(torches["color_energy"][0].w, 1.2),
+		"dungeon wall torches use the brighter energy setting"
+	)
 
 	var combat_board := Battlefield.board_for([Vector2i(0, 0), Vector2i(0, 3)] as Array[Vector2i])
 	var combat_torches := ShaderLighting.default_torches_for(combat_board)
@@ -148,6 +152,10 @@ func _check_shader_lighting_api() -> void:
 	_expect(
 		combat_count > 0 and combat_count <= ShaderLighting.MAX_TORCHES,
 		"open combat board generates %d torches (1..%d)" % [combat_count, ShaderLighting.MAX_TORCHES]
+	)
+	_expect(
+		is_equal_approx(combat_torches["color_energy"][0].w, 0.96),
+		"open combat board braziers use the brighter energy setting"
 	)
 
 	ShaderLighting.set_grid(layout)
