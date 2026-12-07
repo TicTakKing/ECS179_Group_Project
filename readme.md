@@ -673,7 +673,7 @@ I reviewed Coen's #32 in a separate git worktree so my own unfinished work staye
 
 ### Assistance
 
-I used generative AI to help split the music tracks at the right points, fill in these READMEs, generate and review tests, and review other people's code. The code is about 80% mine and 20% AI.
+I used generative AI to help split the music tracks at the right points, fill in these READMEs, generate and review tests, and review other people's code. The code is about 80% mine and 20% AI. The AI-written code came from detailed prompts in which I gave the function signatures and the logic, so the AI mostly turned my pseudocode into real code. The logic and design decisions were mine.
 
 ## Dominic Aung
 
