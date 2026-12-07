@@ -1,4 +1,4 @@
-## Draws a `GridModel` as one mesh, one draw call, textured out of `TileAtlas`.
+## Draws a `GridModel` as one mesh with shared color and surface textures from `TileAtlas`.
 ##
 ## A pure view: it holds no map of its own and makes no gameplay decisions. Hand it a model
 ## and it draws it; change a cell's terrain and it redraws. That keeps rendering swappable
@@ -149,6 +149,7 @@ func _build_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://common/shaders/tile.gdshader")
 	material.set_shader_parameter(&"atlas", TileAtlas.build())
+	material.set_shader_parameter(&"surface_atlas", TileAtlas.build_surface())
 	return material
 
 
@@ -232,6 +233,9 @@ static func _add_wall(surface: SurfaceTool, cell: Vector2i, side: Vector2i, heig
 
 ## Four corners wound clockwise from the face's own top-left, mapped onto one atlas cell.
 static func _add_quad(surface: SurfaceTool, normal: Vector3, uv: Rect2, corners: Array) -> void:
+	var along_u: Vector3 = (corners[1] - corners[0]).normalized()
+	# Atlas V increases down the face. With Godot's clockwise winding this is -cross(N, T).
+	var tangent := Plane(along_u, -1.0)
 	var uvs: Array[Vector2] = [
 		uv.position, Vector2(uv.end.x, uv.position.y),
 		uv.end, Vector2(uv.position.x, uv.end.y),
@@ -239,5 +243,6 @@ static func _add_quad(surface: SurfaceTool, normal: Vector3, uv: Rect2, corners:
 	for triangle: Array in [[0, 1, 2], [0, 2, 3]]:
 		for i: int in triangle:
 			surface.set_normal(normal)
+			surface.set_tangent(tangent)
 			surface.set_uv(uvs[i])
 			surface.add_vertex(corners[i])

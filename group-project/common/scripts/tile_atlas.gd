@@ -67,6 +67,7 @@ static func uv_rect(row: int, column: int) -> Rect2:
 ## Built once and handed out again after: decoding the 2080x2208 terrain sheet to pick six
 ## 32px tiles off it is not work to repeat every time a grid rebuilds.
 static var _atlas: ImageTexture = null
+static var _surface_atlas: ImageTexture = null
 
 
 static func build() -> ImageTexture:
@@ -90,7 +91,41 @@ static func build() -> ImageTexture:
 				Rect2i(cells[column] * px, Vector2i(px, px)),
 				Vector2i(column * px, row * px))
 	_atlas = ImageTexture.create_from_image(atlas)
+	_surface_atlas = ImageTexture.create_from_image(_surface_data(atlas))
 	return _atlas
+
+
+## RGB contains a tangent-space normal and A contains roughness. Both are linear data.
+static func build_surface() -> ImageTexture:
+	build()
+	return _surface_atlas
+
+
+static func _surface_data(atlas: Image) -> Image:
+	var surface := Image.create(atlas.get_width(), atlas.get_height(), false, Image.FORMAT_RGBA8)
+	var px := IsoMetrics.TILE_PX
+	for y in atlas.get_height():
+		var top := y - y % px
+		var above := maxi(y - 1, top)
+		var below := mini(y + 1, top + px - 1)
+		for x in atlas.get_width():
+			var left := x - x % px
+			var before := maxi(x - 1, left)
+			var after := mini(x + 1, left + px - 1)
+			var delta_x := _brightness(atlas.get_pixel(after, y)) - _brightness(atlas.get_pixel(before, y))
+			var delta_y := _brightness(atlas.get_pixel(x, below)) - _brightness(atlas.get_pixel(x, above))
+			var slope := Vector2(delta_x / float(after - before), delta_y / float(below - above))
+			# Light pixels protrude a little. The broad, low-strength reflection keeps stone matte.
+			var normal := Vector3(-slope.x * 2.0, -slope.y * 2.0, 1.0).normalized()
+			var brightness := _brightness(atlas.get_pixel(x, y))
+			var roughness := clampf(0.9 - 0.32 * brightness + 0.12 * slope.length(), 0.55, 0.95)
+			surface.set_pixel(x, y, Color(
+				normal.x * 0.5 + 0.5, normal.y * 0.5 + 0.5, normal.z * 0.5 + 0.5, roughness))
+	return surface
+
+
+static func _brightness(color: Color) -> float:
+	return color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
 
 
 static func _sheet(path: String) -> Image:
