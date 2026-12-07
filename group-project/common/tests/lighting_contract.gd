@@ -4,9 +4,9 @@
 ##    and do not declare `specular_disabled`.
 ## 2) `GridModel.build_occluder_image()` produces an `Image.FORMAT_R8` image of `rect.size`
 ##    (`255` on `WALL`, `0` on `FLOOR`/`VOID`, and 1x1 `0` when empty).
-## 3) `ShaderLighting` generates bounded (`<= 8`) torches for `TileController.placeholder_layout()`
-##    and open battlefields, applies uniforms onto `ShaderMaterial`, and propagates `march_quality`
-##    changes to subscribers.
+## 3) `ShaderLighting` generates up to `MAX_AUTO_TORCHES` (60) spatially distributed torches
+##    across dungeons and perimeter braziers on open battlefields, packs up to `MAX_TORCHES`
+##    (64) into `ShaderMaterial` uniforms, and propagates `march_quality` changes.
 ## 4) `world.tscn` and `combat.tscn` `GridRenderer` / `Billboard` materials receive valid
 ##    `occluder_tex` and torch uniforms, and combat does not overwrite `world` GridRenderer's
 ##    own occluder.
@@ -134,16 +134,57 @@ func _check_shader_lighting_api() -> void:
 	var saved_quality := ShaderLighting.get_march_quality()
 	var saved_fog_boost := ShaderLighting.get_fog_torch_boost()
 
+	_expect(
+		ShaderLighting.MAX_TORCHES == 64 and ShaderLighting.MAX_AUTO_TORCHES == 60,
+		"ShaderLighting supports 64 total torches and 60 auto torches"
+	)
+
 	var layout := TileController.placeholder_layout()
 	var torches := ShaderLighting.default_torches_for(layout)
 	var count := int(torches.get("count", -1))
 	_expect(
-		count > 0 and count <= ShaderLighting.MAX_TORCHES,
-		"placeholder_layout generates %d torches (1..%d)" % [count, ShaderLighting.MAX_TORCHES]
+		count > 6 and count <= ShaderLighting.MAX_AUTO_TORCHES,
+		"placeholder_layout generates %d torches (7..%d)" % [count, ShaderLighting.MAX_AUTO_TORCHES]
 	)
 	_expect(
-		is_equal_approx(torches["color_energy"][0].w, 1.2),
-		"dungeon wall torches use the brighter energy setting"
+		is_equal_approx(torches["color_energy"][0].w, ShaderLighting.DEFAULT_TORCH_ENERGY)
+		and ShaderLighting.DEFAULT_TORCH_ENERGY >= 2.0
+		and ShaderLighting.DEFAULT_TORCH_RADIUS >= 8.0,
+		"dungeon wall torches use strong radius (%.1f) and energy (%.2f)"
+		% [ShaderLighting.DEFAULT_TORCH_RADIUS, ShaderLighting.DEFAULT_TORCH_ENERGY]
+	)
+
+	var dungeon_grid := _build_test_dungeon_grid(44, 44)
+	var dungeon_torches := ShaderLighting.default_torches_for(dungeon_grid)
+	var dungeon_count := int(dungeon_torches.get("count", -1))
+	_expect(
+		dungeon_count >= 40 and dungeon_count <= ShaderLighting.MAX_AUTO_TORCHES,
+		"44x44 dungeon generates %d torches (40..%d)" % [dungeon_count, ShaderLighting.MAX_AUTO_TORCHES]
+	)
+	var dungeon_pos: Array[Vector4] = dungeon_torches["pos_radius"]
+	var min_pair_dist: float = INF
+	var quad_hits := [false, false, false, false]
+	for i: int in dungeon_count:
+		var p := dungeon_pos[i]
+		var q_idx := (1 if p.x >= 22.0 else 0) + (2 if p.z >= 22.0 else 0)
+		quad_hits[q_idx] = true
+		for j: int in range(i + 1, dungeon_count):
+			var q := dungeon_pos[j]
+			var d := Vector2(p.x - q.x, p.z - q.z).length()
+			min_pair_dist = minf(min_pair_dist, d)
+	_expect(
+		min_pair_dist >= ShaderLighting.MIN_TORCH_SPACING - 0.01,
+		"dungeon torches respect MIN_TORCH_SPACING (min=%.2f >= %.2f)"
+		% [min_pair_dist, ShaderLighting.MIN_TORCH_SPACING]
+	)
+	_expect(
+		quad_hits[0] and quad_hits[1] and quad_hits[2] and quad_hits[3],
+		"dungeon torches distribute across all 4 quadrants"
+	)
+	var dungeon_batch := TorchFixture.build_batch(dungeon_torches)
+	_expect(
+		dungeon_batch != null and dungeon_batch.get_surface_count() == 1,
+		"60-torch dungeon fixture batch merges into 1 surface"
 	)
 
 	var combat_board := Battlefield.board_for([Vector2i(0, 0), Vector2i(0, 3)] as Array[Vector2i])
@@ -154,8 +195,11 @@ func _check_shader_lighting_api() -> void:
 		"open combat board generates %d torches (1..%d)" % [combat_count, ShaderLighting.MAX_TORCHES]
 	)
 	_expect(
-		is_equal_approx(combat_torches["color_energy"][0].w, 0.96),
-		"open combat board braziers use the brighter energy setting"
+		is_equal_approx(combat_torches["color_energy"][0].w, ShaderLighting.DEFAULT_COMBAT_ENERGY)
+		and ShaderLighting.DEFAULT_COMBAT_ENERGY >= 1.8
+		and ShaderLighting.DEFAULT_COMBAT_RADIUS >= 12.0,
+		"open combat board braziers use strong radius (%.1f) and energy (%.2f)"
+		% [ShaderLighting.DEFAULT_COMBAT_RADIUS, ShaderLighting.DEFAULT_COMBAT_ENERGY]
 	)
 
 	ShaderLighting.set_grid(layout)
@@ -239,10 +283,42 @@ func _check_shader_lighting_api() -> void:
 		"switching active grid via set_grid clears custom torches for the new grid"
 	)
 
+	var over_pos: Array[Vector4] = []
+	var over_col: Array[Vector4] = []
+	for i: int in ShaderLighting.MAX_TORCHES + 4:
+		over_pos.append(Vector4(float(i), 0.85, 1.0, 8.0))
+		over_col.append(Vector4(1.0, 0.5, 0.2, 2.0))
+	ShaderLighting.set_torches(over_pos, over_col)
+	ShaderLighting.apply_to(mat)
+	var packed_pos: Array = mat.get_shader_parameter(&"torch_pos_radius")
+	var packed_col: Array = mat.get_shader_parameter(&"torch_color_energy")
+	_expect(
+		ShaderLighting.get_torch_count() == ShaderLighting.MAX_TORCHES
+		and int(mat.get_shader_parameter(&"torch_count")) == ShaderLighting.MAX_TORCHES
+		and packed_pos.size() == ShaderLighting.MAX_TORCHES
+		and packed_col.size() == ShaderLighting.MAX_TORCHES,
+		"set_torches and apply_to pack and clamp %d lights to MAX_TORCHES (%d)"
+		% [over_pos.size(), ShaderLighting.MAX_TORCHES]
+	)
+
 	ShaderLighting.unsubscribe(cb)
 	ShaderLighting.set_march_quality(saved_quality)
 	ShaderLighting.set_fog_torch_boost(saved_fog_boost)
 	ShaderLighting.set_grid(saved_grid)
+
+
+func _build_test_dungeon_grid(width: int, height: int) -> GridModel:
+	var grid := GridModel.new(Rect2i(0, 0, width, height), TileType.Id.WALL)
+	# 4x4 grid of rooms connected by corridors, modeling a 40x40-48x48 WFC dungeon.
+	for ry: int in 4:
+		for rx: int in 4:
+			var room := Rect2i(2 + rx * 10, 2 + ry * 10, 7, 7)
+			grid.fill_rect(room, TileType.Id.FLOOR)
+			if rx < 3:
+				grid.fill_rect(Rect2i(room.end.x, room.position.y + 3, 3, 2), TileType.Id.FLOOR)
+			if ry < 3:
+				grid.fill_rect(Rect2i(room.position.x + 3, room.end.y, 2, 3), TileType.Id.FLOOR)
+	return grid
 
 
 func _check_scene_wiring() -> void:
@@ -407,6 +483,7 @@ func _check_rendered_lighting() -> void:
 	await _check_normal_and_light_color()
 	await _check_multi_light_clamp()
 	await _check_torch_wall_occlusion()
+	await _check_high_torch_output_and_packing()
 	await _check_billboard_lighting()
 	await _check_depth_fog()
 	await _check_directional_actor_shadow()
@@ -752,6 +829,87 @@ func _check_torch_wall_occlusion() -> void:
 		unoccluded_px.r > 0.10 and unoccluded_px.r > shadow_px.r + 0.08,
 		"march_quality=0 turns wall occlusion off (%.3f vs occluded %.3f)"
 		% [unoccluded_px.r, shadow_px.r]
+	)
+
+	vp.queue_free()
+	await get_tree().process_frame
+
+
+func _check_high_torch_output_and_packing() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+	var cam := rig["cam"] as Camera3D
+	cam.size = 6.0
+	cam.position = Vector3(2.5, 10.0, 12.5)
+
+	var grid := GridModel.new(Rect2i(0, 0, 5, 5), TileType.Id.FLOOR)
+	grid.set_terrain(Vector2i(2, 2), TileType.Id.WALL)
+	var mesh_data := GridRenderer.build_mesh(grid)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://common/shaders/tile.gdshader")
+	mat.set_shader_parameter(&"atlas", _solid_tex(Color(0.45, 0.45, 0.45)))
+
+	var occluder := ImageTexture.create_from_image(grid.build_occluder_image())
+	ShaderLighting.apply_uniforms(mat, occluder, grid.rect, {}, 2, 0.0)
+
+	var grid_mesh := MeshInstance3D.new()
+	grid_mesh.mesh = mesh_data
+	grid_mesh.material_override = mat
+	vp.add_child(grid_mesh)
+
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.95, 0.88)
+	sun.light_energy = 1.0
+	sun.shadow_enabled = false
+	sun.rotation = Vector3(deg_to_rad(-58.0), deg_to_rad(35.0), 0.0)
+	vp.add_child(sun)
+
+	var lit_screen := IsoMetrics.camera_to_screen(
+		cam.unproject_position(IsoMetrics.cell_to_world(Vector2i(1, 2))),
+		Vector2(vp.size)
+	)
+	var shadowed_screen := IsoMetrics.camera_to_screen(
+		cam.unproject_position(IsoMetrics.cell_to_world(Vector2i(3, 2))),
+		Vector2(vp.size)
+	)
+
+	await _settle_viewport()
+	var daylight_px := vp.get_texture().get_image().get_pixel(roundi(lit_screen.x), roundi(lit_screen.y))
+
+	# Pack full MAX_TORCHES (64): 1 nearby default-strength torch at (1, 2) plus 63 distant
+	# torches that should be skipped before raymarching and keep occlusion at (3, 2) intact.
+	var linear_col := ShaderLighting.DEFAULT_TORCH_COLOR.srgb_to_linear()
+	var pos_arr: Array[Vector4] = []
+	var col_arr: Array[Vector4] = []
+	var near_pos := IsoMetrics.cell_to_world(Vector2i(1, 2)) + Vector3(0.0, 0.85, 0.0)
+	pos_arr.append(Vector4(near_pos.x, near_pos.y, near_pos.z, ShaderLighting.DEFAULT_TORCH_RADIUS))
+	col_arr.append(Vector4(linear_col.r, linear_col.g, linear_col.b, ShaderLighting.DEFAULT_TORCH_ENERGY))
+	for i: int in range(1, ShaderLighting.MAX_TORCHES):
+		pos_arr.append(Vector4(200.0 + float(i) * 4.0, 0.85, 200.0, ShaderLighting.DEFAULT_TORCH_RADIUS))
+		col_arr.append(Vector4(linear_col.r, linear_col.g, linear_col.b, ShaderLighting.DEFAULT_TORCH_ENERGY))
+
+	ShaderLighting.apply_uniforms(
+		mat,
+		occluder,
+		grid.rect,
+		{"count": ShaderLighting.MAX_TORCHES, "pos_radius": pos_arr, "color_energy": col_arr},
+		2,
+		0.0
+	)
+	await _settle_viewport()
+	var packed_img := vp.get_texture().get_image()
+	var torch_day_px := packed_img.get_pixel(roundi(lit_screen.x), roundi(lit_screen.y))
+	var occluded_day_px := packed_img.get_pixel(roundi(shadowed_screen.x), roundi(shadowed_screen.y))
+	_expect(
+		torch_day_px.r > daylight_px.r + 0.15 and torch_day_px.r > torch_day_px.b + 0.20,
+		"default torch adds strong warm light even in daylight (day=%.3f, lit=%s)"
+		% [daylight_px.r, torch_day_px]
+	)
+	_expect(
+		occluded_day_px.r < daylight_px.r + 0.03,
+		"64-torch pack keeps wall occlusion intact behind wall (day=%.3f, behind=%s)"
+		% [daylight_px.r, occluded_day_px]
 	)
 
 	vp.queue_free()
