@@ -263,10 +263,23 @@ func _check_scene_wiring() -> void:
 	add_child(visuals)
 	var combat_anchor := visuals.get_node(^"IsoSprite3D") as IsoSprite3D
 	var combat_shadow := combat_anchor.get_node_or_null(^"ActorShadow") as ActorShadow
-	_expect(hero_shadow != null and combat_shadow != null, "world Hero and combat artwork mount contact shadows")
+	_expect(hero_shadow != null and combat_shadow != null, "world Hero and combat artwork mount shadow casters")
 	if hero_shadow != null and combat_shadow != null:
-		_expect(hero_shadow.mesh == combat_shadow.mesh and hero_shadow.material_override == combat_shadow.material_override,
-			"actors share the contact shadow mesh and material")
+		_expect(hero_shadow.mesh != null and hero_shadow.mesh == combat_shadow.mesh,
+			"exploration and combat actors share the caster mesh")
+		_expect(hero_shadow.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			and combat_shadow.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY,
+			"both actor meshes render only into the shadow pass")
+		_expect(hero_shadow.layers == combat_shadow.layers, "both actor casters use the same render layer")
+		var hero_mat := hero_shadow.get_active_material(0) as ShaderMaterial
+		var combat_mat := combat_shadow.get_active_material(0) as ShaderMaterial
+		_expect(hero_mat != null and hero_mat == combat_mat and hero_mat.shader != null
+			and hero_mat.shader.code.contains("IN_SHADOW_PASS")
+			and hero_mat.shader.code.contains("iso_clip("),
+			"both actor casters share a ShaderMaterial using iso_clip(..., IN_SHADOW_PASS)")
+		var bounds := hero_shadow.get_aabb()
+		_expect(bounds.position.y >= -0.02 and bounds.end.y > 0.8,
+			"caster silhouette stands upright at the actor's feet")
 		var delta := Vector3(0.25, 0.0, -0.25)
 		var world_start := hero_shadow.global_position
 		var combat_start := combat_shadow.global_position
@@ -274,7 +287,7 @@ func _check_scene_wiring() -> void:
 		combat_anchor.position += delta
 		_expect(hero_shadow.global_position.is_equal_approx(world_start + delta)
 			and combat_shadow.global_position.is_equal_approx(combat_start + delta),
-			"ground shadows follow both actors through fractional movements")
+			"casters follow both actors through fractional movements")
 		hero.position -= delta
 	remove_child(visuals)
 	visuals.queue_free()
@@ -322,6 +335,13 @@ func _check_scene_wiring() -> void:
 	host.add_child(combat)
 	add_child(host)
 	await get_tree().process_frame
+
+	var world_sun := world.get_node(^"SunLight") as DirectionalLight3D
+	var combat_sun := combat.get_node(^"SunLight") as DirectionalLight3D
+	_expect(hero_shadow != null and world_sun.shadow_enabled and combat_sun.shadow_enabled
+		and (world_sun.light_cull_mask & hero_shadow.layers) != 0
+		and (combat_sun.light_cull_mask & hero_shadow.layers) != 0,
+		"both scene directional lights cast shadows from the actor layer")
 
 	var battlefield := combat.get_node(^"Battlefield") as Battlefield
 	var combat_renderer := combat.get_node(^"GridRenderer") as GridRenderer
@@ -389,6 +409,7 @@ func _check_rendered_lighting() -> void:
 	await _check_torch_wall_occlusion()
 	await _check_billboard_lighting()
 	await _check_depth_fog()
+	await _check_directional_actor_shadow()
 
 
 func _make_test_viewport(ambient_off: bool = true) -> Dictionary:
@@ -478,6 +499,44 @@ func _check_depth_fog() -> void:
 
 func _color_difference(first: Color, second: Color) -> float:
 	return Vector3(first.r, first.g, first.b).distance_to(Vector3(second.r, second.g, second.b))
+
+
+func _check_directional_actor_shadow() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+	var camera := rig["cam"] as Camera3D
+	var floor := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(4.0, 4.0)
+	floor.mesh = plane
+	floor.position = Vector3(2.0, 0.0, 2.0)
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://common/shaders/iso_mesh.gdshader")
+	material.set_shader_parameter(&"albedo", _solid_tex(Color.WHITE))
+	floor.material_override = material
+	vp.add_child(floor)
+
+	var actor := ActorShadow.new()
+	actor.position = floor.position
+	vp.add_child(actor)
+	var sun := DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.shadow_normal_bias = 0.2
+	vp.add_child(sun)
+	var left := IsoMetrics.camera_to_screen(camera.unproject_position(actor.position + Vector3.LEFT * 0.6), vp.size)
+	var right := IsoMetrics.camera_to_screen(camera.unproject_position(actor.position + Vector3.RIGHT * 0.6), vp.size)
+	sun.look_at_from_position(Vector3(3.0, 3.0, 0.0), Vector3.ZERO)
+	await _settle_viewport()
+	var first := vp.get_texture().get_image()
+	sun.look_at_from_position(Vector3(-3.0, 3.0, 0.0), Vector3.ZERO)
+	await _settle_viewport()
+	var second := vp.get_texture().get_image()
+	_expect(first.get_pixelv(Vector2i(left)).r + 0.05 < second.get_pixelv(Vector2i(left)).r
+		and second.get_pixelv(Vector2i(right)).r + 0.05 < first.get_pixelv(Vector2i(right)).r,
+		"the actor shadow changes sides when the directional light reverses")
+	vp.queue_free()
+	await get_tree().process_frame
 
 
 func _check_normal_and_light_color() -> void:

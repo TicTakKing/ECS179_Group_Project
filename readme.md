@@ -168,7 +168,7 @@ flowchart TB
       WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
       GUIDE["EncounterGuidance<br/>tutorial checklist, floor arrows and panel placement"]
       DL["DungeonLoader / WFCProcessor<br/>generates the randomly seeded first floor at the title screen"]
-      CHS["Characters<br/>wall-clipped projected art with ground shadows"]
+      CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
 
@@ -184,7 +184,7 @@ flowchart TB
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
       CA["CombatAnimator<br/>queues fighter movement and attacks"]
-      CVS["CharacterVisuals<br/>projected artwork and ground shadows, replaced at boss phases"]
+      CVS["CharacterVisuals<br/>projected artwork and directional cast shadows, replaced at boss phases"]
       DICE["DiceLayer / DiceOverlay<br/>shows the player roll before impact"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
@@ -301,7 +301,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `8640969` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `955d594` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
