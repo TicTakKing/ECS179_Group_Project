@@ -576,24 +576,35 @@ What the choice costs, measured by Dominic:
 #### Competency claim 4: Interaction Loops (Developed)
 Combat is turn by turn based, based on the initiative level of the character. It cycles between each, and allows you to spend a pool of points taking actions, either moving, attacking, or taking potions. It continue until all of the characters on one side are eliminated, either the enemies, resulting in a win condition, or Estragon and Allies, the loss condition. The game has a number of overlays that show the player what tiles are eligible to move to, as well as whats eligible for attacks. As characters are eliminated the turns get tighter, until you're only playing with a couple characters and turns go by quickly. Movement range shrinks as points are spent, and eligible targets change as they go out of range.
 
-##### Evidence
+The initiative order, the action and movement pools, potions, and the win and loss
+conditions are Vijit's `CombatManager`. What follows is the cycle built on top of it: what
+the player is shown, when it updates, and what the game does back.
 
-Deciding, with the board showing what the decision costs:
+Showing which tiles are eligible:
 
-- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) draws the reach, the hovered path and the hovered cell, and re-queries the reach after each step so the remaining budget is visible before the next move
-- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) swaps the walk preview for legal attack targets once an ability is armed
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) draws the reachable cells, the route a hover would walk, and the hovered cell itself, as named layers merged into one mesh
+- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) replaces the walk preview with legal attack targets once an ability is armed, read from the same check that accepts the command
 
-Acting, and the response:
+The ranges changing as the turn is spent:
+
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) re-queries the reach after every step, so the shrinking pool is on the board before the next decision. The contract pins it: 59 cells, 37 after one step, 59 again after an undo
+- [`dd92f7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dd92f7c) keeps those layers in step with the fight's own state through a pause and back
+- [`6108918`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6108918) ends the turn once the last movement point is spent
+
+Whose turn it is, as the roster thins:
+
+- [`4cbb4f2`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4cbb4f2) gives the turn order bar Macie's markers
+- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f) moves the bar and the ability bar onto `CombatManager`'s own APIs, so neither keeps a second copy of the turn order or of what a fighter can still afford
+- [`6d0ce57`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6d0ce57) wraps the ability bar so a third ability does not push the panel off screen
+
+Taking an action, and the response:
 
 - [`9ab791b`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9ab791b) shows the actual roll before the hit lands
 - [`2c1c778`](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c778) adds the hit flash, hitstop and floating numbers
 - [`8868c91`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8868c91) scales those numbers and their float distance with camera zoom
+- [`4036e70`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4036e70) queues the walk and the swing so a move and an attack in one resolution stop drawing on top of each other
+- [`4b5b3d6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4b5b3d6) stops a potion picking an attack animation, which had the hero turn and swing at the ally being healed
 - [`71625c1`](https://github.com/TicTakKing/ECS179_Group_Project/commit/71625c1) recovers from a stalled attack animation so one bad frame cannot block every later turn
-
-Handing the turn on:
-
-- [`6108918`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6108918) ends a player turn once the last movement point is spent
-- [`dd92f7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dd92f7c) keeps the camera's state-driven moves and its pause hover clears in step, so the handoff survives a pause
 
 ## Coen King
 
