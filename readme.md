@@ -350,10 +350,11 @@ file is, and every license, is in
 [`audio/music/CREDITS.md`](group-project/audio/music/CREDITS.md).
 
 - Music by AdhesiveWombat (<https://soundcloud.com/adhesivewombat>): title screen ("Just a
-  Bit of Skyrim"), exploration ("Perception"), victory ("Kelp"). Free for non-commercial
-  games with credit.
-- "Underclocked" (fights) and "A Night Of Dizzy Spells" (boss) by Eric Skiff, from
-  *Resistor Anthems*, CC BY 3.0 (<https://ericskiff.com/music/>).
+  Bit of Skyrim") and victory ("Kelp"). Free for non-commercial games with credit.
+- "Dark 8bit song" (exploration) by sauer2, CC0
+  (<https://opengameart.org/content/dark-8bit-song>).
+- "Mercury" (fights) and "BossMain" (boss) by SketchyLogic, from *NES Shooter Music*, CC0
+  (<https://opengameart.org/content/nes-shooter-music-5-tracks-3-jingles>).
 - "Game Over - Diamond Dust" by NBJDLukasAbsolute, CC0
   (<https://opengameart.org/content/game-over-diamond-dust>).
 

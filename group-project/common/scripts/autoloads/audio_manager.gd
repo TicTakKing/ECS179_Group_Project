@@ -9,6 +9,8 @@ extends Node
 const MUSIC_PATH := "res://audio/music/%s.ogg"
 const SFX_PATH := "res://audio/sfx/%s.ogg"
 const FADE_SEC := 1.0
+## Leaving the title screen is a scene change, not a quick cut, so it gets a slower crossfade.
+const FROM_MENU_FADE_SEC := 3.0
 const SILENT_DB := -80.0
 ## Tracks that play once instead of looping.
 const ONE_SHOT: Array[StringName] = [&"game_over"]
@@ -80,6 +82,7 @@ func _on_state_changed(new_state: int) -> void:
 func play_bgm(track_key: StringName) -> void:
 	if track_key == _current_bgm_key:
 		return
+	var fade := FROM_MENU_FADE_SEC if _current_bgm_key == &"menu" else FADE_SEC
 	_current_bgm_key = track_key
 	print("[AudioManager] BGM -> ", String(track_key))
 	var stream := _load(MUSIC_PATH % track_key)
@@ -90,7 +93,7 @@ func play_bgm(track_key: StringName) -> void:
 		next = _make_player(stream)
 		next.volume_db = SILENT_DB
 		next.play()
-	_crossfade_to(next)
+	_crossfade_to(next, fade)
 
 
 func play_sfx(sfx_key: StringName) -> void:
@@ -108,19 +111,19 @@ func stop_bgm() -> void:
 
 
 ## Fades the current track out (then frees it) while `next` fades in. null = fade to silence.
-func _crossfade_to(next: AudioStreamPlayer) -> void:
+func _crossfade_to(next: AudioStreamPlayer, fade: float = FADE_SEC) -> void:
 	if _fade_in:
 		_fade_in.kill()
 	if _duck:
 		_duck.kill()
 	if _bgm:
 		var fade_out := _bgm.create_tween()
-		fade_out.tween_property(_bgm, "volume_db", SILENT_DB, FADE_SEC)
+		fade_out.tween_property(_bgm, "volume_db", SILENT_DB, fade)
 		fade_out.tween_callback(_bgm.queue_free)
 	_bgm = next
 	if next:
 		_fade_in = next.create_tween()
-		_fade_in.tween_property(next, "volume_db", _level_db, FADE_SEC)
+		_fade_in.tween_property(next, "volume_db", _level_db, fade)
 
 
 ## Moves the playing track to level_db (ducking for pause / dialogue, back to 0 dB after).
