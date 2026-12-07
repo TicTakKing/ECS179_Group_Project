@@ -498,7 +498,8 @@ func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: Exploration
 	while hero.cell != target and GameManager.current_dungeon == data \
 			and GameManager.is_state(GameManager.State.EXPLORATION):
 		var grid := Pathfinder.get_grid()
-		var next: Variant = _visible_waypoint(camera, grid, mover._find_route(hero.cell, target, grid))
+		var path := mover._find_route(hero.cell, target, grid)
+		var next: Variant = _visible_waypoint(camera, grid, path, mover.max_walk_steps)
 		if next == null:
 			_expect(false, "there is visible floor to click on the route to %s" % target)
 			break
@@ -522,9 +523,9 @@ func _screen_position(camera: Camera3D, cell: Vector2i) -> Vector2:
 	return IsoMetrics.camera_to_screen(camera.unproject_position(IsoMetrics.cell_to_world(cell)), viewport_size)
 
 
-func _visible_waypoint(camera: Camera3D, grid: GridModel, path: Array[Vector2i]) -> Variant:
+func _visible_waypoint(camera: Camera3D, grid: GridModel, path: Array[Vector2i], max_steps: int) -> Variant:
 	var viewport := get_viewport().get_visible_rect().grow(-16.0)
-	for i in range(path.size() - 1, 0, -1):
+	for i in range(mini(path.size() - 1, max_steps), 0, -1):
 		var cell := path[i]
 		if not viewport.has_point(_screen_position(camera, cell)):
 			continue

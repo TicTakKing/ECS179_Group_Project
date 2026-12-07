@@ -43,14 +43,16 @@ func get_grid() -> GridModel:
 ## blocks the two ends: the mover stands on `from`, and `to` may be someone to walk up to
 ## and attack. Whether ending on an occupied cell is allowed is the caller's rule.
 func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool] = {},
-		passable_occupants: Dictionary[Vector2i, bool] = {}) -> Array[Vector2i]:
+		passable_occupants: Dictionary[Vector2i, bool] = {}, max_steps: int = -1) -> Array[Vector2i]:
+	if max_steps >= 0 and distance(from, to) > max_steps:
+		return [] as Array[Vector2i]
 	if from == to:
 		return [from] as Array[Vector2i]
 	if not _has_grid():
 		return _straight_path(from, to)
 	if not _grid.in_bounds(from) or not _grid.in_bounds(to):
 		return [] as Array[Vector2i]
-	return _path_grid().path(from, to, _blockers(from, to, blocked, passable_occupants))
+	return _path_grid().path(from, to, _blockers(from, to, blocked, passable_occupants), max_steps)
 
 
 ## Every cell reachable from `from` within `max_steps`, mapped to its step count, `from` included at 0.
