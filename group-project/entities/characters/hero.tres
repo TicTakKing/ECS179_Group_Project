@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="CharacterDefinition" format=3 uid="uid://mp2nkvikbhvg"]
 
-[ext_resource type="Texture2D" uid="uid://cpip84kbh0aav" path="res://common/assets/characters/hero/hero_portrait.png" id="1_5wcov"]
+[ext_resource type="Texture2D" uid="uid://bs67tkk5wokld" path="res://common/assets/characters/hero/hero_portrait.png" id="1_5wcov"]
 [ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://entities/stats/fighter.tres" id="2_stats"]
 [ext_resource type="PackedScene" uid="uid://dt40hf1dxojm8" path="res://entities/visuals/hero_visuals.tscn" id="4_obtcg"]

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bdmf6hthf4xgl"
-path="res://.godot/imported/hero_normal_attack.png-87dd02b6afa4fc604b9641684da1bed8.ctex"
+uid="uid://dfnqmmwkvwwq3"
+path="res://.godot/imported/hero_attack.png-d03c6857c949aa0a72da89e5e3b96373.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://common/assets/characters/hero/sprite_sheets/hero_normal_attack.png"
-dest_files=["res://.godot/imported/hero_normal_attack.png-87dd02b6afa4fc604b9641684da1bed8.ctex"]
+source_file="res://common/assets/characters/hero/sprite_sheets/hero_attack.png"
+dest_files=["res://.godot/imported/hero_attack.png-d03c6857c949aa0a72da89e5e3b96373.ctex"]
 
 [params]
 
