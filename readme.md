@@ -636,9 +636,44 @@ Taking an action, and the response:
 **GitHub:** `vijitdua`
 
 ### Main Role
+
+Game logic: game states, party, the combat turn loop and the combat rules ([#18](https://github.com/TicTakKing/ECS179_Group_Project/pull/18), [#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30)).
+
 ### Sub-Role
+
+Audio: music for every game state, with crossfades ([#210](https://github.com/TicTakKing/ECS179_Group_Project/pull/210), [#211](https://github.com/TicTakKing/ECS179_Group_Project/pull/211)).
+
 ### Contributions outside of roles.
+
+Pause menu, dialogue box and dialogue files, and one definition file per character ([#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33)).
+
 ### Joint contributions.
+
+Merged Dominic's stats and dice into my combat rules ([`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973)), and reviewed and merged Coen's grid ([#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32)).
+
+### Competency Claims
+
+#### Interaction Loops: Developed
+
+I built the loop a player repeats in every fight. On your turn you pick a move or an attack, and the game either carries it out or refuses it. A refused action costs you nothing, so the game has to tell you why it said no, otherwise you would just keep clicking. That reason shows up in the ability's tooltip, for example "No target in range". The board then updates and you choose again until you end your turn. If you lose, Retry puts you back in the same fight with your party as it was when the fight started.
+
+The turn rules and the pause and retry fixes are in [`93ecc51`](https://github.com/TicTakKing/ECS179_Group_Project/commit/93ecc51), the refusal reasons and turn markers are in [`1c18d21`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1c18d21), and the tests are in [`test_flow_runner.gd`](group-project/tests/test_flow_runner.gd). To try it, start a fight and hover over Sword while the enemy is out of range: it is greyed out and the tooltip explains why. Move next to the enemy and attack. Then lose a fight (F8 lets the AI play your turns) and press Retry.
+
+#### Code Standards and Review: Developed
+
+I reviewed Dominic's AI pull request, [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#pullrequestreview-6013400779), ran all of its tests, and found three problems. Fighters with the same initiative could swap turn order between fights ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064699)), potions logged the dice roll instead of the HP actually healed ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064704)), and the AI ignored armor when deciding which attack to use ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064707)). I fixed the first two on his branch in [`e9702db`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e9702db), and Dominic fixed the third in [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) and credits the review in his section.
+
+I also reviewed Coen's grid, [#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32). I found that a player could still walk through or stop on an enemy, fixed it with a test in [`130a1e0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/130a1e0), and then merged it.
+
+#### Versioning and Team Development: Developed
+
+My branch and `dev` ended up with two different versions of the same combat data: Dominic's stats and dice on `dev`, and my turn rules on my branch. Instead of keeping both, I merged them into one ([`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973), 419 files). I kept Dominic's data model, rebuilt my rules on top of it, moved the tests over, and only merged once every test passed.
+
+I reviewed Coen's #32 in a separate git worktree so my own unfinished work stayed untouched. On #33 I squashed my follow-up commits into one and pushed with `--force-with-lease`, so I could not overwrite anyone else's work. Each feature got its own branch and pull request.
+
+### Assistance
+
+I used generative AI to help split the music tracks at the right points, fill in these READMEs, generate and review tests, and review other people's code. The code is about 80% mine and 20% AI. The AI-written code came from detailed prompts in which I gave the function signatures and the logic, so the AI mostly turned my pseudocode into real code. The logic and design decisions were mine.
 
 ## Dominic Aung
 
