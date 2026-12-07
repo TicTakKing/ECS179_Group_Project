@@ -26,9 +26,9 @@ const WALL_SHEET: String = "res://common/assets/environment/old_prison/wall_2_3_
 ## one is an interior tile of its block, with no autotile edge on any side, so the two
 ## variants sit next to each other without a seam.
 const GROUND: Array[Vector2i] = [Vector2i(17, 2), Vector2i(18, 3)]  ## Cobble floor.
-const RAISED: Array[Vector2i] = [Vector2i(28, 33), Vector2i(30, 33)]  ## Cut stone blocks,
-                                                                      ## bigger than the
-                                                                      ## floor's cobbles.
+## Straight brick spans. The adjacent art contains arch fragments that repeat as dark
+## diagonal cutouts when copied onto wall tops.
+const RAISED: Array[Vector2i] = [Vector2i(29, 33), Vector2i(35, 33)]
 const WALL: Array[Vector2i] = [Vector2i(0, 10), Vector2i(1, 10)]  ## Brick courses, which
                                                                   ## tile left to right.
 
@@ -104,28 +104,42 @@ static func build_surface() -> ImageTexture:
 static func _surface_data(atlas: Image) -> Image:
 	var surface := Image.create(atlas.get_width(), atlas.get_height(), false, Image.FORMAT_RGBA8)
 	var px := IsoMetrics.TILE_PX
-	for y in atlas.get_height():
-		var top := y - y % px
-		var above := maxi(y - 1, top)
-		var below := mini(y + 1, top + px - 1)
-		for x in atlas.get_width():
-			var left := x - x % px
-			var before := maxi(x - 1, left)
-			var after := mini(x + 1, left + px - 1)
-			var delta_x := _brightness(atlas.get_pixel(after, y)) - _brightness(atlas.get_pixel(before, y))
-			var delta_y := _brightness(atlas.get_pixel(x, below)) - _brightness(atlas.get_pixel(x, above))
-			var slope := Vector2(delta_x / float(after - before), delta_y / float(below - above))
-			# Light pixels protrude a little. The broad, low-strength reflection keeps stone matte.
-			var normal := Vector3(-slope.x * 2.0, -slope.y * 2.0, 1.0).normalized()
-			var brightness := _brightness(atlas.get_pixel(x, y))
-			var roughness := clampf(0.9 - 0.32 * brightness + 0.12 * slope.length(), 0.55, 0.95)
-			surface.set_pixel(x, y, Color(
-				normal.x * 0.5 + 0.5, normal.y * 0.5 + 0.5, normal.z * 0.5 + 0.5, roughness))
+	for y in range(0, atlas.get_height(), px):
+		for x in range(0, atlas.get_width(), px):
+			_bake_tile(atlas, surface, Vector2i(x, y), px)
 	return surface
 
 
-static func _brightness(color: Color) -> float:
-	return color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
+static func _bake_tile(atlas: Image, surface: Image, origin: Vector2i, px: int) -> void:
+	var luma := PackedFloat32Array()
+	luma.resize(px * px)
+	var low := 1.0
+	var high := 0.0
+	for y in px:
+		for x in px:
+			var value := atlas.get_pixelv(origin + Vector2i(x, y)).get_luminance()
+			luma[y * px + x] = value
+			low = minf(low, value)
+			high = maxf(high, value)
+	# The blue-gray source has a narrow luminance range. Keep its mortar relief legible
+	# without dividing by tiny differences in near-flat tiles or making steep ridges.
+	var contrast := maxf(high - low, 0.18)
+	for y in px:
+		var above := maxi(y - 1, 0)
+		var below := mini(y + 1, px - 1)
+		for x in px:
+			var before := maxi(x - 1, 0)
+			var after := mini(x + 1, px - 1)
+			var dx := (luma[y * px + after] - luma[y * px + before]) / float(after - before)
+			var dy := (luma[below * px + x] - luma[above * px + x]) / float(below - above)
+			var slope := (Vector2(dx, dy) * (0.95 / contrast)).limit_length(0.6)
+			var normal := Vector3(-slope.x, -slope.y, 1.0).normalized()
+			var value := luma[y * px + x]
+			var relative_luma := (value - low) / contrast
+			var roughness := clampf(0.9 - 0.18 * value - 0.16 * relative_luma
+					+ 0.07 * slope.length(), 0.55, 0.95)
+			surface.set_pixelv(origin + Vector2i(x, y), Color(
+				normal.x * 0.5 + 0.5, normal.y * 0.5 + 0.5, normal.z * 0.5 + 0.5, roughness))
 
 
 static func _sheet(path: String) -> Image:

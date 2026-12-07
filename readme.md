@@ -301,7 +301,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `955d594` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `16e3c55` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

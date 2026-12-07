@@ -28,6 +28,15 @@ func _check_surface_data() -> void:
 	var slope := TileAtlas._surface_data(atlas).get_pixel(4, 4)
 	_expect(slope.r < 0.4 and slope.g < 0.4 and slope.b > 0.8,
 		"a rise toward positive U and V tilts the normal against it")
+	var muted_stone := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	muted_stone.fill(Color(0.18, 0.18, 0.18))
+	muted_stone.set_pixel(5, 4, Color(0.23, 0.23, 0.23))
+	var subtle := TileAtlas._surface_data(muted_stone).get_pixel(4, 4)
+	var normal := (Vector3(subtle.r, subtle.g, subtle.b) * 2.0 - Vector3.ONE).normalized()
+	var west := Vector3(-0.8, 0.0, 0.6)
+	var east := Vector3(0.8, 0.0, 0.6)
+	_expect(normal.dot(west) - normal.dot(east) > 0.15,
+		"subtle blue-gray mortar responds when the light moves between opposite angles")
 	_expect(TileAtlas.build_surface().get_size() == TileAtlas.build().get_size()
 		and TileAtlas.build_surface() == TileAtlas.build_surface(), "color and cached surface atlases align")
 
