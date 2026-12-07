@@ -637,169 +637,43 @@ Taking an action, and the response:
 
 ### Main Role
 
-Game logic. I built the game's spine and its combat rules: the `GameManager` state machine
-with one table of allowed transitions, the `EventBus` signal hub, `PartyManager`, the
-`CombatManager` turn loop, `TurnQueue`, and the command objects every action goes through
-([#18](https://github.com/TicTakKing/ECS179_Group_Project/pull/18), [#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30)). Combat follows the rules the team agreed on
-in our 11/10 meeting. Turn order is decided by a dice roll plus each fighter's dexterity. On
-your turn you get one attack, one extra quick move like drinking a potion, and a set number
-of steps you can take before and after attacking.
+Game logic: game states, party, the combat turn loop and the combat rules ([#18](https://github.com/TicTakKing/ECS179_Group_Project/pull/18), [#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30)).
 
 ### Sub-Role
 
-Audio. `AudioManager` plays one track per game state with crossfades, ducks under pause and
-dialogue, and gives boss fights their own track. I picked and cut the music
-([#210](https://github.com/TicTakKing/ECS179_Group_Project/pull/210), [#211](https://github.com/TicTakKing/ECS179_Group_Project/pull/211)); sources and licenses are in
-[`audio/music/CREDITS.md`](group-project/audio/music/CREDITS.md).
+Audio: music for every game state, with crossfades ([#210](https://github.com/TicTakKing/ECS179_Group_Project/pull/210), [#211](https://github.com/TicTakKing/ECS179_Group_Project/pull/211)).
 
 ### Contributions outside of roles.
 
-- Menus: the pause screen's party panel and the game over / victory screens, built from
-  Macie's UI sheets ([#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33)).
-- The dialogue box and the dialogue system behind it: a queue of lines, with one JSON file per
-  NPC in [`dialogue/`](group-project/dialogue/) ([#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33)).
-- One definition file per character in
-  [`entities/characters/`](group-project/entities/characters/) (name, portrait, class).
-- The queries the combat HUD reads: `turn_order()`, `turn_status()`, `reachable_cells()`,
-  `targets_for()`, `why_not()`.
+Pause menu, dialogue box and dialogue files, and one definition file per character ([#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33)).
 
 ### Joint contributions.
 
-- Merged Dominic's stat presets and dice ([#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20)) into my combat rules, keeping
-  his data model and my turn rules ([`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973)).
-- Reviewed Coen's grid ([#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32)), added the fix it needed, and merged it.
-- Logan's combat HUD drives turns through my `CombatManager` calls.
+Merged Dominic's stats and dice into my combat rules ([`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973)), and reviewed and merged Coen's grid ([#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32)).
 
 ### Competency Claims
 
 #### Interaction Loops: Developed
 
-##### Implementation
-I built the combat turn loop the player repeats every fight: pick a move or an ability, the
-game accepts or refuses it, the board and HUD update, and you decide again until you end your
-turn. Then the next fighter goes, and the fight ends in a win, or a loss you can retry.
-
-- [`93ecc51`](https://github.com/TicTakKing/ECS179_Group_Project/commit/93ecc51): one action, one bonus action and a split movement budget
-  per turn. A move or ability that isn't allowed is refused and spends nothing. Also fixes
-  pause mid-fight (it used to end the fight and soft-lock) and retry (it used to fight a
-  default slime instead of the same enemies).
-- [`1c18d21`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1c18d21): `why_not(ability)` says why an ability can't be used right
-  now ("No action left", "No target in range"), `turn_status()` marks who has acted this
-  round, and `combat_state_changed` tells the HUD to redraw after every action.
-- [`130a1e0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/130a1e0): the player can't walk through or stop on another fighter,
-  the same rule the enemy AI follows.
-- [`combat_manager.gd`](group-project/combat/combat_manager.gd): `move_current`, `use_ability`,
-  `end_turn` and the queries above.
-
-##### Reasoning
-The Combat Rules say a failed condition must not use up the action. That makes trying free,
-so the loop has to tell you why something didn't work, or the player just clicks again.
-`why_not()` is the answer to that, and the HUD tooltips show it in red. Splitting movement
-around the action (move, attack, move) gives each turn more than one decision. The retry loop
-puts you back in the same fight with the party as it was when the fight began, so losing
-costs a minute instead of the whole run.
-
-##### Demonstration
-1. Start a run and walk onto a "Fight" cell.
-2. Hover Sword while the enemy is out of reach: it's greyed out and the tooltip says why.
-   Move next to the enemy, attack, then use the rest of your movement.
-3. Press Esc mid-fight, wait, press Esc again: the fight resumes where it stopped.
-4. Lose a fight (F8 hands your turns to the AI) and press Retry: same enemies, HP restored.
-
-##### Results
-`test_flow` covers the loop: refused actions spend nothing, move-attack-move, pausing mid-fight,
-retrying the same fight, and the HUD queries
-([`_test_player_turn_api`](group-project/tests/test_flow_runner.gd)). Logan's combat HUD
-drives every player turn through these three calls and nothing else. The weakness: I built
-`undo_move()` too, but the HUD doesn't have an undo button yet.
-
-##### Assistance
-I designed the turn loop from the team's Combat Rules and chose the rules for refusing actions
-and retrying. Claude Code wrote much of the code and tests from my direction. I reviewed it,
-ran the tests and played the fights.
-
----
+- **What:** the turn loop you repeat every fight. Pick a move or attack, the game accepts it or refuses and tells you why, the board updates, repeat. Losing lets you retry the same fight.
+- **Why:** a refused action costs nothing, so the game has to explain the refusal or you just keep clicking. The reason shows in the ability tooltip.
+- **Evidence:** [`93ecc51`](https://github.com/TicTakKing/ECS179_Group_Project/commit/93ecc51) (turn rules, pause and retry fixes), [`1c18d21`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1c18d21) (refusal reasons, turn markers), tests in [`test_flow_runner.gd`](group-project/tests/test_flow_runner.gd).
+- **Try it:** start a fight, hover Sword while out of range (greyed out, tooltip says why), move in and attack. Lose (F8 lets the AI play) and press Retry.
 
 #### Code Standards and Review: Developed
 
-##### Implementation
-I review teammates' pull requests against the rules we agreed on and run the test suites
-before approving. When a fix is small I push it to their branch myself instead of blocking
-them.
-
-- [#20 review](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#pullrequestreview-6013400779) of Dominic's stat presets and AI: I
-  ran all three suites, then requested two changes and logged three follow-ups.
-  - [Turn order ties](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064699): tied fighters could swap order
-    between fights because Godot's `sort_custom` isn't stable.
-  - [Heal log](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064704): it reported the dice roll, not the HP
-    actually healed once healing caps at max HP.
-  - [AI scoring](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064707): the AI should score attacks through the
-    real dice and armor numbers, or it misjudges knockouts.
-- [`e9702db`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e9702db): my fix for the first two, pushed to his branch.
-- [#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32), Coen's grid: I found that a player move could still pass through or
-  stop on an enemy, fixed it with a test in [`130a1e0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/130a1e0), and merged.
-
-##### Reasoning
-I split each review into blocking and non-blocking, so a teammate knows what has to change
-now and what can wait for the next PR. Every finding names the file and line, the failure
-case, and a fix. I only approve after running the tests, so the review checks behavior and not
-just how the code reads.
-
-##### Demonstration
-Open the #20 review and the three inline comments linked above, then
-[`e9702db`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e9702db) for the fixes. For #32, open [`130a1e0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/130a1e0)
-and run `test_flow`: `_test_moves_blocked_by_fighters` covers the case I found.
-
-##### Results
-The AI-scoring follow-up landed in Dominic's [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), and he credits my review in
-his section below. Tie-breaking by spawn order made turn order the same in every fight with
-tied initiative, and the tests in `test_flow` and `test_rules` pass with both fixes.
-
-##### Assistance
-For #20 I chose what to flag and what to fix; Claude Code helped me read the diff, run the
-suites and draft the wording, and I checked each finding against the code before posting. For
-#32, Claude Code did the review pass and wrote the fix and its test at my request; I decided to
-add the fix to Coen's branch and merge it.
-
----
+- **What:** reviewed Dominic's AI PR, [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#pullrequestreview-6013400779). Found that turn-order ties were random ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064699)), that heals logged the wrong amount ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064704)), and that the AI ignored armor when scoring attacks ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064707)).
+- **Follow-through:** I fixed the first two on his branch ([`e9702db`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e9702db)), and Dominic fixed the third in [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), crediting the review in his section.
+- **Also:** in Coen's grid ([#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32)) I found that players could walk through enemies, fixed it with a test ([`130a1e0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/130a1e0)), then merged.
 
 #### Versioning and Team Development: Developed
 
-##### Implementation
-- [`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973): `dev` had taken Dominic's data model (stat presets,
-  `AbilityData` with dice, armor) while my branch had the turn rules built on the old model.
-  Merging touched 419 files. I kept his data model and rebuilt my turn rules on it instead of
-  keeping two models, ported the tests to his presets, and only merged once all four suites
-  and the contract scenes passed.
-- [#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32): I reviewed Coen's branch in a separate git worktree so my own unfinished
-  work stayed untouched, pushed my fix to his branch, merged, and removed the worktree.
-- [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33): after review I squashed the follow-up commits into one and pushed with
-  `--force-with-lease`, so the PR read as one change and I couldn't overwrite anyone else's
-  pushes.
-- One branch and one PR per feature: [#18](https://github.com/TicTakKing/ECS179_Group_Project/pull/18), [#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30),
-  [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33), [#210](https://github.com/TicTakKing/ECS179_Group_Project/pull/210), [#211](https://github.com/TicTakKing/ECS179_Group_Project/pull/211).
+- **What:** my branch and `dev` had two different versions of the combat data. I merged them into one ([`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973), 419 files): kept Dominic's data model, rebuilt my rules on it, ported the tests, and merged only when every test passed.
+- **Also:** reviewed #32 on a separate git worktree so my own work stayed untouched, squashed #33 and pushed it safely with `--force-with-lease`, and kept one branch per feature.
 
-##### Reasoning
-Two people built two models of the same rules in parallel. Merging by taking one side's lines
-would have left two `AbilityData` shapes in the game. Choosing one model, then porting the
-other branch onto it, kept a single source of truth, and the test suites told me when the port
-was done. Godot rewrites `project.godot` and `.import` files on save, so I restore those
-instead of committing editor noise that would conflict with everyone else.
+### Assistance
 
-##### Demonstration
-Open [`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973): its message lists what came from each side. Then compare
-`group-project/common/scripts/ability_data.gd` before and after the merge.
-
-##### Results
-After the merge, presets, dice and armor ([#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20)) and initiative, action economy
-and menus ([#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30)) work together, with the tests ported and passing. Later work
-built on the merged model without reworking it: Dominic's AI in [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) and the
-HUD and grid on top of `CombatManager`.
-
-##### Assistance
-I decided how to resolve the #30 merge and which model to keep, and how each PR should land.
-Claude Code ran most of the git commands (the worktree for #32, the squash and force push for
-#33) and did much of the porting at my direction. The suites were run before every merge.
+I used generative AI to help split the music tracks at the right points, fill in these READMEs, generate and review tests, and review other people's code. The code is about 80% mine and 20% AI.
 
 ## Dominic Aung
 
