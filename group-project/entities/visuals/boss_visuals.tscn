@@ -1,0 +1,18 @@
+[gd_scene format=3 uid="uid://dlw831yqh6m5h"]
+
+[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_cg0v8"]
+[ext_resource type="Texture2D" uid="uid://dfnqmmwkvwwq3" path="res://common/assets/characters/hero/sprite_sheets/hero_attack.png" id="2_pugti"]
+[ext_resource type="AnimationLibrary" uid="uid://bdj5ghf4xebgw" path="res://entities/visuals/animation_libraries/boss_visuals.tres" id="3_0oy1y"]
+[ext_resource type="AnimationLibrary" uid="uid://cgatibs06l7f5" path="res://entities/visuals/animation_libraries/hero_visuals.res" id="4_68vqc"]
+
+[node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_cg0v8")]
+
+[node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
+texture = ExtResource("2_pugti")
+hframes = 7
+vframes = 4
+frame = 21
+
+[node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
+libraries/boss_visuals = ExtResource("3_0oy1y")
+libraries/hero_visuals = ExtResource("4_68vqc")

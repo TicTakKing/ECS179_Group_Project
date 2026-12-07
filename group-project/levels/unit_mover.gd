@@ -44,12 +44,10 @@ const LOCK_REASON := InputController.WALK_LOCK
 
 @export var tile_controller: TileController
 
-## Facing by step direction, in cell space: +y is away from the camera at yaw 0.
-##
-## Row order in the CraftPix sheets is taken to be down / left / right / up. Rows 1 and 2
-## are an exact mirror pair so they are certainly the two sides, but which is which is a
-## guess that nobody has confirmed in the editor yet (SPEC, art integration notes). If the
-## archers walk the wrong way sideways, swap these two names and nothing else.
+## Facing by step direction, in grid space, named as the step reads with the camera
+## unturned (+y is toward the viewer at yaw 0). These are grid facings, not sheet rows:
+## `ExplorationCharacter` turns the name through the camera to pick the row it plays, so a
+## walk keeps reading the right way after Q/E (#203). Mirrors `IsoMetrics.FACING_BY_DIRECTION`.
 const FACING := {
 	Vector2i(0, 1): &"down",
 	Vector2i(-1, 0): &"left",

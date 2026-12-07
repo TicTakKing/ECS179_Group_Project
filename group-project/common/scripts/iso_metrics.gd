@@ -69,3 +69,49 @@ static func screen_to_camera(screen: Vector2, viewport_size: Vector2) -> Vector2
 static func camera_to_screen(projected: Vector2, viewport_size: Vector2) -> Vector2:
 	var center: float = viewport_size.y * 0.5
 	return Vector2(projected.x, center + (projected.y - center) * STRETCH)
+
+
+## Facing names by grid direction. A character sheet's rows are named the same way, but a
+## row is drawn as seen on screen, so the two only agree while the camera is unturned (#203).
+const FACING_BY_DIRECTION: Dictionary[Vector2i, StringName] = {
+	Vector2i(0, 1): &"down",
+	Vector2i(-1, 0): &"left",
+	Vector2i(1, 0): &"right",
+	Vector2i(0, -1): &"up",
+}
+const DIRECTION_BY_FACING: Dictionary[StringName, Vector2i] = {
+	&"down": Vector2i(0, 1),
+	&"left": Vector2i(-1, 0),
+	&"right": Vector2i(1, 0),
+	&"up": Vector2i(0, -1),
+}
+
+
+## A grid direction -> the way it points on screen through `camera` (x right, y down),
+## snapped to the nearer axis. The reverse of `InputController._cell_delta_for`. With no
+## camera, or one looking straight down, the grid is taken to be the screen.
+static func screen_direction(direction: Vector2i, camera: Camera3D) -> Vector2i:
+	if camera == null or direction == Vector2i.ZERO:
+		return direction
+	var basis := camera.global_transform.basis
+	# Flattened onto the grid plane, where a cell's y is world Z. +basis.z points back at
+	# the viewer, which is screen-down on the board.
+	var right := Vector2(basis.x.x, basis.x.z)
+	var toward_viewer := Vector2(basis.z.x, basis.z.z)
+	if right.length_squared() < 0.01 or toward_viewer.length_squared() < 0.01:
+		return direction
+	var along := Vector2(direction)
+	var x := along.dot(right.normalized())
+	var y := along.dot(toward_viewer.normalized())
+	# Exactly halfway through a quarter turn the two tie; either row is as right as the other.
+	if absf(x) >= absf(y):
+		return Vector2i(1 if x > 0.0 else -1, 0)
+	return Vector2i(0, 1 if y > 0.0 else -1)
+
+
+## The sheet row for a character facing `facing` on the grid, as `camera` sees it. A name
+## that is not a direction (or no camera) passes through unchanged.
+static func screen_facing(facing: StringName, camera: Camera3D) -> StringName:
+	if not DIRECTION_BY_FACING.has(facing):
+		return facing
+	return FACING_BY_DIRECTION.get(screen_direction(DIRECTION_BY_FACING[facing], camera), facing)

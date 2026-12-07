@@ -69,6 +69,7 @@ func _ready() -> void:
 	# back on the grid centre -- because the frame measurements below are taken through it.
 	await _check_yaw(world)
 	await _check_exploration_projection(world)
+	await _check_facing_follows_yaw(world)
 	await _check_bounds(world)
 	_check_follow_and_snap()
 	await _check_expanded_viewport()
@@ -210,6 +211,74 @@ func _check_exploration_projection(world: Node) -> void:
 		tiles.model.set_terrain(front_cell, front_terrain)
 		tiles.model.set_terrain(back_cell, back_terrain)
 	rig.yaw_steps = original_yaw
+
+
+## A sheet's rows are drawn as seen on screen, so the row a character plays has to come
+## from the camera, not from the grid direction alone (#203). At every quarter turn, a unit
+## walking each grid direction must play the row for the way that walk points on screen,
+## and a unit standing still must swap rows as the view turns under it. The expected row is
+## read off the projection itself, two cell centres apart, so this does not lean on
+## `IsoMetrics.screen_direction` to check `IsoMetrics.screen_direction`.
+func _check_facing_follows_yaw(world: Node) -> void:
+	print("facing follows the camera's yaw (#203)")
+	var rig := world.get_node(^"CameraRig") as CameraRig
+	var camera := rig.get_node(^"Camera3D") as Camera3D
+	var original_yaw := rig.yaw_steps
+	var cell := Vector2i(6, 6)
+	# Real art: the world's own characters were swapped onto measurable placeholders.
+	var walker := ExplorationCharacter.new()
+	walker.art = ExplorationCharacter.Art.FIGHTER
+	walker.cell = cell
+	world.add_child(walker)
+	var stander := ExplorationCharacter.new()
+	stander.art = ExplorationCharacter.Art.ARCHER
+	stander.cell = cell + Vector2i(2, 0)
+	stander.animation = &"idle_down"
+	world.add_child(stander)
+	var fighter := (load("res://entities/visuals/hero_visuals.tscn") as PackedScene).instantiate() as CharacterVisuals
+	world.add_child(fighter)
+	fighter.position = IsoMetrics.cell_to_world(cell + Vector2i(-2, 0))
+	fighter.face(Vector2i(0, 1))
+	var walker_art := walker.get_node(^"Artwork") as AnimatedSprite2D
+	var stander_art := stander.get_node(^"Artwork") as AnimatedSprite2D
+
+	for step in range(CameraRig.YAW_STEPS):
+		rig.yaw_steps = step
+		await get_tree().process_frame
+		await get_tree().process_frame
+		for direction: Vector2i in IsoMetrics.FACING_BY_DIRECTION:
+			var row := _row_on_screen(camera, cell, direction)
+			walker.animation = StringName("walk_%s" % IsoMetrics.FACING_BY_DIRECTION[direction])
+			await get_tree().process_frame
+			_expect_true("at yaw %d a walk toward %s plays walk_%s (played %s)"
+					% [step, direction, row, walker_art.animation],
+				walker_art.animation == StringName("walk_%s" % row))
+		var standing_row := _row_on_screen(camera, stander.cell, Vector2i(0, 1))
+		_expect_true("at yaw %d a unit standing toward +y shows idle_%s (shows %s)"
+				% [step, standing_row, stander_art.animation],
+			stander.animation == &"idle_down" and stander_art.animation == StringName("idle_%s" % standing_row))
+		var fighter_row := _row_on_screen(camera, cell + Vector2i(-2, 0), Vector2i(0, 1))
+		_expect_true("at yaw %d a combat fighter facing +y plays idle_%s (plays %s)"
+				% [step, fighter_row, fighter.player.current_animation],
+			fighter.facing == &"down"
+				and fighter.player.current_animation == String(fighter.find(&"idle", fighter_row)))
+
+	rig.yaw_steps = original_yaw
+	await get_tree().process_frame
+	walker.queue_free()
+	stander.queue_free()
+	fighter.queue_free()
+
+
+## The sheet row for a step from `cell` toward `direction`, read off where the two cell
+## centres land on screen.
+func _row_on_screen(camera: Camera3D, cell: Vector2i, direction: Vector2i) -> StringName:
+	var from := camera.unproject_position(IsoMetrics.cell_to_world(cell))
+	var to := camera.unproject_position(IsoMetrics.cell_to_world(cell + direction))
+	var delta := to - from
+	if absf(delta.x) >= absf(delta.y):
+		return &"right" if delta.x > 0.0 else &"left"
+	return &"down" if delta.y > 0.0 else &"up"
 
 
 func _check_expanded_viewport() -> void:
