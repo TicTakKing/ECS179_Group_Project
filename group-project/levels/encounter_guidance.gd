@@ -53,9 +53,9 @@ func _ready() -> void:
 	_waiting_icon.region = TurnOrderBar.WAITING_REGION
 	var steps := [
 		"Select %s (You)." % PartyManager.HERO.display_name,
-		"Talk to Rook and recruit him.",
-		"Talk to Mira and recruit her.",
-		"Talk to Vella and recruit her.",
+		"Talk to Rook.",
+		"Talk to Mira.",
+		"Talk to Vella.",
 		"Press Q or E to rotate.",
 		"Scroll to zoom.",
 	]
@@ -91,11 +91,10 @@ func update_route(
 	_exit_cell = exit_cell
 	if ground_changed:
 		_rebuild_ground()
-	# Not a ternary: `[] if loading else checklist` types as a plain Array, which throws on
-	# assignment to Array[bool] every frame a floor is loading.
-	var visible_checklist: Array[bool] = checklist
-	if loading:
-		visible_checklist = []
+	# Typed on both paths, since an untyped [] from a ternary fails the Array[bool] assignment
+	var visible_checklist: Array[bool] = []
+	if not loading:
+		visible_checklist = checklist
 	if visible_checklist != _checklist:
 		_checklist = visible_checklist.duplicate()
 		_instruction_width = 0.0

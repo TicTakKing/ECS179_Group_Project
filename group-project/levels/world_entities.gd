@@ -46,6 +46,8 @@ var _guidance_dirty := true
 var _last_ally_availability: Dictionary[Vector2i, bool] = {}
 var _tutorial_selected := false
 var _tutorial_complete := false
+## Opening recruits the player has finished a conversation with, whatever they chose
+var _met: Dictionary[StringName, bool] = {}
 var _tutorial_available := false
 var _tutorial_rotated := false
 var _tutorial_zoomed := false
@@ -97,7 +99,8 @@ func _on_selection_changed(unit: Node) -> void:
 
 
 func _update_tutorial() -> void:
-	if _tutorial_selected and TUTORIAL_ALLIES.all(_party_has):
+	# Meeting each recruit is enough, since declining or fighting them is a choice the boss fight answers
+	if _tutorial_selected and TUTORIAL_ALLIES.all(_met_or_recruited):
 		_tutorial_complete = true
 	mover.tutorial_movement_locked = _tutorial_available and not _tutorial_complete
 	_guidance_dirty = true
@@ -118,8 +121,8 @@ func _on_tutorial_zoom(_zoom: float) -> void:
 func _tutorial_checklist() -> Array[bool]:
 	if not _tutorial_available or _intro_fight_started:
 		return []
-	return [_tutorial_selected, _party_has(&"rook"), _party_has(&"mira"),
-		_party_has(&"vella"), _tutorial_rotated, _tutorial_zoomed]
+	return [_tutorial_selected, _met_or_recruited(&"rook"), _met_or_recruited(&"mira"),
+		_met_or_recruited(&"vella"), _tutorial_rotated, _tutorial_zoomed]
 
 
 func _check_tutorial_availability() -> void:
@@ -225,17 +228,17 @@ func _ally_availability() -> Dictionary[Vector2i, bool]:
 
 func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 	var hero_selected := mover.selected() == hero
-	var all_recruited := TUTORIAL_ALLIES.all(_party_has)
+	var all_met := TUTORIAL_ALLIES.all(_met_or_recruited)
 	var checklist := _tutorial_checklist()
 	if mover.tutorial_movement_locked:
 		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "", checklist)
 		return
-	if not hero_selected or not all_recruited:
+	if not hero_selected or not all_met:
 		var steps := PackedStringArray()
 		if not hero_selected:
 			steps.append("Select %s (You) to follow the trail." % PartyManager.HERO.display_name)
-		if not all_recruited and not _npcs.is_empty():
-			steps.append("Talk to nearby adventurers.\nInvite all three to join to reveal the trail.")
+		if not all_met and not _npcs.is_empty():
+			steps.append("Talk to the three adventurers nearby to reveal the trail.\nAnyone you don't recruit sides with the boss.")
 		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps), checklist)
 		return
 	var passable_allies: Dictionary[Vector2i, bool] = {}
@@ -411,6 +414,10 @@ func _can_spawn(cell: Vector2i) -> bool:
 			and not _npcs.has(cell) and not _encounters.has(cell)
 
 
+func _met_or_recruited(id: StringName) -> bool:
+	return _met.has(id) or _party_has(id)
+
+
 func _party_has(id: StringName) -> bool:
 	for member in PartyManager.members:
 		if member.id == id:
@@ -501,9 +508,7 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 	if _npcs.has(cell):
 		_talking_to = _npcs[cell]
 		var npc_id: StringName = _talking_to.get_meta(&"npc_id")
-		# An opening recruit must remain available if the player declines.
-		var allow_combat := not mover.tutorial_movement_locked or not TUTORIAL_ALLIES.has(npc_id)
-		_dialogue.request_talk(npc_id, allow_combat)
+		_dialogue.request_talk(npc_id)
 		if GameManager.is_state(GameManager.State.EXPLORATION):
 			_talking_to = null
 
@@ -658,6 +663,8 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 		return
 	var body := _talking_to
 	_talking_to = null
+	_met[StringName(body.get_meta(&"npc_id"))] = true
+	_update_tutorial()
 	match outcome:
 		&"recruit":
 			_npcs.erase(body.cell)

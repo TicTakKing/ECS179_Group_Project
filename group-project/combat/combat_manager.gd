@@ -161,7 +161,8 @@ func move_current(cell: Vector2i) -> bool:
 	if not _run_player_command(MoveCommandScript.new(actor, cell, _cells_of_others(actor))):
 		return false
 	if current_actor == actor and _is_player_turn():
-		if actor.moves_left == 0:
+		# Only with nothing left, since walking a full move up to an enemy still leaves the attack
+		if actor.moves_left == 0 and not actor.has_action and not actor.has_bonus_action:
 			# Close manual input now. The turn loop drains the move animation before it advances.
 			end_turn()
 		else:

@@ -1061,7 +1061,7 @@ func _check_autoplay() -> void:
 
 
 func _check_last_move_ends_turn() -> void:
-	print("-- spending the last move ends the manual turn")
+	print("-- spending the last move ends the manual turn once nothing else is left")
 	var hero := _hero()
 	if hero == null or not hero.is_player_side or _combat.auto_play_party:
 		return  # The previous check already reported why the manual turn is unavailable.
@@ -1072,6 +1072,22 @@ func _check_last_move_ends_turn() -> void:
 		return
 	var target: Vector2i = walkable[0]
 	hero.moves_left = reach[target]
+	_expect(not _combat.move_current(hero.cell) and _hero() == hero,
+		"a rejected movement leaves the turn open")
+	_expect(_combat.move_current(target) and hero.moves_left == 0 and hero.has_action
+		and _combat.current_actor == hero,
+		"a full move with the action still unused leaves the turn open, so the player can still attack")
+	# With nothing left to spend, the last step ends the turn on its own
+	hero.has_action = false
+	hero.has_bonus_action = false
+	hero.moves_left = 3
+	reach = _combat.reachable_cells()
+	walkable = reach.keys()
+	if walkable.is_empty():
+		_fail("the player has no cells left for the final-move check")
+		return
+	target = walkable[0]
+	hero.moves_left = reach[target]
 	var animator := _combat.animator as CombatAnimator
 	var observed_turns: Array[Character] = []
 	var observe_next := func(actor: Character) -> void:
@@ -1079,10 +1095,8 @@ func _check_last_move_ends_turn() -> void:
 			"the next fighter waits for the final movement animation")
 		observed_turns.append(actor)
 	EventBus.turn_started.connect(observe_next, CONNECT_ONE_SHOT)
-	_expect(not _combat.move_current(hero.cell) and _hero() == hero,
-		"a rejected movement leaves the turn open")
-	_expect(_combat.move_current(target) and hero.moves_left == 0 and hero.has_action,
-		"a legal move spends the remaining points even with an action still available")
+	_expect(_combat.move_current(target) and hero.moves_left == 0,
+		"a legal move spends the last points once the action and bonus action are gone")
 	_expect(observed_turns.is_empty() and (animator.is_playing() or animator.pending_count() > 0),
 		"the turn handoff waits while the move is queued or playing")
 	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
