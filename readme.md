@@ -1,11 +1,9 @@
-# Gogo #
+# Dungeon à Gogo #
 
 <!-- SCAFFOLD. Adopted from the course template:
      https://github.com/dr-jam/GameplayProgramming/blob/master/ProjectTemplate-README.md
      The two worked example claims are not copied here; read them at that link.
      Everything in bold or in a comment is a prompt to be replaced, not content. -->
-
-Gogo is the working title, named after the Godot character because the game uses Godot.
 
 ## Summary ##
 
