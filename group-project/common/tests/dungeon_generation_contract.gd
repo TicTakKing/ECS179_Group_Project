@@ -16,23 +16,28 @@ func _run() -> void:
 	)
 	_check_disconnected_fixture()
 	_check_marked_doorways()
-	var default_floor := await _check_shipped_world()
+	_check_boundary_shift()
+	var default_floor := await _check_shipped_world(11)
 	var other_floor := await _check_shipped_world(1)
 	_expect(default_floor != other_floor, "different seeds produce different floors")
-	_check_fallback()
+	var first_launch := await _check_random_launch()
+	var second_launch := await _check_random_launch()
+	_expect(first_launch > 0 and second_launch > 0 and first_launch != second_launch,
+		"fresh launches choose distinct nonzero seeds")
+	await _check_fallback()
 	print("Dungeon generation contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
 
 
 func _check_disconnected_fixture() -> void:
-	var image := Image.create_empty(9, 2, false, Image.FORMAT_RGBAF)
+	var image := Image.create_empty(11, 4, false, Image.FORMAT_RGBAF)
 	image.fill(Color.BLACK)
 	var original: Array[Vector2i] = [
-		Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1),
-		Vector2i(7, 0), Vector2i(8, 0), Vector2i(7, 1), Vector2i(8, 1),
+		Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2),
+		Vector2i(8, 1), Vector2i(9, 1), Vector2i(8, 2), Vector2i(9, 2),
 	]
 	for cell in original:
-		image.set_pixelv(cell, Color.WHITE)
+		image.set_pixelv(cell, Color.BLUE)
 	var palette := PackedColorArray([Color.WHITE, Color.BLACK, Color.RED, Color.BLUE])
 	var loader := DungeonLoader.new()
 	var data := loader._build_layout(image, palette)
@@ -40,18 +45,23 @@ func _check_disconnected_fixture() -> void:
 	_expect(data != null, "the two disconnected floor components build a playable layout")
 	if data == null:
 		return
+	var shift := image.get_size()
 	_expect(data.rooms.size() == 2 and data.walkable_cells.size() == original.size() + 5,
 		"the two original components are joined by a shortest corridor")
-	_expect(original.all(func(cell: Vector2i) -> bool: return data.walkable_cells.has(cell)),
+	_expect(original.all(func(cell: Vector2i) -> bool: return data.walkable_cells.has(cell + shift)),
 		"corridor construction preserves every original floor cell")
 	_check_layout(data, image.get_size())
 
 
 func _check_marked_doorways() -> void:
-	var image := Image.create_empty(5, 2, false, Image.FORMAT_RGBAF)
-	image.fill(Color.WHITE)
-	var upper_door := Vector2i(2, 0)
-	var lower_door := Vector2i(2, 1)
+	var image := Image.create_empty(7, 4, false, Image.FORMAT_RGBAF)
+	image.fill(Color.BLACK)
+	for y in range(1, 3):
+		for x in [1, 2, 4, 5]:
+			image.set_pixel(x, y, Color.BLUE)
+	var shift := image.get_size()
+	var upper_door := Vector2i(3, 1)
+	var lower_door := Vector2i(3, 2)
 	image.set_pixelv(upper_door, Color.RED)
 	image.set_pixelv(lower_door, Color.RED)
 	var palette := PackedColorArray([Color.WHITE, Color.BLACK, Color.RED, Color.BLUE])
@@ -62,7 +72,9 @@ func _check_marked_doorways() -> void:
 	_expect(data != null and repeat != null, "marked doorways create a playable layout")
 	if data == null or repeat == null:
 		return
-	_expect(data.walkable_cells.has(upper_door) != data.walkable_cells.has(lower_door),
+	var shifted_upper := upper_door + shift
+	var shifted_lower := lower_door + shift
+	_expect(data.walkable_cells.has(shifted_upper) != data.walkable_cells.has(shifted_lower),
 		"one marked edge doorway connects the regions without opening a redundant door")
 	_expect(data.walkable_cells.size() == 9 and data.rooms.size() == 1,
 		"the doorway joins both regions before corridor repair")
@@ -75,12 +87,79 @@ func _check_marked_doorways() -> void:
 	_check_layout(data, image.get_size())
 
 
-func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
+func _check_boundary_shift() -> void:
+	var palette := PackedColorArray([Color.WHITE, Color.BLACK, Color.RED, Color.BLUE])
+	var loader := DungeonLoader.new()
+
+	# Horizontal seam wrap on a rectangular (width > height) output.
+	var wide := Image.create_empty(7, 3, false, Image.FORMAT_RGBAF)
+	wide.fill(Color.BLACK)
+	var wide_cells: Array[Vector2i] = [
+		Vector2i(0, 1), Vector2i(0, 2),
+		Vector2i(5, 1), Vector2i(6, 1), Vector2i(6, 2),
+		Vector2i(2, 0), Vector2i(2, 1), Vector2i(3, 0),
+	]
+	for cell in wide_cells:
+		wide.set_pixelv(cell, Color.BLUE)
+	var wide_data := loader._build_layout(wide, palette)
+	_expect(wide_data != null and wide_data.rooms.size() == 2
+		and wide_data.walkable_cells.has(Vector2i(7, 1))
+		and wide_data.walkable_cells.has(Vector2i(6, 1)),
+		"rectangular wide output shifts left-edge cells to rejoin right-edge room")
+	if wide_data != null:
+		_check_layout(wide_data, wide.get_size())
+
+	# Vertical seam wrap on a rectangular (height > width) output.
+	var tall := Image.create_empty(3, 7, false, Image.FORMAT_RGBAF)
+	tall.fill(Color.BLACK)
+	var tall_cells: Array[Vector2i] = [
+		Vector2i(1, 0), Vector2i(2, 0),
+		Vector2i(1, 5), Vector2i(1, 6), Vector2i(2, 6),
+		Vector2i(0, 2), Vector2i(1, 2), Vector2i(0, 3),
+	]
+	for cell in tall_cells:
+		tall.set_pixelv(cell, Color.BLUE)
+	var tall_data := loader._build_layout(tall, palette)
+	_expect(tall_data != null and tall_data.rooms.size() == 2
+		and tall_data.walkable_cells.has(Vector2i(1, 7))
+		and tall_data.walkable_cells.has(Vector2i(1, 6)),
+		"rectangular tall output shifts top-edge cells to rejoin bottom-edge room")
+	if tall_data != null:
+		_check_layout(tall_data, tall.get_size())
+	loader.free()
+
+
+func _check_random_launch() -> int:
 	GameManager.current_dungeon = null
+	PartyManager.reset()
 	var main := MAIN.instantiate()
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
-	if seed_override >= 0:
-		loader.generation_seed = seed_override
+	_expect(loader.generation_seed == 0, "the shipped scene opts into a random seed")
+	add_child(main)
+	if loader.is_generating:
+		await loader.generation_finished
+	var data := GameManager.current_dungeon as DungeonData
+	var world := main.get_node("World") as Node3D
+	_expect(data != null and GameManager.is_state(GameManager.State.MAIN_MENU) and not world.visible,
+		"the random dungeon is installed on the title screen before Start")
+	var start := main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
+	start.pressed.emit()
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION) and world.visible
+		and GameManager.current_dungeon == data, "Start opens the prepared dungeon")
+	if data != null:
+		await _recruit_starting_party(main, data)
+	main.queue_free()
+	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	return data.seed_value if data != null else 0
+
+
+func _check_shipped_world(seed_override: int) -> Array[Vector2i]:
+	GameManager.current_dungeon = null
+	PartyManager.reset()
+	var main := MAIN.instantiate()
+	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
+	loader.generation_seed = seed_override
 	var expected_seed := loader.generation_seed
 	var outputs: Array[Image] = []
 	var processor := loader.get_node("WFCProcessor") as WFCProcessor
@@ -101,34 +180,39 @@ func _check_shipped_world(seed_override := -1) -> Array[Vector2i]:
 	if data == null:
 		main.queue_free()
 		return []
-	_check_layout(data, Vector2i(loader.map_width, loader.map_height))
+	var template_size := Vector2i(loader.map_width, loader.map_height)
+	_check_layout(data, template_size)
+	_check_shifted_footprint(data, template_size)
 	var palette := loader.color_palette.duplicate() as Image
 	palette.convert(Image.FORMAT_RGBAF)
 	var marked_door_color := palette.get_data().to_color_array()[2]
-	_expect(not outputs.is_empty() and outputs[0] != null and data.walkable_cells.any(
-		func(cell: Vector2i) -> bool: return outputs[0].get_pixelv(cell).is_equal_approx(marked_door_color)
-	), "the shipped template opens a marked doorway")
+	var output_size := outputs[0].get_size() if not outputs.is_empty() and outputs[0] != null else Vector2i.ZERO
+	_expect(output_size == template_size and not data.doorways.is_empty() and data.doorways.keys().all(
+		func(cell: Vector2i) -> bool:
+			var wrapped := Vector2i(cell.x % output_size.x, cell.y % output_size.y)
+			return data.walkable_cells.has(cell) and outputs[0].get_pixelv(wrapped).is_equal_approx(marked_door_color)
+	), "the shipped template opens marked doorways aligned with the shifted layout")
 
 	var tiles := main.get_node("World/TileController") as TileController
 	_check_doorway_art(tiles, data)
 	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
 	var world_entities := main.get_node("World/WorldEntities")
-	_expect(tiles.model.is_walkable(data.boss_cell) and tiles.model.occupant_at(data.player_spawn) == hero,
+	_expect(tiles.model.is_walkable(data.exit_cell) and tiles.model.occupant_at(data.player_spawn) == hero,
 		"the live world uses the generated floor and starting position")
-	_expect(world_entities._npcs.size() == 3 and world_entities._encounters.size() == 2
-		and world_entities._boss != null and world_entities._boss.cell == data.boss_cell,
-		"the live world spawns the generated dialogue, regular encounters, and boss")
+	_expect(world_entities._npcs.size() == 3
+		and world_entities._encounters.size() == data.encounter_cells.size()
+		and world_entities._boss == null and world_entities._exit_cell == data.exit_cell,
+		"the first floor spawns dialogue, regular encounters, and a marked exit")
+	_check_encounter_spacing(data)
 	for cell in data.encounter_cells:
 		_expect(_uses_hostile_art(world_entities._encounters.get(cell))
 			and not tiles.model.is_occupied(cell),
 			"generated encounter %s shows hostile art without blocking its cell" % cell)
-	_expect(_uses_hostile_art(world_entities._boss) and not tiles.model.is_occupied(data.boss_cell),
-		"the generated boss shows hostile art without blocking its cell")
 	print("Seed %d: %d floor cells, %d original components" % [
 		data.seed_value, data.walkable_cells.size(), data.rooms.size(),
 	])
-	if seed_override < 0:
-		await _walk_to_boss(main, data, hero)
+	if seed_override == 11:
+		await _walk_through_floors(main, data, hero)
 	tiles.set_model(TileController.placeholder_layout())
 	_expect(tiles.renderer.get_node_or_null("Doorways") == null,
 		"replacing the generated layout removes its doorway art")
@@ -152,14 +236,21 @@ func _check_doorway_art(tiles: TileController, data: DungeonData) -> void:
 		if frame == null:
 			continue
 		var expected_yaw := PI / 2.0 if data.doorways[cell] == Vector2i.RIGHT else 0.0
-		_expect(is_equal_approx(frame.rotation.y, expected_yaw), "the art faces across the passage")
-		var leaf := frame.get_child(3) as MeshInstance3D
+		_expect(is_equal_approx(frame.rotation.y, expected_yaw), "the hinge lines up with the passage")
+		var leaf := frame.get_node_or_null("Leaf") as MeshInstance3D
+		_expect(leaf != null and frame.get_child_count() == 1, "the opening contains only the door leaf")
+		if leaf == null:
+			continue
 		var material := leaf.material_override as ShaderMaterial
 		var texture := material.get_shader_parameter("albedo") as Texture2D
-		_expect(frame.is_visible_in_tree() and leaf.mesh is QuadMesh
+		_expect(frame.is_visible_in_tree() and leaf.mesh is ArrayMesh
 			and material.shader.resource_path.ends_with("/iso_mesh.gdshader")
 			and texture != null and texture.get_size() == Vector2(64, 81),
 			"the visible door leaf uses the existing artwork on a fixed world mesh")
+		var leaf_bounds := leaf.get_aabb()
+		var opening_bounds := leaf.transform * leaf_bounds
+		_expect(leaf_bounds.size.z > 0.05 and opening_bounds.end.x < 0.0,
+			"the leaf has depth and occupies only one side of the passage")
 
 
 func _uses_hostile_art(body: ExplorationCharacter) -> bool:
@@ -172,10 +263,13 @@ func _uses_hostile_art(body: ExplorationCharacter) -> bool:
 
 func _check_fallback() -> void:
 	GameManager.current_dungeon = null
+	PartyManager.reset()
 	var main := MAIN.instantiate()
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
 	loader.template = null
 	add_child(main)
+	if loader.is_generating:
+		await loader.generation_finished
 	var start := main.get_node("UI/Menus/MainMenu/Box/VBox/Start") as Button
 	_expect(not loader.is_generating and not main.get_node("World").visible,
 		"failed generation settles at a hidden world")
@@ -183,18 +277,21 @@ func _check_fallback() -> void:
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
 		and main.get_node("World").visible and GameManager.current_dungeon == null,
 		"Start reveals the authored fallback when generation has failed")
+	var world_entities := main.get_node("World/WorldEntities")
+	var fallback := DungeonData.new()
+	for cell: Vector2i in world_entities._npcs:
+		var body: ExplorationCharacter = world_entities._npcs[cell]
+		fallback.npc_spawns.append({"id": body.get_meta(&"npc_id"), "cell": cell})
+	await _recruit_starting_party(main, fallback)
 	main.queue_free()
 
 
-func _walk_to_boss(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
-	var input := main.get_node("InputController") as InputController
+func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var rig := main.get_node("World/CameraRig") as CameraRig
 	var camera := rig.get_node("Camera3D") as Camera3D
 	var tiles := main.get_node("World/TileController") as TileController
 	var combat := main.get_node("Combat")
-	var route_targets := data.encounter_cells.duplicate()
-	route_targets.append(data.boss_cell)
 	mover.seconds_per_step = 0.001
 	rig.follow_damping = 0.0
 	combat.pace_to_animations = false
@@ -202,44 +299,112 @@ func _walk_to_boss(main: Node, data: DungeonData, hero: ExplorationCharacter) ->
 	var record := func(payload: Dictionary) -> void: encounters.append(payload)
 	EventBus.encounter_started.connect(record)
 	var initial_view := get_viewport().get_visible_rect()
-	var initial_focus := rig.focus
-	var reached_new_floor := false
-	var boss_initial_pointer := _screen_position(camera, data.boss_cell)
-	_expect(not initial_view.has_point(boss_initial_pointer), "the boss starts beyond the initial viewport")
-	for target in route_targets:
-		while hero.cell != target and GameManager.is_state(GameManager.State.EXPLORATION):
-			var next: Variant = _visible_waypoint(camera, data, Pathfinder.find_path(hero.cell, target))
-			if next == null:
-				_expect(false, "there is visible floor to click on the route to %s" % target)
-				break
-			if mover.selected() != hero:
-				input.cell_selected.emit(hero.cell)
-			var click := InputEventMouseButton.new()
-			click.button_index = MOUSE_BUTTON_LEFT
-			click.position = _screen_position(camera, next)
-			click.pressed = true
-			get_viewport().push_input(click, true)
-			await mover.move_finished
-			await get_tree().process_frame
-			if hero.cell == next and not rig.focus.is_equal_approx(initial_focus):
-				reached_new_floor = true
-		var in_combat := GameManager.is_state(GameManager.State.COMBAT)
-		_expect(in_combat and hero.cell == target, "normal movement reaches encounter %s" % target)
-		if not in_combat:
-			break
-		# Force the outcome so the contract isolates the generated exploration route.
-		combat._finish(true, target == data.boss_cell)
+	var exit_pointer := _screen_position(camera, data.exit_cell)
+	_expect(not initial_view.has_point(exit_pointer), "the exit starts beyond the initial viewport")
+	var party_follow := main.get_node("World/PartyFollow") as PartyFollow
+	await _recruit_starting_party(main, data)
+	_expect(party_follow.followers.size() == 3, "all three recruits follow before traversal")
+	var roster := PartyManager.members.duplicate()
+	var recruit := party_follow.followers[0] if not party_follow.followers.is_empty() else null
+	for target in data.encounter_cells:
+		await _walk_to(main, data, target, hero)
+		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == target,
+			"normal movement reaches encounter %s" % target)
+		if not GameManager.is_state(GameManager.State.COMBAT):
+			return
+		if target == data.encounter_cells[0]:
+			_expect(encounters.size() == 1 and encounters[0] == EncounterData.slime_default().to_dict(),
+				"the generated trail reaches the original single Slime as the first fight")
+		combat._finish(true, false)
 		await get_tree().process_frame
-		if target != data.boss_cell:
-			_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
-				"returning from combat restores the world camera, hero tracking, and dungeon bounds")
+		_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
+			"returning from combat restores the world camera, hero tracking, and dungeon bounds")
+
+	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
+	var exit_focus := rig.focus
+	await _walk_to(main, data, data.exit_cell, hero)
+	if loader.is_generating:
+		await loader.generation_finished
+	var final_floor := GameManager.current_dungeon as DungeonData
+	_expect(final_floor != data and final_floor.seed_value != data.seed_value
+		and final_floor.walkable_cells != data.walkable_cells,
+		"walking onto the marked exit replaces the layout during exploration")
+	if final_floor == data:
+		return
+	_expect(PartyManager.members == roster and party_follow.followers.has(recruit)
+		and recruit.cell != hero.cell and tiles.model.occupant_at(recruit.cell) == recruit,
+		"the recruit and party roster carry over on distinct cells")
+	_expect(final_floor.exit_cell.x < 0 and tiles.model.is_walkable(final_floor.boss_cell)
+		and hero.cell == final_floor.player_spawn and camera.is_current()
+		and rig.bounds == tiles.model.rect and rig.follow_target() == hero
+		and not rig.focus.is_equal_approx(exit_focus),
+		"the camera follows Hero into the distinct final floor")
+	var template_size := Vector2i(loader.map_width, loader.map_height)
+	_check_layout(final_floor, template_size)
+	_check_shifted_footprint(final_floor, template_size)
+	_check_encounter_spacing(final_floor)
+	for target in final_floor.encounter_cells:
+		await _walk_to(main, final_floor, target, hero)
+		if not GameManager.is_state(GameManager.State.COMBAT):
+			_expect(false, "normal movement reaches the final floor encounters")
+			return
+		combat._finish(true, false)
+		await get_tree().process_frame
+	await _walk_to(main, final_floor, final_floor.boss_cell, hero)
+	if GameManager.is_state(GameManager.State.COMBAT):
+		combat._finish(true, true)
 	EventBus.encounter_started.disconnect(record)
-	_expect(reached_new_floor and hero.cell == data.boss_cell,
-		"camera tracking exposes clickable floor and reaches the initially offscreen boss")
-	_expect(encounters.size() == 3 and encounters[-1].get("is_boss", false)
+	var expected_encounters := data.encounter_cells.size() + final_floor.encounter_cells.size() + 1
+	_expect(hero.cell == final_floor.boss_cell and encounters.size() == expected_encounters
+		and encounters[-1].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.VICTORY),
-		"the generated map supports two regular fights and a boss victory")
+		"normal movement reaches the final boss and winning declares victory")
 	GameManager.change_state(GameManager.State.MAIN_MENU)
+
+
+func _recruit_starting_party(main: Node, data: DungeonData) -> void:
+	await get_tree().process_frame
+	var camera := main.get_node("World/CameraRig/Camera3D") as Camera3D
+	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
+	var mover := main.get_node("World/UnitMover") as UnitMover
+	var dialogue := main.get_node("DialogueRunner")
+	_expect(mover.tutorial_movement_locked, "the generated floor starts with movement locked")
+	for npc in data.npc_spawns:
+		_click_world(camera, npc["cell"])
+		_expect(GameManager.is_state(GameManager.State.DIALOGUE),
+			"%s can be reached by clicking from the starting view" % npc["id"])
+		dialogue.choose_recruit()
+	_expect(PartyManager.members.size() == 4 and mover.tutorial_movement_locked,
+		"all recruits can join without walking and selection is still required")
+	_click_world(camera, hero.cell)
+	_expect(mover.selected() == hero and not mover.tutorial_movement_locked,
+		"selecting the hero after recruitment unlocks movement")
+
+
+func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: ExplorationCharacter) -> void:
+	var mover := main.get_node("World/UnitMover") as UnitMover
+	var camera := main.get_node("World/CameraRig/Camera3D") as Camera3D
+	var input := main.get_node("InputController") as InputController
+	while hero.cell != target and GameManager.current_dungeon == data \
+			and GameManager.is_state(GameManager.State.EXPLORATION):
+		var grid := Pathfinder.get_grid()
+		var next: Variant = _visible_waypoint(camera, grid, mover._find_route(hero.cell, target, grid))
+		if next == null:
+			_expect(false, "there is visible floor to click on the route to %s" % target)
+			break
+		if mover.selected() != hero:
+			input.cell_selected.emit(hero.cell)
+		_click_world(camera, next)
+		await mover.move_finished
+		await get_tree().process_frame
+
+
+func _click_world(camera: Camera3D, cell: Vector2i) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = _screen_position(camera, cell)
+	click.pressed = true
+	get_viewport().push_input(click, true)
 
 
 func _screen_position(camera: Camera3D, cell: Vector2i) -> Vector2:
@@ -247,28 +412,29 @@ func _screen_position(camera: Camera3D, cell: Vector2i) -> Vector2:
 	return IsoMetrics.camera_to_screen(camera.unproject_position(IsoMetrics.cell_to_world(cell)), viewport_size)
 
 
-func _visible_waypoint(camera: Camera3D, data: DungeonData, path: Array[Vector2i]) -> Variant:
+func _visible_waypoint(camera: Camera3D, grid: GridModel, path: Array[Vector2i]) -> Variant:
 	var viewport := get_viewport().get_visible_rect().grow(-16.0)
 	for i in range(path.size() - 1, 0, -1):
 		var cell := path[i]
 		if not viewport.has_point(_screen_position(camera, cell)):
 			continue
-		if not data.npc_spawns.any(func(npc: Dictionary) -> bool: return npc["cell"] == cell):
+		if not grid.is_occupied(cell):
 			return cell
 	return null
 
 
 func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
-	var bounds := Rect2i(Vector2i.ZERO, dimensions)
+	var bounds := Rect2i(Vector2i.ZERO, dimensions * 2)
 	var grid := PathGrid.new(data.walkable_cells)
 	var distances := grid.steps_from([data.player_spawn], {})
 	_expect(grid.is_walkable(data.player_spawn) and distances.size() == data.walkable_cells.size(),
 		"all generated floor is reachable from its spawn with no duplicate cells")
 	_expect(data.walkable_cells.all(func(cell: Vector2i) -> bool: return bounds.has_point(cell)),
-		"all generated floor stays inside the output dimensions")
-	_expect(distances.get(data.boss_cell, -1) == distances.values().max(),
-		"the boss is at maximum reachable distance from spawn")
-	var markers: Array[Vector2i] = [data.player_spawn, data.boss_cell]
+		"all generated floor stays inside the shifted bounds")
+	var final_cell := data.exit_cell if data.exit_cell.x >= 0 else data.boss_cell
+	_expect(distances.get(final_cell, -1) == distances.values().max(),
+		"the exit or boss is at maximum reachable distance from spawn")
+	var markers: Array[Vector2i] = [data.player_spawn, final_cell]
 	markers.append_array(data.encounter_cells)
 	for npc in data.npc_spawns:
 		markers.append(npc["cell"])
@@ -276,7 +442,43 @@ func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
 	for cell in markers:
 		if distances.has(cell):
 			seen[cell] = true
-	_expect(markers.size() == 7 and seen.size() == markers.size(), "all seven markers are distinct and reachable")
+	_expect(data.npc_spawns.size() == 3 and data.encounter_cells.size() >= 2
+		and seen.size() == markers.size(), "all generated markers are distinct and reachable")
+
+
+func _check_shifted_footprint(data: DungeonData, dimensions: Vector2i) -> void:
+	var low := data.walkable_cells[0]
+	var high := low
+	for cell in data.walkable_cells:
+		low = low.min(cell)
+		high = high.max(cell)
+	var span := high - low + Vector2i.ONE
+	var unshifted := Rect2i(Vector2i.ZERO, dimensions)
+	var has_shifted := data.walkable_cells.any(func(cell: Vector2i) -> bool:
+		return not unshifted.has_point(cell)
+	)
+	print("Seed %d footprint: origin=%s span=%s walkable=%d" % [
+		data.seed_value, low, span, data.walkable_cells.size(),
+	])
+	_expect(has_shifted, "shifted rooms extend outside the unshifted %s square" % dimensions)
+	_expect(span != dimensions and (span.x != span.y or data.walkable_cells.size() < span.x * span.y),
+		"shifted layout forms an irregular non-square footprint")
+
+
+func _check_encounter_spacing(data: DungeonData) -> void:
+	var grid := PathGrid.new(data.walkable_cells)
+	var distances := grid.steps_from([data.player_spawn], {})
+	var end := data.exit_cell if data.exit_cell.x >= 0 else data.boss_cell
+	_expect(data.encounter_cells.size() >= 3 and data.encounter_cells.size() <= 4,
+		"the full-size dungeon floor has three or four regular encounters")
+	var previous_distance := 0
+	var encounter_route := data.encounter_cells.duplicate()
+	encounter_route.append(end)
+	for cell in encounter_route:
+		var distance: int = distances.get(cell, -1)
+		_expect(distance - previous_distance >= 8,
+			"regular encounters are separated from each other and the floor endpoints")
+		previous_distance = distance
 
 
 func _expect(passed: bool, message: String) -> void:

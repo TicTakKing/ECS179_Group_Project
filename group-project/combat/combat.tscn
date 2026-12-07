@@ -10,6 +10,14 @@
 [ext_resource type="Script" path="res://combat/hit_feedback.gd" id="8_hit_feedback"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
 [ext_resource type="Script" path="res://combat/combat_animator.gd" id="10_combat_animator"]
+[ext_resource type="Script" path="res://ui/dice/dice_overlay.gd" id="11_dice_overlay"]
+[ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="12_backdrop"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_backdrop"]
+size = Vector2(1, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
+shader = ExtResource("12_backdrop")
 
 [node name="Combat" type="Node3D" node_paths=PackedStringArray("animator")]
 script = ExtResource("1_combat")
@@ -34,6 +42,11 @@ script = ExtResource("2_camera")
 
 [node name="GridRenderer" type="MeshInstance3D" parent="." unique_id=1900100211]
 script = ExtResource("3_grid")
+
+[node name="DungeonBackdrop" type="MeshInstance3D" parent="GridRenderer" unique_id=1900100213]
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_backdrop")
+material_override = SubResource("ShaderMaterial_backdrop")
 
 [node name="GridOverlay" type="MeshInstance3D" parent="." unique_id=1900100212]
 script = ExtResource("7_overlay")
@@ -61,6 +74,29 @@ script = ExtResource("8_hit_feedback")
 fighters = NodePath("..")
 camera_rig = NodePath("../CameraRig")
 
-[node name="CombatAnimator" type="Node" parent="." node_paths=PackedStringArray("fighters") unique_id=137734514]
+[node name="CombatAnimator" type="Node" parent="." node_paths=PackedStringArray("fighters", "dice_overlay") unique_id=137734514]
 script = ExtResource("10_combat_animator")
 fighters = NodePath("..")
+dice_overlay = NodePath("../DiceLayer/DiceOverlay")
+
+[node name="DiceLayer" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="DiceOverlay" type="Control" parent="DiceLayer"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+focus_neighbor_left = NodePath(".")
+focus_neighbor_top = NodePath(".")
+focus_neighbor_right = NodePath(".")
+focus_neighbor_bottom = NodePath(".")
+focus_next = NodePath(".")
+focus_previous = NodePath(".")
+focus_mode = 2
+script = ExtResource("11_dice_overlay")
+dim = 0.42
+time_scale = 0.65
+hold_time = 0.5

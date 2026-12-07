@@ -33,11 +33,8 @@ signal ability_armed_changed(ability: AbilityData)
 @export var combat_path: NodePath = ^"../../Combat"
 @export var input_path: NodePath = ^"../../InputController"
 
-## Takes the party's turns away from the AI and gives them to this UI.
-##
-## Off by default, because combat has no camera of its own yet: with nothing to pick cells
-## against, a player turn could only ever be ended, and the demo would stop playing itself.
-## Turn it on when combat gets a view. Everything below is wired either way.
+## The live HUD claims manual party turns and lets the player opt into autoplay.
+## Standalone displays can leave this off to observe AI-controlled combat.
 @export var drive_player_turns: bool = false
 
 @onready var _turn_order: TurnOrderBar = $TurnOrder/Entries
@@ -45,6 +42,7 @@ signal ability_armed_changed(ability: AbilityData)
 @onready var _ability_bar: AbilityBar = $Actions/Bar
 @onready var _hover_panel: PanelContainer = $HoverInfo
 @onready var _hover_label: Label = $HoverInfo/Label
+@onready var _autoplay: Button = $Autoplay
 
 var _combat: Node = null
 var _input: InputController = null
@@ -83,6 +81,9 @@ func _ready() -> void:
 		EventBus.connect(&"ability_used", _on_ability_used)
 	_ability_bar.ability_armed.connect(_on_ability_armed)
 	_ability_bar.end_turn_pressed.connect(end_turn)
+	_autoplay.visible = drive_player_turns and _combat != null
+	_autoplay.pressed.connect(_toggle_autoplay)
+	_refresh_autoplay()
 
 
 func _exit_tree() -> void:
@@ -129,8 +130,7 @@ func _live_actor() -> Character:
 	return raw as Character if is_instance_valid(raw) else null
 
 
-## Takes the party's turns off the AI. Re-asserted on entering combat as well as at
-## `_ready`, so it does not matter whether a battle started before this node existed.
+## Reset the default when entering a new fight. Resuming from pause keeps the selected mode.
 func _claim_player_turns() -> void:
 	var combat := _live_combat()
 	if combat != null and drive_player_turns:
@@ -143,8 +143,9 @@ func _on_state_changed(new_state: int) -> void:
 	if new_state == GameManager.State.PAUSE:
 		_ability_bar.release_keyboard()
 		return
-	if new_state == GameManager.State.COMBAT:
+	if new_state == GameManager.State.COMBAT and GameManager.previous_state != GameManager.State.PAUSE:
 		_claim_player_turns()
+		_refresh_autoplay()
 	visible = new_state == GameManager.State.COMBAT
 	if not visible:
 		_clear()
@@ -202,6 +203,7 @@ func _on_combat_state_changed() -> void:
 	var combat := _live_combat()
 	if not GameManager.is_state(GameManager.State.COMBAT) or combat == null:
 		return
+	_refresh_autoplay()
 	var raw_actor: Variant = combat.current_actor
 	var next_actor: Character = raw_actor as Character if is_instance_valid(raw_actor) else null
 	var had_invalid_actor := _actor != null and not is_instance_valid(_actor)
@@ -248,44 +250,33 @@ func occupant_of(cell: Vector2i) -> Character:
 	return null
 
 
-## The upright body covers cells behind the fighter's feet on screen. Use the same
-## yaw and vertical stretch as the billboard shader, and prefer the frontmost body.
+## An attack-marked floor cell is selectable even if another sprite overlaps it.
+## Above the floor, pick the frontmost visible body from the live canvas bounds.
 func _fighter_cell_at_pointer(screen: Vector2) -> Variant:
 	var ability := _ability_bar.armed
 	if ability == null or ability.target == AbilityData.Target.CELL or not _is_player_turn():
 		return null
-	var viewport := get_viewport()
-	var camera := viewport.get_camera_3d()
-	if camera == null:
-		return null
-	var right := camera.global_basis.x
-	right.y = 0.0
-	right = right.normalized()
-	var viewport_size := viewport.get_visible_rect().size
-	var closest_depth := -INF
+	var floor_cell: Variant = _input._cell_at_screen(screen) if is_instance_valid(_input) else null
+	if floor_cell is Vector2i and _target_for(ability, floor_cell) != null:
+		return floor_cell
+	var highest_order := -INF
+	var closest_distance := INF
 	var picked: Variant = null
 	for fighter: Character in _live_combat().turn_order():
 		if not is_instance_valid(fighter) or fighter.is_knocked_out() or fighter.visuals == null:
 			continue
 		var sprite := fighter.visuals.sprite
-		if sprite == null or not sprite.is_visible_in_tree():
+		if sprite == null:
 			continue
-		var feet := sprite.global_position
-		var depth := camera.to_local(feet).z
-		if depth <= closest_depth or camera.is_position_behind(feet):
+		var body := sprite.screen_body_rect()
+		if not body.has_point(screen):
 			continue
-		var size := IsoMetrics.sprite_size(sprite.footprint_px())
-		var half_width := right * (size.x * 0.5)
-		var top_left := IsoMetrics.camera_to_screen(
-			camera.unproject_position(feet - half_width + Vector3.UP * size.y), viewport_size,
-		)
-		var bottom_right := IsoMetrics.camera_to_screen(
-			camera.unproject_position(feet + half_width), viewport_size,
-		)
-		var box := Rect2(top_left, bottom_right - top_left)
-		if box.abs().has_point(screen):
+		var order := sprite.artwork.z_index
+		var distance := screen.distance_squared_to(body.get_center())
+		if order > highest_order or (order == highest_order and distance < closest_distance):
 			picked = fighter.cell
-			closest_depth = depth
+			highest_order = order
+			closest_distance = distance
 	return picked
 
 
@@ -415,6 +406,28 @@ func end_turn() -> void:
 	_ability_bar.disarm()
 	combat.end_turn()
 	_on_combat_state_changed()
+
+
+func _toggle_autoplay() -> void:
+	var combat := _live_combat()
+	if combat == null or not GameManager.is_state(GameManager.State.COMBAT):
+		return
+	if _input != null and _input.is_locked():
+		return
+	_ability_bar.disarm()
+	combat.request_party_autoplay(not combat.party_autoplay_requested())
+
+
+func _refresh_autoplay() -> void:
+	var combat := _live_combat()
+	if not _autoplay.visible or combat == null:
+		return
+	if combat.party_autoplay_requested():
+		_autoplay.text = "Auto: on"
+	elif combat.auto_play_party:
+		_autoplay.text = "Auto: stopping"
+	else:
+		_autoplay.text = "Auto: off"
 
 
 func _on_cell_hovered(cell: Vector2i, info: Dictionary) -> void:

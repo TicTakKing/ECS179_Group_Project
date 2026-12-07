@@ -145,8 +145,8 @@ func _check_spawn_vs_damage_and_heal() -> void:
 		"Character.setup() initial hp_changed does not trigger hitstop"
 	)
 
-	# The mounted visual's IsoSprite3D flashes through the billboard shader's hit_flash
-	var sprite_mat := hero.visuals.sprite.material_override as ShaderMaterial
+	# The mounted visual's canvas sprite flashes through the hit_flash uniform
+	var sprite_mat := hero.visuals.sprite.artwork.material as ShaderMaterial
 	# Unset until the first flash, which HitFeedback reads as 0.0 too
 	var base_value: Variant = sprite_mat.get_shader_parameter(&"hit_flash")
 	var base_flash: float = float(base_value) if base_value != null else 0.0

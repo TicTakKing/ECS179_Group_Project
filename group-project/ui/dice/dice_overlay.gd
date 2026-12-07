@@ -131,6 +131,12 @@ func _fit() -> void:
 ## Tumbles one die per face of roll, then shows modifier and total, returning the total once the overlay has faded
 ## roll.sides only bounds the faces flashed during the tumble, every die is drawn as a d20
 func play(roll: Roll) -> int:
+	start(roll)
+	return await finished
+
+
+## Start playback without making the caller wait on finished.
+func start(roll: Roll) -> void:
 	clear()
 	_total = roll.total
 	_build(roll.sides, roll.faces, roll.modifier, roll.stat)
@@ -147,7 +153,10 @@ func play(roll: Roll) -> int:
 		var fade_in := _new_tween()
 		fade_in.tween_property(_scrim, "color:a", dim, FADE_TIME)
 		fade_in.parallel().tween_property(_container, "modulate:a", 1.0, FADE_TIME)
-	return await finished
+
+
+func is_playing() -> bool:
+	return _playing
 
 
 ## Removes the current roll and hides the overlay
@@ -157,6 +166,7 @@ func clear() -> void:
 			tween.kill()
 	_tweens.clear()
 	for child in _stage.get_children():
+		_stage.remove_child(child)
 		child.queue_free()
 	_dice.clear()
 	_equation.clear()

@@ -31,10 +31,51 @@ func run() -> void:
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
 
 	GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var guidance := world_entities.get_node(^"EncounterGuidance")
+	var hero_name := PartyManager.HERO.display_name
+	var unchecked: Array[bool] = [false, false, false, false, false, false]
+	_expect(guidance.visible and guidance._checklist == unchecked
+		and guidance._check_labels[0].text.contains("Select %s" % hero_name)
+		and guidance.route.is_empty(),
+		"the opening objective shows both prerequisites and hides the route")
+	_expect(guidance._check_labels[4].text.contains("Q or E")
+		and guidance._check_icons[0].texture.region == TurnOrderBar.WAITING_REGION,
+		"the opening checklist teaches rotation and uses the waiting icon from combat art")
+	_click(input, hero.cell)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(mover.selected() == hero and guidance.route.is_empty(),
+		"selecting the hero without all three recruits keeps the trail hidden")
+	_expect(guidance._checklist[0] and guidance._check_icons[0].texture.region == TurnOrderBar.DONE_REGION,
+		"selecting the hero checks off the task with the existing artwork")
+	var rig := world.get_node("CameraRig") as CameraRig
+	var original_yaw := rig.yaw_steps
+	var original_zoom := rig.zoom
+	input.camera_zoom_requested.emit(-1)
+	input.camera_rotate_requested.emit(1)
+	await rig.yaw_landed
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(guidance._checklist[4] and guidance._checklist[5] and mover.tutorial_movement_locked,
+		"actual camera rotation and zoom complete optional tasks without unlocking movement")
+	rig.yaw_steps = original_yaw
+	rig.zoom = original_zoom
+	var start_cell := hero.cell
+	var locked_destination := start_cell + Vector2i.DOWN
+	_expect(tiles.model.is_walkable(locked_destination), "the movement-lock fixture can normally be entered")
+	_click(input, locked_destination)
+	await get_tree().process_frame
+	_expect(hero.cell == start_cell and not mover.is_walking(hero)
+		and not mover.walk(hero, locked_destination),
+		"the tutorial blocks click movement and direct walks before recruitment")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
 	_check_class_art(world_entities._npcs[Vector2i(14, 8)], "mage")
+	await _check_edge_tags(world_entities, hero, world_entities._npcs[Vector2i(11, 6)],
+		world_entities._npcs[Vector2i(14, 8)])
 	_expect(world_entities._encounters.size() == 2, "the authored floor has two regular encounters")
 	for encounter_marker in world_entities._encounters.values():
 		_check_class_art(encounter_marker, "m_enemy")
@@ -55,21 +96,43 @@ func run() -> void:
 		"world markers inherit their font size and outline from the theme")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "preview Rook opens dialogue")
+	dialogue.advance()
+	dialogue.choose(1)
+	dialogue.advance()
+	dialogue.choose(1)
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
+		and world_entities._npcs.has(Vector2i(11, 6)) and _fights.is_empty(),
+		"declining a tutorial recruit keeps their conversation available")
+	_click(input, Vector2i(11, 6))
 	dialogue.choose_recruit()
 	_expect(PartyManager.members.size() == 2, "recruitment adds Rook to the party")
 	_expect(party_follow.followers.size() == 2, "recruited Rook follows the hero")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(guidance._checklist[1] and not guidance._checklist[2] and not guidance._checklist[3],
+		"recruiting Rook checks off only his row")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "recruited Rook no longer triggers dialogue")
 	_click(input, Vector2i(13, 6))
 	dialogue.choose_recruit()
 	_expect(party_follow.followers.size() == 3, "recruited Mira follows the hero")
 	_check_class_art(party_follow.followers[-1], "healer")
+	# Complete the visible checklist on the opening floor without adding an extra
+	# follower body to the narrow authored fixture that follows.
+	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(guidance._checklist.size() == 6 and guidance._checklist.all(func(done: bool) -> bool: return done),
+		"the completed checklist remains visible next to the first fight instructions")
+	PartyManager.members.pop_back()
+	EventBus.party_changed.emit()
 
 	var partial := DungeonData.new()
-	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2)]
+	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
 	partial.player_spawn = Vector2i(1, 0)
-	partial.encounter_cells = [Vector2i(1, 2)]
+	partial.encounter_cells = [Vector2i(2, 2)]
 	GameManager.load_dungeon(partial)
+	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(world.get_node_or_null("Characters/Boss") == null,
 		"partial dungeon data does not add a boss at its default coordinate")
@@ -80,6 +143,50 @@ func run() -> void:
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
+	# The fixture retains only two follower bodies to test parking in a narrow map.
+	# Add Vella to the roster for the trail prerequisite, then remove her before her hostile fixture.
+	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(mover.selected() == null and guidance.route.is_empty(),
+		"recruiting all three without selecting the hero keeps the trail hidden")
+	_click(input, hero.cell)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
+		"the trail appears after recruitment and selection and bends around the wall")
+	_expect(not mover.tutorial_movement_locked, "movement unlocks after completing the tutorial")
+	var ground := guidance.get_node(^"GroundTrail") as MeshInstance3D
+	_expect(ground.visible and ground.mesh != null
+		and (ground.material_override as ShaderMaterial).shader == GridOverlay.OVERLAY_SHADER,
+		"the route renders with the depth-tested world overlay material")
+	var vertices: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var cue_cells: Array[Vector2i] = []
+	for vertex in vertices:
+		var cell := IsoMetrics.world_to_cell(vertex)
+		if not cue_cells.has(cell):
+			cue_cells.append(cell)
+	_expect(cue_cells == [Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
+		and Array(vertices).all(func(vertex: Vector3) -> bool: return is_equal_approx(vertex.y, GridOverlay.LIFT)),
+		"the arrow geometry follows the route on the floor and stays out of wall cells")
+	_expect(is_equal_approx(colors[0].a, 1.0) and colors[-1].a < colors[0].a,
+		"world-space arrows fade by route distance")
+	_expect(not guidance._instructions.text.contains("adventurers"),
+		"a floor without available recruits shows only the directions to the fight")
+	var blocker := party_follow.followers[0] as ExplorationCharacter
+	blocker.cell = Vector2i(1, 2)
+	mover.seconds_per_step = 0.15
+	mover.step(blocker, Vector2i(1, 1))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(not guidance.visible, "the trail does not route through a stepping ally in a narrow passage")
+	await get_tree().create_timer(0.2).timeout
+	_expect(guidance.visible and guidance.route.has(blocker.cell),
+		"the trail refreshes when that ally finishes stepping and can yield")
+	mover.seconds_per_step = 0.01
+	PartyManager.members.pop_back()
+	EventBus.party_changed.emit()
 
 	var terrain := DungeonData.new()
 	for x in range(7):
@@ -113,9 +220,9 @@ func run() -> void:
 		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
 	_check_class_art(world_entities._boss, "m_enemy")
 	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
-	_expect(world_entities._labels[hero].text == "Hero" and fight_label.text == "Fight",
+	_expect(world_entities._labels[hero].text == "%s (You)" % hero_name and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
-	await _check_concurrent_party_input(mover, hero, party_follow.followers)
+	await _check_leader_only_input(mover, hero, party_follow.followers)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
 
@@ -140,13 +247,19 @@ func run() -> void:
 	await mover.move_finished
 	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(4, 1),
 		"the route stops when the hero steps on an encounter")
+	_expect(_fights.size() == 2 and _fights[1] == EncounterData.slime_default().to_dict(),
+		"the first regular fight is the original single Slime even after an NPC fight")
+	_expect(not guidance.visible and not ground.visible, "the exploration trail hides during combat")
 	combat._finish(false)
 	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat enters Game Over")
 	main.request_retry()
 	_expect(_fights.size() == 3 and _fights[1] == _fights[2], "retry starts the original encounter")
 	combat._finish(true)
 	await get_tree().process_frame
+	await get_tree().process_frame
 	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
+	_expect(guidance.route.is_empty(),
+		"winning while a recruit is missing does not reveal locked route arrows")
 
 	_click(input, hero.cell)
 	_click(input, data.encounter_cells[1])
@@ -175,6 +288,34 @@ func run() -> void:
 	get_tree().quit(1 if _failures else 0)
 
 
+func _check_edge_tags(world_entities: Node, hero: ExplorationCharacter,
+		rook: ExplorationCharacter, vella: ExplorationCharacter) -> void:
+	var viewport := get_viewport()
+	var bounds := viewport.get_visible_rect()
+	var camera := viewport.get_camera_3d()
+	var actors := [hero, rook, vella]
+	var original: Array[Vector3] = []
+	for i in actors.size():
+		var actor: ExplorationCharacter = actors[i]
+		original.append(actor.global_position)
+		var foot := bounds.position + Vector2(26.0, 19.0 + 22.0 * i)
+		actor.global_position = camera.project_position(
+			IsoMetrics.screen_to_camera(foot, bounds.size), 32.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var tags: Array[Rect2] = []
+	for i in actors.size():
+		var actor: ExplorationCharacter = actors[i]
+		var tag: Label = world_entities._labels[actor]
+		_expect(tag.visible and bounds.encloses(tag.get_rect()),
+			"%s tag fits beside the upper-left cluster" % tag.text)
+		for other in tags:
+			_expect(not tag.get_rect().intersects(other), "%s tag is separate from its neighbor" % tag.text)
+		tags.append(tag.get_rect())
+		actor.global_position = original[i]
+	await get_tree().process_frame
+
+
 func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
 	var artwork := body.get_node(^"Artwork") as AnimatedSprite2D
 	for state in ["idle", "walk"]:
@@ -196,7 +337,7 @@ func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
 				"%s up-facing idle frame %d contains artwork" % [body.name, index])
 
 
-func _check_concurrent_party_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:
+func _check_leader_only_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:
 	if followers.size() != 2:
 		return
 	var ally := followers[0] as ExplorationCharacter
@@ -209,18 +350,17 @@ func _check_concurrent_party_input(mover: UnitMover, hero: ExplorationCharacter,
 	_click_visible_cell(Vector2i(3, 2))
 	await get_tree().process_frame
 	_click_visible_cell(ally.cell)
-	_click_visible_cell(Vector2i(6, 2))
 	await get_tree().process_frame
-	_expect(mover.selected() == ally and mover.is_walking(hero) and mover.is_walking(ally),
-		"mouse input selects and moves an ally during the hero's walk")
-	while mover.is_walking(hero) or mover.is_walking(ally):
+	_expect(mover.selected() == hero and mover.is_walking(hero) and not mover.is_walking(ally),
+		"clicking a recruited ally keeps the hero selected and walking")
+	while mover.is_walking(hero):
 		await get_tree().process_frame
 		if hero.cell == ally.cell or hero.cell == other.cell or ally.cell == other.cell:
-			_expect(false, "the party never shares a cell during concurrent walks")
+			_expect(false, "the party never shares a cell while following the hero")
 			break
 	await get_tree().create_timer(mover.seconds_per_step * 2).timeout
-	_expect(hero.cell == Vector2i(3, 2) and ally.cell == Vector2i(6, 2),
-		"both commands reach their destinations without overlap")
+	_expect(hero.cell == Vector2i(3, 2) and ally.cell != Vector2i(5, 2),
+		"the hero reaches the clicked destination and the ally follows automatically")
 	mover.seconds_per_step = speed
 
 

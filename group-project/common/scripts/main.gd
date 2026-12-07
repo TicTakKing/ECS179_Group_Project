@@ -14,6 +14,7 @@ var _last_encounter: Dictionary = {}
 
 
 func _ready() -> void:
+	input_controller.day_night_preview_requested.connect($DayNightCycle.toggle_preview)
 	# Main owns both the world and the input, so it is the one place that joins them.
 	var cursor := world.get_node_or_null(^"CellCursor") as CellCursor
 	if cursor != null:

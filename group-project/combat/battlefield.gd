@@ -29,6 +29,9 @@ const OVERSCAN: int = 1
 ## asked for before there is a roster to size one around.
 const SPAWN_ROWS: Rect2i = Rect2i(0, 0, 1, 4)
 
+## One visible pillar between the two starting rows, with room to pass on either side.
+const COVER_CELL := Vector2i(0, 2)
+
 ## Safety ceiling on dynamic floor expansion if an actor teleports extremely far away.
 const MAX_EXPANDED_AREA: int = 16384
 
@@ -52,8 +55,14 @@ func _ready() -> void:
 
 
 ## Sizes the board around `cells` -- the fight's roster -- and publishes it.
-func take_board(cells: Array[Vector2i], view_tiles: Vector2i = IsoMetrics.VIEW_TILES) -> void:
-	set_model(board_for(cells, view_tiles))
+func take_board(
+	cells: Array[Vector2i], view_tiles: Vector2i = IsoMetrics.VIEW_TILES, with_cover := false
+) -> void:
+	var board := board_for(cells, view_tiles)
+	if with_cover and cells.has(Vector2i.ZERO) and cells.has(Vector2i(0, 3)) \
+			and not cells.has(COVER_CELL):
+		board.set_terrain(COVER_CELL, TileType.Id.WALL)
+	set_model(board)
 	_published = model
 
 

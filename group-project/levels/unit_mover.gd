@@ -63,11 +63,12 @@ var _input: InputController = null
 ## The last non-PAUSE state seen, so a pause round trip can be told from a real move to
 ## somewhere else. `PAUSE -> MAIN_MENU` is a real move and still clears.
 var _context_state: int = -1
-var _can_control: Callable
+var _is_party_member: Callable
 var _party_leader: Node
 var _walks: Dictionary[int, int] = {}
 var _steps: Dictionary[int, Tween] = {}
 var _walk_id: int = 0
+var tutorial_movement_locked := false
 
 
 func _ready() -> void:
@@ -87,18 +88,18 @@ func _ready() -> void:
 
 ## Called by whoever owns both this world and the `InputController`, the same way
 ## `CellCursor` is bound. Movement locks keep other inputs gated while clicks can
-## still select and direct another controllable unit.
+## still select or clear the explorer.
 func bind_input(input: InputController) -> void:
 	_input = input
 
 
-func bind_controllable(check: Callable, leader: Node) -> void:
-	_can_control = check
+func bind_exploration_party(check: Callable, leader: Node) -> void:
+	_is_party_member = check
 	_party_leader = leader
 
 
 func is_controllable(unit: Node) -> bool:
-	return is_instance_valid(unit) and _can_control.is_valid() and _can_control.call(unit)
+	return is_instance_valid(unit) and unit == _party_leader
 
 
 func is_walking(unit: Node) -> bool:
@@ -171,7 +172,8 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 		if is_controllable(unit):
 			select(null if unit == _selected else unit)
 			return
-	if not occupants.is_empty() or _selected == null or is_walking(_selected) or is_stepping(_selected):
+	if tutorial_movement_locked or not occupants.is_empty() or _selected == null \
+			or is_walking(_selected) or is_stepping(_selected):
 		return
 	if not info.get("walkable", false):
 		_show_notice(cell, "Blocked")
@@ -182,7 +184,8 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 ## Prefer an empty route. If an idle ally blocks the only route, they can make room
 ## for an intermediate step. An occupied destination still cannot be entered.
 func walk(unit: Node, to: Vector2i) -> bool:
-	if not GameManager.is_state(GameManager.State.EXPLORATION) or not is_controllable(unit) \
+	if tutorial_movement_locked or not GameManager.is_state(GameManager.State.EXPLORATION) \
+			or not is_controllable(unit) \
 			or is_walking(unit) or is_stepping(unit):
 		return false
 	var grid := Pathfinder.get_grid()
@@ -215,7 +218,7 @@ func _yielding_ally(grid: GridModel, cell: Vector2i) -> Node:
 	# The hero's steps can trigger encounters. Never move that unit as a side effect.
 	if ally == _party_leader:
 		return null
-	return ally if is_controllable(ally) and not is_walking(ally) and not is_stepping(ally) else null
+	return ally if _is_party_member.is_valid() and _is_party_member.call(ally) and not is_stepping(ally) else null
 
 
 func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:

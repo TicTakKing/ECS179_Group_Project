@@ -6,6 +6,7 @@ render_mode cull_back, depth_draw_opaque;
 
 #include "res://common/shaders/iso_stretch.gdshaderinc"
 #include "res://common/shaders/lighting.gdshaderinc"
+#include "res://common/shaders/dungeon_fog.gdshaderinc"
 
 // Left unassigned the texture reads white, so `albedo_color` alone tints an untextured
 // mesh. filter_nearest to match the tile and sprite art.
@@ -36,6 +37,7 @@ void fragment() {
 	vec3 torch_fog;
 	lighting_eval_torches(world_pos, normalize(world_normal), shape, TIME, torch_diff, torch_fog);
 	EMISSION = tex.rgb * torch_diff + torch_fog;
+	FOG = vec4(dungeon_fog_color.rgb, dungeon_fog_amount(-VERTEX.z));
 }
 
 void light() {

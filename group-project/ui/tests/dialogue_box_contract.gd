@@ -22,6 +22,7 @@ func _ready() -> void:
 	_check_rows(box)
 	_check_choices(box)
 	_check_theme(box)
+	await _check_recruitment_hint(box)
 	if _failures == 0:
 		print("dialogue box contract: all checks passed")
 	else:
@@ -83,3 +84,25 @@ func _check_theme(box: DialogueBox) -> void:
 		themed = themed and label.theme_type_variation == &"DialogueText" \
 				and not label.has_theme_font_override(&"font") and not label.has_theme_font_size_override(&"font_size")
 	_expect(themed, "every label takes its font from the DialogueText variation, with no overrides of its own")
+
+
+func _check_recruitment_hint(box: DialogueBox) -> void:
+	var runner := preload("res://common/scripts/dialogue_runner.gd").new()
+	add_child(runner)
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	for npc: StringName in [&"rook", &"mira", &"vella"]:
+		runner.request_talk(npc)
+		runner.advance()
+		var line: Dictionary = runner.current_line()
+		_expect(line.get("text", "").contains("first fight") and line.get("choices", []).size() == 2,
+			"%s offers recruitment advice with both choices available" % npc)
+		box.show_line(line)
+		await get_tree().process_frame
+		_expect(box._text.get_line_count() == box._text.get_visible_line_count(),
+			"%s's recruitment advice fits in the dialogue box" % npc)
+		runner.choose(0)
+		while runner.is_talking() and runner.current_line()["choices"].is_empty():
+			runner.advance()
+		var recruited := PartyManager.members.any(func(member: PartyMemberData) -> bool: return member.id == npc)
+		_expect(GameManager.is_state(GameManager.State.EXPLORATION) and recruited,
+			"%s still joins through the original dialogue choice" % npc)

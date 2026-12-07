@@ -2,7 +2,7 @@
 ## 1) `export_presets.cfg` excludes test suites (`tests/*`, `*/tests/*`) and markdown docs
 ##    (`*.md`), and none of those excluded files are runtime dependencies of `main.tscn`,
 ##    `world.tscn`, or `combat.tscn`.
-## 2) `GridRenderer` and `GridOverlay` stay single-mesh (`MeshInstance3D` with 0 children and
+## 2) Terrain, torch fixtures, and overlays are batched (each `MeshInstance3D` has
 ##    <= 1 surface) rather than spawning per-cell nodes, and scene node counts stay within
 ##    budget.
 ## 3) Logan's runtime view/movement scripts do not call `load()`, `ResourceLoader.load()`,
@@ -23,9 +23,11 @@ const TARGET_FPS: int = 60
 const FRAME_BUDGET_MS: float = 16.67
 const MAX_GRID_RENDERER_SURFACES: int = 1
 const MAX_GRID_OVERLAY_SURFACES: int = 1
-const MAX_WORLD_SCENE_NODES: int = 32
-const MAX_COMBAT_SCENE_NODES: int = 32
-const MAX_LIVE_NODE_COUNT: int = 250
+const MAX_WORLD_SCENE_NODES: int = 33
+const MAX_COMBAT_SCENE_NODES: int = 33
+# One fixture batch for each of the two grids that can be resident together.
+const MAX_LIVE_NODE_COUNT: int = 252
+const TUTORIAL_CHECKLIST_ROWS: int = 6
 ## Godot's 3D renderer does not batch: each visible mesh surface is one draw call, and sprites
 ## cannot be merged because `hit_flash` and the sheet `albedo` are per-material uniforms. So
 ## the sprite cost is one draw per sprite, plus up to one more for its shadow pass, plus the
@@ -33,7 +35,7 @@ const MAX_LIVE_NODE_COUNT: int = 250
 ## measured 19 draw calls in total, so the fixed part is about 17; 40 leaves room for growth.
 const MAX_FIXED_DRAW_CALLS: int = 40
 const MAX_DRAW_CALLS_PER_SPRITE: int = 2
-const SPRITE_SHADER_PATH := "res://common/shaders/billboard_sprite.gdshader"
+const SPRITE_SHADER_PATH := "res://entities/visuals/combat_sprite.gdshader"
 
 const WARMUP_FRAMES: int = 5
 const SAMPLE_FRAMES: int = 30
@@ -256,16 +258,20 @@ func _check_single_mesh_and_scene_budgets() -> void:
 		var world := world_packed.instantiate()
 		add_child(world)
 		var world_nodes := _count_subtree_nodes(world)
+		var checklist_nodes := _check_tutorial_checklist_nodes(world)
 		_expect(
-			world_nodes <= MAX_WORLD_SCENE_NODES,
-			"world.tscn node count %d <= %d" % [world_nodes, MAX_WORLD_SCENE_NODES]
+			world_nodes - checklist_nodes <= MAX_WORLD_SCENE_NODES,
+			"world.tscn node count %d <= %d plus %d tutorial checklist controls"
+				% [world_nodes, MAX_WORLD_SCENE_NODES, checklist_nodes]
 		)
 		var renderer := world.get_node_or_null(^"GridRenderer") as GridRenderer
 		_expect(renderer != null, "world.tscn has GridRenderer (MeshInstance3D)")
 		if renderer != null:
 			_expect(
-				renderer.get_child_count() == 0,
-				"world GridRenderer has 0 child nodes (single mesh, not per-cell)"
+				renderer.get_child_count() == 2
+				and renderer.get_node_or_null(^"DungeonBackdrop") is MeshInstance3D
+				and _is_fixture_batch(renderer),
+				"world GridRenderer has only its backdrop and one torch batch"
 			)
 			_expect(renderer.mesh != null, "world GridRenderer built a mesh")
 			if renderer.mesh != null:
@@ -329,8 +335,10 @@ func _check_single_mesh_and_scene_budgets() -> void:
 			overlay.rebuild()
 
 			_expect(
-				renderer.get_child_count() == 0,
-				"combat GridRenderer has 0 child nodes"
+				renderer.get_child_count() == 2
+				and renderer.get_node_or_null(^"DungeonBackdrop") is MeshInstance3D
+				and _is_fixture_batch(renderer),
+				"combat GridRenderer has only its backdrop and one torch batch"
 			)
 			_expect(renderer.mesh != null, "combat GridRenderer built a mesh")
 			if renderer.mesh != null:
@@ -359,11 +367,37 @@ func _check_single_mesh_and_scene_budgets() -> void:
 		EventBus.grid_ready.emit(saved_grid)
 
 
+func _is_fixture_batch(renderer: GridRenderer) -> bool:
+	var fixtures := renderer.get_node_or_null(^"TorchFixtures") as MeshInstance3D
+	return fixtures != null and fixtures.get_child_count() == 0 \
+		and (fixtures.mesh == null or fixtures.mesh.get_surface_count() == 1)
+
+
 func _count_subtree_nodes(root: Node) -> int:
 	var count := 1
 	for child: Node in root.get_children():
 		count += _count_subtree_nodes(child)
 	return count
+
+
+func _check_tutorial_checklist_nodes(world: Node) -> int:
+	var guidance := world.get_node_or_null(^"WorldEntities/EncounterGuidance")
+	if guidance == null:
+		_expect(false, "world has its tutorial checklist")
+		return 0
+	var icons: Array[TextureRect] = guidance._check_icons
+	var labels: Array[Label] = guidance._check_labels
+	var valid := icons.size() == TUTORIAL_CHECKLIST_ROWS and labels.size() == TUTORIAL_CHECKLIST_ROWS
+	var controls: Array[Control] = []
+	controls.append_array(icons)
+	controls.append_array(labels)
+	var seen: Dictionary[Control, bool] = {}
+	for control in controls:
+		if control.get_parent() != guidance._panel or control.get_child_count() != 0 or seen.has(control):
+			valid = false
+		seen[control] = true
+	_expect(valid, "tutorial checklist has six rows of two leaf controls")
+	return controls.size() if valid else 0
 
 
 # -- (c) Hot-path `_process` static audit --------------------------------------------------
@@ -468,10 +502,10 @@ func _check_measured_frame_step_baseline() -> void:
 		"enter EXPLORATION before benchmarking world frames"
 	)
 
-	var is_headless := DisplayServer.get_name() == "headless"
+	var checklist_nodes := _check_tutorial_checklist_nodes(main.get_node(^"World"))
 	var exp_stats := await _measure_frames(WARMUP_FRAMES, SAMPLE_FRAMES)
 	var exp_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-	_report_baseline("EXPLORATION", exp_stats, exp_nodes, is_headless)
+	_report_baseline("EXPLORATION", exp_stats, exp_nodes, checklist_nodes)
 
 	EventBus.encounter_started.emit({})
 	var entered_combat := await _wait_for_player_turn(main)
@@ -494,7 +528,7 @@ func _check_measured_frame_step_baseline() -> void:
 
 		var com_stats := await _measure_frames(WARMUP_FRAMES, SAMPLE_FRAMES)
 		var com_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-		_report_baseline("COMBAT", com_stats, com_nodes, is_headless)
+		_report_baseline("COMBAT", com_stats, com_nodes, checklist_nodes)
 
 	if GameManager.can_change_to(GameManager.State.EXPLORATION):
 		GameManager.change_state(GameManager.State.EXPLORATION)
@@ -512,7 +546,7 @@ func _check_measured_frame_step_baseline() -> void:
 ## the frames it is describing measurably take 6.9 ms. Whatever it is counting in this
 ## harness, it is not a per-frame CPU cost, and it used to fail this contract windowed at
 ## 16.86 ms against a 16.67 ms budget for that reason.
-func _report_baseline(phase: String, stats: Dictionary, nodes: int, _is_headless: bool) -> void:
+func _report_baseline(phase: String, stats: Dictionary, nodes: int, checklist_nodes: int) -> void:
 	print(
 		"  [Baseline] %-11s | wall_avg_ms=%.3f | wall_max_ms=%.3f | nodes=%d | frames=%d | TIME_PROCESS_avg_ms=%.3f (not asserted)"
 		% [
@@ -531,8 +565,9 @@ func _report_baseline(phase: String, stats: Dictionary, nodes: int, _is_headless
 		]
 	)
 	_expect(
-		nodes <= MAX_LIVE_NODE_COUNT,
-		"%s live node count %d <= %d" % [phase, nodes, MAX_LIVE_NODE_COUNT]
+		nodes - checklist_nodes <= MAX_LIVE_NODE_COUNT,
+		"%s live node count %d <= %d plus %d tutorial checklist controls"
+			% [phase, nodes, MAX_LIVE_NODE_COUNT, checklist_nodes]
 	)
 
 
@@ -608,15 +643,15 @@ func _check_sprite_material_sharing() -> void:
 		await get_tree().process_frame
 		return
 
-	var sprites: Array[GeometryInstance3D] = []
-	_collect_sprite_geometry(main, sprites)
+	var sprites: Array[Sprite2D] = []
+	_collect_combat_artwork(main, sprites)
 	_expect(sprites.size() >= 2, "live fight has %d character sprite(s) (need >= 2 to compare)" % sprites.size())
 
 	var materials: Dictionary[ShaderMaterial, bool] = {}
 	var shaders: Dictionary[Shader, bool] = {}
 	var missing: int = 0
-	for sprite: GeometryInstance3D in sprites:
-		var mat := sprite.material_override as ShaderMaterial
+	for sprite: Sprite2D in sprites:
+		var mat := sprite.material as ShaderMaterial
 		if mat == null:
 			missing += 1
 			continue
@@ -626,7 +661,7 @@ func _check_sprite_material_sharing() -> void:
 			mat.next_pass == null and not mat.resource_local_to_scene,
 			"%s material has no next_pass and is not local_to_scene" % sprite.get_path()
 		)
-	_expect(missing == 0, "every character sprite has a ShaderMaterial material_override (%d without)" % missing)
+	_expect(missing == 0, "every character sprite has a ShaderMaterial (%d without)" % missing)
 	_expect(
 		materials.size() == sprites.size() - missing,
 		"%d sprite(s) hold %d distinct material(s): none shared, so one hit cannot flash a neighbour" % [sprites.size(), materials.size()]
@@ -644,13 +679,13 @@ func _check_sprite_material_sharing() -> void:
 	# A hit must recolour the existing material, not replace it.
 	var victim := _find_character(main)
 	if victim != null and victim.visuals != null:
-		var before := victim.visuals.sprite.material_override
+		var before := victim.visuals.sprite.artwork.material
 		victim.take_hit(1)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		_expect(
-			victim.visuals != null and victim.visuals.sprite.material_override == before,
-			"hit flash leaves the sprite's material_override object in place"
+			victim.visuals != null and victim.visuals.sprite.artwork.material == before,
+			"hit flash leaves the sprite's material object in place"
 		)
 
 	if DisplayServer.get_name() == "headless":
@@ -669,7 +704,7 @@ func _check_sprite_material_sharing() -> void:
 			max_objects = maxi(max_objects, objects)
 		# Only visible combat sprites cost a draw call. Exploration artwork is hidden.
 		var drawn: int = 0
-		for sprite: GeometryInstance3D in sprites:
+		for sprite: Sprite2D in sprites:
 			if sprite.is_visible_in_tree():
 				drawn += 1
 		var budget := MAX_FIXED_DRAW_CALLS + MAX_DRAW_CALLS_PER_SPRITE * drawn
@@ -691,16 +726,11 @@ func _check_sprite_material_sharing() -> void:
 	await get_tree().process_frame
 
 
-## Collects every node drawn by the billboard sprite shader, which covers `IsoSprite3D` and
-## the older `Billboard` alike.
-func _collect_sprite_geometry(node: Node, into: Array[GeometryInstance3D]) -> void:
-	var geo := node as GeometryInstance3D
-	if geo != null:
-		var mat := geo.material_override as ShaderMaterial
-		if mat != null and mat.shader != null and mat.shader.resource_path == SPRITE_SHADER_PATH:
-			into.append(geo)
+func _collect_combat_artwork(node: Node, into: Array[Sprite2D]) -> void:
+	if node is IsoSprite3D and node.artwork != null:
+		into.append(node.artwork)
 	for child: Node in node.get_children():
-		_collect_sprite_geometry(child, into)
+		_collect_combat_artwork(child, into)
 
 
 func _find_character(node: Node) -> Character:

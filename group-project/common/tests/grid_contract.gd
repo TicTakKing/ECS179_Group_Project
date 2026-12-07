@@ -220,11 +220,18 @@ func _check_world() -> void:
 
 	var tiles: TileController = world.get_node("TileController")
 	var renderer: GridRenderer = world.get_node("GridRenderer")
+	var backdrop := renderer.get_node(^"DungeonBackdrop") as MeshInstance3D
 	var hero: ExplorationCharacter = world.get_node("Characters/Hero")
 	var grid := tiles.model
 	_expect(grid != null and grid.rect == Rect2i(Vector2i.ZERO, IsoMetrics.VIEW_TILES),
 			"the world starts on the one-screen placeholder layout")
 	_expect(renderer.mesh != null and renderer.mesh.get_surface_count() == 1, "the renderer built a floor mesh")
+	var sky_material := backdrop.material_override as ShaderMaterial
+	_expect(backdrop.visible and backdrop.position.y < -IsoMetrics.CELL
+			and backdrop.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			"the sky backdrop is separated from playable floor and does not cast shadows")
+	_expect(sky_material != null and sky_material.shader.resource_path.ends_with("dungeon_backdrop.gdshader"),
+			"the exploration backdrop uses the sky shader")
 	_expect(Pathfinder.get_grid() == grid, "grid_ready handed the grid to Pathfinder")
 	_expect(not Pathfinder.is_walkable(Vector2i(5, 6)), "placeholder walls are unwalkable")
 	_expect(grid.occupant_at(Vector2i(10, 7)) == hero, "world characters are registered where they stand")
@@ -256,6 +263,19 @@ func _check_world() -> void:
 	GameManager.load_dungeon(data)
 	_expect(tiles.model != grid and tiles.model.rect == Rect2i(1, 6, 12, 3), "dungeon_loaded rebuilds the grid from DungeonData")
 	_expect(renderer.mesh != old_mesh and renderer.mesh != null, "the renderer redrew the new grid")
+	var world_center := Rect2(tiles.model.rect).get_center() * IsoMetrics.CELL
+	var backdrop_cover := Rect2(Vector2(backdrop.position.x, backdrop.position.z)
+			- Vector2(backdrop.scale.x, backdrop.scale.z) * 0.5,
+			Vector2(backdrop.scale.x, backdrop.scale.z))
+	var camera_rig := world.get_node(^"CameraRig") as CameraRig
+	var sweep_radius := 0.5 * camera_rig.screen_span(CameraRig.ZOOM_MIN).length()
+	var map_extent := Rect2(tiles.model.rect.position * IsoMetrics.CELL,
+			tiles.model.rect.size * IsoMetrics.CELL)
+	_expect(backdrop_cover.get_center().is_equal_approx(world_center)
+			and backdrop_cover.encloses(map_extent.grow(sweep_radius)),
+			"the backdrop follows the replacement grid and spans a zoomed-out camera rotation")
+	_expect(not Pathfinder.is_walkable(tiles.model.rect.position - Vector2i.ONE),
+			"the visible backdrop never extends pathfinding beyond the map")
 	_expect(Pathfinder.get_grid() == tiles.model and Pathfinder.find_path(Vector2i(2, 7), Vector2i(10, 7)).size() > 0,
 			"the pathfinder follows the new grid")
 	_expect(tiles.model.occupant_at(hero.cell) == hero and not grid.has_occupant(hero),

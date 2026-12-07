@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://entities/character_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://entities/stats/boss.tres" id="2_stats"]
-[ext_resource type="PackedScene" path="res://entities/visuals/archer_visuals.tscn" id="3_visual"]
+[ext_resource type="PackedScene" path="res://entities/visuals/hero_visuals.tscn" id="3_visual"]
 
 [resource]
 script = ExtResource("1_def")

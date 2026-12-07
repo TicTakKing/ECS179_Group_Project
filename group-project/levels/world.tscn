@@ -13,6 +13,13 @@
 [ext_resource type="Script" path="res://levels/dungeon/wfc_processor.gd" id="12_wfc"]
 [ext_resource type="Image" path="res://levels/dungeon/generation_template.exr" id="13_template"]
 [ext_resource type="Image" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
+[ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="15_backdrop"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_backdrop"]
+size = Vector2(1, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
+shader = ExtResource("15_backdrop")
 
 [node name="World" type="Node3D" unique_id=653338918]
 
@@ -34,6 +41,11 @@ script = ExtResource("1_camera")
 
 [node name="GridRenderer" type="MeshInstance3D" parent="." unique_id=1900100201]
 script = ExtResource("2_grid")
+
+[node name="DungeonBackdrop" type="MeshInstance3D" parent="GridRenderer"]
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_backdrop")
+material_override = SubResource("ShaderMaterial_backdrop")
 
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
 
@@ -87,7 +99,6 @@ followers = [NodePath("../Characters/Follower")]
 script = ExtResource("11_dungeon")
 template = ExtResource("13_template")
 color_palette = ExtResource("14_palette")
-generation_seed = 11
 feature_seed = 6
 map_width = 48
 map_height = 48

@@ -28,6 +28,7 @@ enum Context {
 ## is one step, and holding does not accumulate.
 signal camera_rotate_requested(steps: int)
 signal camera_zoom_requested(steps: int)
+signal day_night_preview_requested()
 
 ## Screen-space movement intent, x right and y down, already deadzoned. Emitted only when
 ## it changes, including the change back to zero. The listener maps it into world space --
@@ -297,6 +298,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Only consume it if it actually paused: a state that refuses PAUSE should let the
 		# press fall through to whatever else wants Escape.
 		if _handle_pause():
+			get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed(&"day_night_preview"):
+		if context == Context.EXPLORATION or context == Context.COMBAT:
+			day_night_preview_requested.emit()
 			get_viewport().set_input_as_handled()
 		return
 

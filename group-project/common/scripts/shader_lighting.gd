@@ -7,16 +7,16 @@
 class_name ShaderLighting
 extends Object
 
-const MAX_TORCHES: int = 8
-const MAX_AUTO_TORCHES: int = 6
+const MAX_TORCHES: int = 64
+const MAX_AUTO_TORCHES: int = 60
 const DEFAULT_TORCH_COLOR := Color(1.0, 0.62, 0.24, 1.0)
-const DEFAULT_TORCH_RADIUS: float = 6.5
-const DEFAULT_TORCH_ENERGY: float = 0.72
-const DEFAULT_COMBAT_RADIUS: float = 7.0
-const DEFAULT_COMBAT_ENERGY: float = 0.58
+const DEFAULT_TORCH_RADIUS: float = 9.0
+const DEFAULT_TORCH_ENERGY: float = 2.4
+const DEFAULT_COMBAT_RADIUS: float = 13.0
+const DEFAULT_COMBAT_ENERGY: float = 2.0
 const DEFAULT_MARCH_QUALITY: int = 2
 const DEFAULT_FOG_TORCH_BOOST: float = 0.25
-const MIN_TORCH_SPACING: float = 5.0
+const MIN_TORCH_SPACING: float = 2.4
 
 static var _active_grid: GridModel = null
 static var _occluder_tex: ImageTexture = null
@@ -268,16 +268,22 @@ static func update_occluder_texture(existing: ImageTexture, grid: GridModel) -> 
 	return ImageTexture.create_from_image(image)
 
 
-## Deterministically places up to `MAX_AUTO_TORCHES` warm torches beside wall clusters, or up
-## to 4 corner braziers on open all-floor boards (e.g. combat `Battlefield`).
+## Deterministically places up to `MAX_AUTO_TORCHES` warm torches across wall boundaries via
+## farthest-point sampling (preferring south-facing walls), or perimeter braziers on open
+## all-floor boards (e.g. combat `Battlefield`).
 static func default_torches_for(grid: GridModel) -> Dictionary:
 	var pos_radius: Array[Vector4] = []
 	var color_energy: Array[Vector4] = []
+	var mount_directions: Array[Vector2i] = []
 	if grid == null or not grid.rect.has_area():
-		return _pack_torches(pos_radius, color_energy)
+		var empty_packed := _pack_torches(pos_radius, color_energy)
+		empty_packed["mount_directions"] = mount_directions
+		return empty_packed
 
 	var linear_color: Color = DEFAULT_TORCH_COLOR.srgb_to_linear()
-	var candidates: Array[Dictionary] = []
+	var cand_positions := PackedVector3Array()
+	var cand_scores := PackedInt32Array()
+	var cand_dirs: Array[Vector2i] = []
 
 	for y: int in range(grid.rect.position.y, grid.rect.end.y):
 		for x: int in range(grid.rect.position.x, grid.rect.end.x):
@@ -294,45 +300,91 @@ static func default_torches_for(grid: GridModel) -> Dictionary:
 					IsoMetrics.CELL * 0.85,
 					floor_center.z - float(dir.y) * (IsoMetrics.CELL * 0.25)
 				)
-				var score: int = 2 if dir == Vector2i(0, 1) else 1
-				candidates.append({"pos": mount, "score": score})
-
-	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a["score"]) > int(b["score"])
-	)
+				cand_positions.append(mount)
+				cand_scores.append(2 if dir == Vector2i(0, 1) else 1)
+				cand_dirs.append(dir)
 
 	var chosen: Array[Vector3] = []
-	for item: Dictionary in candidates:
-		if chosen.size() >= MAX_AUTO_TORCHES:
-			break
-		var pos: Vector3 = item["pos"]
-		if _is_spaced_apart(pos, chosen, MIN_TORCH_SPACING):
+	var cand_count: int = cand_positions.size()
+	if cand_count > 0:
+		var min_dist_sq := PackedFloat32Array()
+		min_dist_sq.resize(cand_count)
+		min_dist_sq.fill(INF)
+		var used := PackedByteArray()
+		used.resize(cand_count)
+		used.fill(0)
+
+		var pick_idx: int = 0
+		var best_initial_score: int = -1
+		for i: int in cand_count:
+			if cand_scores[i] > best_initial_score:
+				best_initial_score = cand_scores[i]
+				pick_idx = i
+
+		var min_spacing_sq: float = MIN_TORCH_SPACING * MIN_TORCH_SPACING
+		while pick_idx >= 0 and chosen.size() < MAX_AUTO_TORCHES:
+			used[pick_idx] = 1
+			var pos: Vector3 = cand_positions[pick_idx]
 			chosen.append(pos)
 			pos_radius.append(Vector4(pos.x, pos.y, pos.z, DEFAULT_TORCH_RADIUS))
 			color_energy.append(Vector4(linear_color.r, linear_color.g, linear_color.b, DEFAULT_TORCH_ENERGY))
+			mount_directions.append(cand_dirs[pick_idx])
+
+			if chosen.size() >= MAX_AUTO_TORCHES:
+				break
+
+			var next_idx: int = -1
+			var next_metric: float = -1.0
+			for i: int in cand_count:
+				if used[i] != 0:
+					continue
+				var cp: Vector3 = cand_positions[i]
+				var dx: float = cp.x - pos.x
+				var dz: float = cp.z - pos.z
+				var d_sq: float = dx * dx + dz * dz
+				if d_sq < min_dist_sq[i]:
+					min_dist_sq[i] = d_sq
+				if min_dist_sq[i] >= min_spacing_sq:
+					var weight: float = 1.35 if cand_scores[i] > 1 else 1.0
+					var metric: float = min_dist_sq[i] * weight
+					if metric > next_metric:
+						next_metric = metric
+						next_idx = i
+			pick_idx = next_idx
 
 	if chosen.is_empty():
 		var r: Rect2i = grid.rect
 		var inset_x: int = mini(2, maxi(0, (r.size.x - 1) / 2))
 		var inset_y: int = mini(2, maxi(0, (r.size.y - 1) / 2))
-		var corner_cells: Array[Vector2i] = [
+		var mid_x: int = r.position.x + r.size.x / 2
+		var mid_y: int = r.position.y + r.size.y / 2
+		var brazier_cells: Array[Vector2i] = [
 			Vector2i(r.position.x + inset_x, r.position.y + inset_y),
 			Vector2i(r.end.x - 1 - inset_x, r.position.y + inset_y),
 			Vector2i(r.position.x + inset_x, r.end.y - 1 - inset_y),
 			Vector2i(r.end.x - 1 - inset_x, r.end.y - 1 - inset_y),
+			Vector2i(mid_x, r.position.y + inset_y),
+			Vector2i(mid_x, r.end.y - 1 - inset_y),
+			Vector2i(r.position.x + inset_x, mid_y),
+			Vector2i(r.end.x - 1 - inset_x, mid_y),
 		]
-		for corner: Vector2i in corner_cells:
-			if chosen.size() >= 4:
+		for i: int in brazier_cells.size():
+			if chosen.size() >= 8:
 				break
-			if not grid.is_walkable(corner):
+			var cell: Vector2i = brazier_cells[i]
+			if not grid.is_walkable(cell):
 				continue
-			var pos := IsoMetrics.cell_to_world(corner) + Vector3(0.0, IsoMetrics.CELL * 1.1, 0.0)
-			if _is_spaced_apart(pos, chosen, 3.0):
+			var pos := IsoMetrics.cell_to_world(cell) + Vector3(0.0, IsoMetrics.CELL * 1.1, 0.0)
+			var spacing: float = 3.0 if i < 4 else 5.0
+			if _is_spaced_apart(pos, chosen, spacing):
 				chosen.append(pos)
 				pos_radius.append(Vector4(pos.x, pos.y, pos.z, DEFAULT_COMBAT_RADIUS))
 				color_energy.append(Vector4(linear_color.r, linear_color.g, linear_color.b, DEFAULT_COMBAT_ENERGY))
+				mount_directions.append(Vector2i.ZERO)
 
-	return _pack_torches(pos_radius, color_energy)
+	var packed := _pack_torches(pos_radius, color_energy)
+	packed["mount_directions"] = mount_directions
+	return packed
 
 
 static func _is_spaced_apart(candidate: Vector3, existing: Array[Vector3], min_dist: float) -> bool:

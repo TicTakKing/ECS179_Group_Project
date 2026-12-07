@@ -10,6 +10,8 @@ extends Resource
 @export var player_spawn: Vector2i = Vector2i.ZERO
 @export var encounter_cells: Array[Vector2i] = []
 @export var npc_spawns: Array[Dictionary] = []
+## A generated first floor has an exit in place of a boss. Negative coordinates mean no exit.
+@export var exit_cell := Vector2i(-1, -1)
 @export var boss_cell: Vector2i = Vector2i.ZERO
 @export var boss_encounter: Dictionary = {}
 

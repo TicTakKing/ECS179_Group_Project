@@ -29,6 +29,11 @@ const ART_SHEETS := {
 }
 const DIRECTIONS := [&"down", &"left", &"right", &"up"]
 const FRAME_PX := 64
+const WALL_OCCLUSION := preload("res://entities/exploration_occlusion.gdshader")
+# At the fixed 45° pitch, one-cell walls can only cover the visible artwork from
+# nearby cells. The square needs to include diagonal neighbours during a turn.
+const WALL_SAMPLE_RADIUS := 2
+const WALL_SAMPLE_WIDTH := WALL_SAMPLE_RADIUS * 2 + 1
 
 static var _frames_by_art: Dictionary[Art, SpriteFrames] = {}
 
@@ -56,6 +61,9 @@ var frames: SpriteFrames:
 
 var _sprite: AnimatedSprite2D
 var _measurable_art := false
+var _terrain: TileController
+var _occlusion: ShaderMaterial
+var _wall_cells := PackedVector3Array()
 
 
 func _ready() -> void:
@@ -66,6 +74,14 @@ func _ready() -> void:
 	_sprite.name = &"Artwork"
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.centered = false
+	# Fight and conversation markers draw over the same terrain as occupants, but
+	# are intentionally absent from the occupancy model used for movement.
+	_terrain = get_node_or_null(^"../../TileController") as TileController
+	_occlusion = ShaderMaterial.new()
+	_occlusion.shader = WALL_OCCLUSION
+	_occlusion.set_shader_parameter(&"half_cell", IsoMetrics.CELL * 0.5)
+	_wall_cells.resize(WALL_SAMPLE_WIDTH * WALL_SAMPLE_WIDTH)
+	_sprite.material = _occlusion
 	if _measurable_art:
 		_sprite.sprite_frames = SpriteFrames.new()
 		_sprite.sprite_frames.add_frame(&"default", FakeArt.character())
@@ -96,8 +112,39 @@ func _update_projection() -> void:
 	var pixel_scale := viewport_size.x / (camera.size * IsoMetrics.PX_PER_UNIT)
 	_sprite.position = foot.round()
 	_sprite.scale = Vector2.ONE * pixel_scale * artwork_scale
+	var camera_transform := camera.get_camera_transform()
+	_occlusion.set_shader_parameter(&"fog_depth",
+		camera_transform.basis.z.normalized().dot(camera_transform.origin - global_position))
 	# Foreground feet draw over background sprites. World labels use z = 0.
 	_sprite.z_index = clampi(roundi(foot.y) - roundi(viewport_size.y), -4096, -1)
+	_update_occlusion(camera, foot, pixel_scale)
+
+
+func _update_occlusion(camera: Camera3D, foot: Vector2, pixel_scale: float) -> void:
+	var terrain := _terrain.model if _terrain != null else grid
+	var count := 0
+	var basis := camera.global_basis
+	if terrain != null:
+		var center := IsoMetrics.world_to_cell(global_position)
+		for y in range(center.y - WALL_SAMPLE_RADIUS, center.y + WALL_SAMPLE_RADIUS + 1):
+			for x in range(center.x - WALL_SAMPLE_RADIUS, center.x + WALL_SAMPLE_RADIUS + 1):
+				var wall_cell := Vector2i(x, y)
+				var height := terrain.height_at(wall_cell)
+				if height <= 0:
+					continue
+				_wall_cells[count] = IsoMetrics.cell_to_world(wall_cell, height)
+				count += 1
+	_occlusion.set_shader_parameter(&"wall_count", count)
+	if count == 0:
+		return
+	var right := basis.x.normalized()
+	var down := -basis.y.normalized() / IsoMetrics.STRETCH
+	var rounding := (_sprite.position - foot) / pixel_scale
+	_occlusion.set_shader_parameter(&"anchor", global_position + right * rounding.x + down * rounding.y)
+	_occlusion.set_shader_parameter(&"pixel_right", right * artwork_scale / IsoMetrics.PX_PER_UNIT)
+	_occlusion.set_shader_parameter(&"pixel_down", down * artwork_scale / IsoMetrics.PX_PER_UNIT)
+	_occlusion.set_shader_parameter(&"toward_camera", basis.z.normalized())
+	_occlusion.set_shader_parameter(&"wall_cells", _wall_cells)
 
 
 func _play() -> void:

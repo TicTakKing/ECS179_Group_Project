@@ -1,4 +1,4 @@
-## Draws a `GridModel` as one mesh, one draw call, textured out of `TileAtlas`.
+## Draws a `GridModel` as one mesh with shared color and surface textures from `TileAtlas`.
 ##
 ## A pure view: it holds no map of its own and makes no gameplay decisions. Hand it a model
 ## and it draws it; change a cell's terrain and it redraws. That keeps rendering swappable
@@ -29,13 +29,20 @@
 class_name GridRenderer
 extends MeshInstance3D
 
+## The exploration camera can see beyond the edge of a generated grid when zoomed out.
+const BACKDROP_MARGIN := 4.0 * CameraRig.BOOM_LENGTH
+const SKY_BELOW_FLOOR := 6.0
+
 ## The grid being drawn. Setting it redraws.
 var model: GridModel:
 	set = set_model
 
+@onready var _backdrop := get_node_or_null(^"DungeonBackdrop") as MeshInstance3D
+
 var _rebuild_queued: bool = false
 var _occluder_tex: ImageTexture = null
 var _torches: Dictionary = {}
+var _torch_fixtures: MeshInstance3D
 
 
 func _enter_tree() -> void:
@@ -67,6 +74,14 @@ func set_model(value: GridModel) -> void:
 func rebuild() -> void:
 	_rebuild_queued = false
 	mesh = build_mesh(model) if model != null else null
+	if _backdrop != null:
+		_backdrop.visible = mesh != null
+		if _backdrop.visible:
+			var center := Rect2(model.rect).get_center() * IsoMetrics.CELL
+			var span := Vector2(model.rect.size) * IsoMetrics.CELL
+			_backdrop.position = Vector3(center.x, -SKY_BELOW_FLOOR, center.y)
+			_backdrop.scale = Vector3(span.x + 2.0 * BACKDROP_MARGIN, 1.0,
+					span.y + 2.0 * BACKDROP_MARGIN)
 	_refresh_lighting_uniforms(true)
 
 
@@ -79,6 +94,8 @@ func _refresh_lighting_uniforms(rebuild_grid_data: bool) -> void:
 	if mat == null:
 		return
 	if model == null:
+		if _torch_fixtures != null:
+			_torch_fixtures.mesh = null
 		ShaderLighting.apply_uniforms(
 			mat,
 			_occluder_tex,
@@ -90,10 +107,16 @@ func _refresh_lighting_uniforms(rebuild_grid_data: bool) -> void:
 		return
 	if rebuild_grid_data or _torches.is_empty():
 		_occluder_tex = ShaderLighting.update_occluder_texture(_occluder_tex, model)
-		_torches = ShaderLighting.default_torches_for(model)
+		var torches := ShaderLighting.default_torches_for(model)
+		if _torches != torches or _torch_fixtures == null:
+			_rebuild_torch_fixtures(torches)
+		_torches = torches
 	if model == ShaderLighting.active_grid() and ShaderLighting.has_custom_torches():
+		# Overrides are light probes without authored fixture positions.
+		_torch_fixtures.hide()
 		ShaderLighting.apply_to(mat)
 		return
+	_torch_fixtures.visible = _torch_fixtures.mesh != null
 	ShaderLighting.apply_uniforms(
 		mat,
 		_occluder_tex,
@@ -102,6 +125,15 @@ func _refresh_lighting_uniforms(rebuild_grid_data: bool) -> void:
 		ShaderLighting.get_march_quality(),
 		ShaderLighting.get_fog_torch_boost()
 	)
+
+
+func _rebuild_torch_fixtures(torches: Dictionary) -> void:
+	if _torch_fixtures == null:
+		_torch_fixtures = MeshInstance3D.new()
+		_torch_fixtures.name = &"TorchFixtures"
+		_torch_fixtures.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_torch_fixtures)
+	_torch_fixtures.mesh = TorchFixture.build_batch(torches)
 
 
 ## Many cells often change at once (a door row opening, a whole map swapping in), so one
@@ -117,6 +149,7 @@ func _build_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://common/shaders/tile.gdshader")
 	material.set_shader_parameter(&"atlas", TileAtlas.build())
+	material.set_shader_parameter(&"surface_atlas", TileAtlas.build_surface())
 	return material
 
 
@@ -200,6 +233,9 @@ static func _add_wall(surface: SurfaceTool, cell: Vector2i, side: Vector2i, heig
 
 ## Four corners wound clockwise from the face's own top-left, mapped onto one atlas cell.
 static func _add_quad(surface: SurfaceTool, normal: Vector3, uv: Rect2, corners: Array) -> void:
+	var along_u: Vector3 = (corners[1] - corners[0]).normalized()
+	# Atlas V increases down the face. With Godot's clockwise winding this is -cross(N, T).
+	var tangent := Plane(along_u, -1.0)
 	var uvs: Array[Vector2] = [
 		uv.position, Vector2(uv.end.x, uv.position.y),
 		uv.end, Vector2(uv.position.x, uv.end.y),
@@ -207,5 +243,6 @@ static func _add_quad(surface: SurfaceTool, normal: Vector3, uv: Rect2, corners:
 	for triangle: Array in [[0, 1, 2], [0, 2, 3]]:
 		for i: int in triangle:
 			surface.set_normal(normal)
+			surface.set_tangent(tangent)
 			surface.set_uv(uvs[i])
 			surface.add_vertex(corners[i])

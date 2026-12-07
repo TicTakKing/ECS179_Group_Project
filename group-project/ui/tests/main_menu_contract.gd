@@ -39,7 +39,9 @@ func _ready() -> void:
 	_check_transition_exists()
 	await _check_show_for()
 	await _check_fits()
+	await _check_sky_animation_on_title()
 	await _check_start_button()
+	await _check_pause_keeps_lighting()
 	_check_enter()
 	_check_no_overrides()
 	if _failures == 0:
@@ -73,14 +75,51 @@ func _check_structure() -> void:
 	)
 	var title := _menus.get_node_or_null("MainMenu/Box/VBox/Title") as Label
 	_expect(title != null and not title.text.is_empty(), "the main menu has a title")
-	# Nothing is drawn behind the first screen, so a half-transparent backdrop would show
-	# the exploration scene through it.
+	var world := _main.get_node_or_null("World") as Node3D
+	_expect(world != null and not world.visible, "World stays hidden during MAIN_MENU")
+
+	var sky := _menus.get_node_or_null("MainMenu/Sky") as SubViewportContainer
+	var box := _menus.get_node_or_null("MainMenu/Box") as PanelContainer
+	_expect(sky != null, "the main menu has a Sky SubViewportContainer")
+	if sky != null:
+		_expect(sky.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"the Sky container ignores mouse events")
+		_expect(sky.stretch, "the Sky container stretches its SubViewport")
+		_expect(box != null and sky.get_index() < box.get_index(),
+			"the Sky container sits behind MainMenu/Box")
+		var viewport := sky.get_node_or_null("SkyViewport") as SubViewport
+		_expect(viewport != null and viewport.own_world_3d,
+			"SkyViewport uses an isolated World3D")
+		var camera := sky.get_node_or_null("SkyViewport/SkyCamera") as Camera3D
+		_expect(camera != null and camera.projection == Camera3D.PROJECTION_ORTHOGONAL
+			and is_equal_approx(absf(camera.rotation_degrees.x), IsoMetrics.PITCH_DEG),
+			"SkyCamera is orthogonal at IsoMetrics pitch")
+		var plane := sky.get_node_or_null("SkyViewport/SkyPlane") as MeshInstance3D
+		var mat := plane.material_override as ShaderMaterial if plane != null else null
+		_expect(plane != null and plane.mesh is PlaneMesh
+			and plane.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			and mat != null and mat.shader != null
+			and mat.shader.resource_path.ends_with("dungeon_backdrop.gdshader"),
+			"SkyPlane draws dungeon_backdrop.gdshader without shadows")
+
+	# The animated sky renders behind MainMenu/Backdrop, so Backdrop is a translucent scrim
+	# that keeps the sky visible while Box stays framed and legible.
 	var backdrop := _menus.get_node_or_null("MainMenu/Backdrop") as ColorRect
 	if backdrop == null:
 		_fail("the main menu has no Backdrop")
 	else:
-		_expect(backdrop.color == UiDesign.INK, "the backdrop is UiDesign.INK")
-		_expect(is_equal_approx(backdrop.color.a, 1.0), "the backdrop is opaque")
+		_expect(backdrop.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"the backdrop ignores mouse events")
+		_expect(is_equal_approx(backdrop.color.r, UiDesign.INK.r)
+			and is_equal_approx(backdrop.color.g, UiDesign.INK.g)
+			and is_equal_approx(backdrop.color.b, UiDesign.INK.b),
+			"the backdrop tint matches UiDesign.INK")
+		_expect(backdrop.color.a > 0.0 and backdrop.color.a < 0.5,
+			"the backdrop is a translucent scrim so the sky shows through")
+	if box != null:
+		var panel_style := box.get_theme_stylebox(&"panel")
+		_expect(panel_style != null and not (panel_style is StyleBoxEmpty),
+			"MainMenu/Box carries a framed panel behind Title and Start")
 
 
 ## The button promises a transition. If the table ever loses the edge the button becomes a
@@ -120,6 +159,16 @@ func _check_show_for() -> void:
 					name, "up" if wanted else "down", _state_name(state)
 				]
 			)
+		var sky_viewport := _menus.get_node_or_null("MainMenu/Sky/SkyViewport") as SubViewport
+		if sky_viewport != null:
+			var sky_active := sky_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED
+			_expect(
+				sky_active == (state == GameManager.State.MAIN_MENU),
+				"SkyViewport is %s in %s" % [
+					"active" if state == GameManager.State.MAIN_MENU else "disabled",
+					_state_name(state)
+				]
+			)
 	# A state with no panel of its own leaves all four down. EXPLORATION is the state a
 	# real run spends most of its time in, so a main menu stuck on screen would be the
 	# visible failure.
@@ -131,6 +180,12 @@ func _check_show_for() -> void:
 		_expect(
 			not (_menus.get_node(name) as Control).visible,
 			"%s is down during EXPLORATION" % name
+		)
+	var exploration_sky := _menus.get_node_or_null("MainMenu/Sky/SkyViewport") as SubViewport
+	if exploration_sky != null:
+		_expect(
+			exploration_sky.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+			"SkyViewport is disabled during EXPLORATION"
 		)
 
 
@@ -179,6 +234,32 @@ func _check_start_button() -> void:
 		"Start leaves the game in EXPLORATION, got %s"
 			% _state_name(GameManager.current_state)
 	)
+
+
+func _check_sky_animation_on_title() -> void:
+	print("-- title screen sky animates while World stays hidden")
+	_menus._show_for(GameManager.State.MAIN_MENU)
+	await get_tree().process_frame
+	var cycle := _main.get_node("DayNightCycle") as DayNightCycle
+	var world := _main.get_node("World") as Node3D
+	var elapsed_before := cycle.elapsed
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(not world.visible, "World remains hidden while sky animates on MAIN_MENU")
+	_expect(cycle.elapsed > elapsed_before, "DayNightCycle advances on MAIN_MENU")
+
+
+func _check_pause_keeps_lighting() -> void:
+	print("-- pause holds the clock while keeping lighting active")
+	var cycle := _main.get_node("DayNightCycle") as DayNightCycle
+	var sun := _main.get_node("World/SunLight") as DirectionalLight3D
+	_expect(GameManager.request_pause(), "EXPLORATION can enter PAUSE")
+	var paused_elapsed := cycle.elapsed
+	await get_tree().process_frame
+	cycle._process(5.0)
+	_expect(is_equal_approx(cycle.elapsed, paused_elapsed), "PAUSE holds DayNightCycle clock still")
+	_expect(sun.light_energy > 0.0, "PAUSE keeps SunLight active")
+	_expect(GameManager.resume_from_pause(), "PAUSE resumes to EXPLORATION")
 
 
 ## `ui/menus.tscn` is exempt from the project-wide no-overrides rule in

@@ -1,7 +1,7 @@
 {
   "start": [
     {"say": "Easy. Lower that sword, I'm not one of the things down here."},
-    {"ask": "You look like you could use someone who can hit from range.", "choices": [
+    {"ask": "I'll cover you from range. Ask the others nearby to join before you follow the gold trail to the first fight.", "choices": [
       {"label": "Yeah, join me", "goto": "join"},
       {"label": "Who are you?", "goto": "about"}
     ]}

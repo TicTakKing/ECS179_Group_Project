@@ -1,8 +1,8 @@
 class_name PartyPanel
 extends Control
 ## The pause screen's party strip (Macie's design, ui/assets/pause_sheet.png).
-## Four small boxes along the bottom, one per party slot, the main character first. Hovering a
-## filled box slides that member's big stat box up over it; moving the mouse off slides it back.
+## Four small boxes along the bottom, one per party slot, the main character first.
+## Select a filled slot to switch the visible stat card.
 ## Every rect below is a pixel position on the 640x480 sheet, which matches the 640x480 view 1:1.
 
 const SHEET := preload("res://ui/assets/pause_sheet.png")
@@ -15,15 +15,15 @@ const STRIP_REGION := Rect2(0, 16, 640, 33)
 const STRIP_Y := 447
 ## A small box's name plate, inside its 160px slot. Text sits left-aligned like the mockup.
 const PLATE_RECT := Rect2(13, 7, 110, 21)
-## The "Stats" caption above the strip's left end.
-const CAPTION_RECT := Rect2(5, 424, 100, 20)
+## The selection hint sits above the cards.
+const CAPTION_RECT := Rect2(5, 182, 300, 20)
 
 ## Big boxes: the leftmost has no left edge, the rightmost no right edge.
 const BIG_LEFT := Rect2(16, 80, 161, 241)
 const BIG_MIDDLE := Rect2(208, 80, 162, 241)
 const BIG_RIGHT := Rect2(400, 80, 161, 241)
 const BIG_X: Array[int] = [0, 159, 319, 479]
-const BIG_OPEN_Y := 239
+const BIG_OPEN_Y := 206
 const SLIDE_SEC := 0.15
 
 ## The portrait frame with its name plate, and where it sits in a big box.
@@ -40,6 +40,7 @@ const TEXT_COLOR := Color.WHITE
 const FONT_SIZE := 16
 
 var _plate_labels: Array[Label] = []
+var _slot_buttons: Array[Button] = []
 var _boxes: Array[TextureRect] = []
 var _name_labels: Array[Label] = []
 var _portraits: Array[TextureRect] = []
@@ -61,7 +62,7 @@ func _ready() -> void:
 	refresh()
 
 
-## Re-reads PartyManager. Slots past the party size stay blank and don't react to hover.
+## Re-reads PartyManager. Slots past the party size stay blank and disabled.
 func refresh() -> void:
 	_members.clear()
 	for member in PartyManager.members:
@@ -70,6 +71,8 @@ func refresh() -> void:
 	for i in SLOTS:
 		var member: PartyMemberData = _members[i] if i < _members.size() else null
 		_plate_labels[i].text = member.display_name if member else ""
+		_slot_buttons[i].disabled = member == null
+		_slot_buttons[i].tooltip_text = "Show %s's stats" % member.display_name if member else ""
 		if member:
 			_fill_big_box(i, member)
 	if _open_slot >= _members.size():
@@ -84,16 +87,21 @@ func open_slot() -> int:
 	return _open_slot
 
 
-## Slides slot's big box up. Does nothing for an empty slot.
-func open(slot: int) -> void:
+func slot_buttons() -> Array[Button]:
+	return _slot_buttons.slice(0, _members.size())
+
+
+## Shows the chosen stat card. Does nothing for an empty slot.
+func open(slot: int, animate := true) -> void:
 	if not is_slot_filled(slot) or slot == _open_slot:
 		return
 	close(false)
 	_open_slot = slot
 	var box := _boxes[slot]
-	box.position.y = STRIP_Y
+	box.position.y = STRIP_Y if animate else BIG_OPEN_Y
 	box.visible = true
-	_slide(box, BIG_OPEN_Y)
+	if animate:
+		_slide(box, BIG_OPEN_Y)
 
 
 func close(animate := true) -> void:
@@ -109,24 +117,6 @@ func close(animate := true) -> void:
 		return
 	_slide(box, STRIP_Y).tween_callback(_finish_close)
 	_closing_box = box
-
-
-## Hover is checked by position rather than mouse_entered/exited, because the big box slides
-## over the small one and would steal its exit event mid-slide.
-func _process(_delta: float) -> void:
-	if not is_visible_in_tree():
-		return
-	var mouse := get_local_mouse_position()
-	if _open_slot >= 0:
-		var box := _boxes[_open_slot]
-		var box_rect := Rect2(box.position, box.size)
-		if box_rect.has_point(mouse) or _slot_rect(_open_slot).has_point(mouse):
-			return
-		close()
-	for i in SLOTS:
-		if _slot_rect(i).has_point(mouse):
-			open(i)
-			return
 
 
 func _slot_rect(slot: int) -> Rect2:
@@ -159,11 +149,12 @@ func _on_visibility_changed() -> void:
 		close(false)
 	else:
 		refresh()
+		open(0, false)
 
 
 func _build_strip() -> void:
 	var caption := _label(HORIZONTAL_ALIGNMENT_LEFT)
-	caption.text = "Stats"
+	caption.text = "Party stats · Select a name below"
 	caption.position = CAPTION_RECT.position
 	caption.size = CAPTION_RECT.size
 	add_child(caption)
@@ -176,6 +167,22 @@ func _build_strip() -> void:
 		label.size = PLATE_RECT.size
 		add_child(label)
 		_plate_labels.append(label)
+		var bounds := _slot_rect(i)
+		var button := Button.new()
+		button.flat = true
+		button.position = bounds.position
+		button.size = bounds.size
+		for state in [&"normal", &"pressed", &"disabled"]:
+			button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+		var outline := StyleBoxFlat.new()
+		outline.bg_color = Color.TRANSPARENT
+		outline.set_border_width_all(1)
+		outline.border_color = UiDesign.ACCENT
+		for state in [&"hover", &"focus"]:
+			button.add_theme_stylebox_override(state, outline)
+		button.pressed.connect(open.bind(i))
+		add_child(button)
+		_slot_buttons.append(button)
 
 
 ## Layer order from Macie's notes: box < portrait < frame < text.

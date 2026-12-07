@@ -61,6 +61,8 @@ func _ready() -> void:
 	if await _wait_for_player_turn():
 		await _check_targeting()
 		await _check_fireball()
+	await _check_autoplay()
+	await _check_last_move_ends_turn()
 	_finish()
 
 
@@ -608,12 +610,27 @@ func _check_targeting() -> void:
 	var camera := viewport.get_camera_3d()
 	var input := _main.get_node("InputController") as InputController
 	var sprite := enemy.visuals.sprite
-	var body_top := sprite.global_position + Vector3.UP * (
-		IsoMetrics.sprite_size(sprite.footprint_px()).y * 0.85
-	)
-	var pointer := IsoMetrics.camera_to_screen(
-		camera.unproject_position(body_top), viewport.get_visible_rect().size,
-	)
+	var rig := camera.get_parent() as CameraRig
+	var original_yaw := rig.yaw_steps
+	var pointer: Vector2
+	for yaw in range(4):
+		rig.yaw_steps = yaw
+		sprite._update_artwork()
+		var body := sprite.screen_body_rect()
+		pointer = body.position + body.size * Vector2(0.5, 0.2)
+		var floor_center := IsoMetrics.cell_to_world(enemy.cell)
+		floor_center.y = input.pick_plane_height
+		var floor := IsoMetrics.camera_to_screen(
+			camera.unproject_position(floor_center), viewport.get_visible_rect().size,
+		)
+		_expect(input._pointer_cell_at_screen(pointer) == enemy.cell,
+			"the visible enemy body resolves to its cell at yaw %d" % yaw)
+		_expect(input._pointer_cell_at_screen(floor) == enemy.cell,
+			"the highlighted enemy tile resolves to its cell at yaw %d" % yaw)
+	rig.yaw_steps = original_yaw
+	sprite._update_artwork()
+	var body := sprite.screen_body_rect()
+	pointer = body.position + body.size * Vector2(0.5, 0.2)
 	_expect(input._cell_at_screen(pointer) != enemy.cell,
 		"the enemy's upper body appears over a different floor cell")
 	var motion := InputEventMouseMotion.new()
@@ -999,3 +1016,76 @@ func _check_end_turn() -> void:
 			)
 			return
 	_fail("the turn never ended")
+
+
+func _check_autoplay() -> void:
+	print("-- autoplay hands off at the turn boundary")
+	if GameManager.is_state(GameManager.State.COMBAT):
+		GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	EventBus.encounter_started.emit(EncounterData.pack(&"autoplay_probe", [
+		EncounterData.SLIME_CHARACTER, EncounterData.SLIME_CHARACTER, EncounterData.SLIME_CHARACTER,
+	]).to_dict())
+	if not await _wait_for_player_turn():
+		return
+	var button := _hud.get_node("Autoplay") as Button
+	_expect(button.is_visible_in_tree() and button.text == "Auto: off", "a new fight starts with manual party turns")
+	var ai_turns: Array[Character] = []
+	var stop_on_ai_turn := func(actor: Character) -> void:
+		if actor.is_player_side and _combat.auto_play_party:
+			ai_turns.append(actor)
+			button.pressed.emit()
+			_expect(button.text == "Auto: stopping", "the HUD shows a pending return to manual control")
+			var reachable: Dictionary[Vector2i, int] = _combat.reachable_cells()
+			_expect(not reachable.is_empty() and not _combat.move_current(reachable.keys()[0]),
+				"manual movement to a reachable cell is blocked while AI owns the turn")
+	EventBus.turn_started.connect(stop_on_ai_turn)
+	button.pressed.emit()
+	_expect(button.text == "Auto: on" and _combat.auto_play_party,
+		"the button enables autoplay without keeping the loop stuck on the manual turn")
+	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while GameManager.is_state(GameManager.State.COMBAT) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		var actor := _combat.current_actor as Character
+		if actor != null and actor.is_player_side and not _combat.auto_play_party:
+			break
+	EventBus.turn_started.disconnect(stop_on_ai_turn)
+	var actor := _combat.current_actor as Character
+	_expect(ai_turns.size() == 1, "a single party turn went to the AI before returning to manual")
+	_expect(actor != null and actor.is_player_side and not _combat.auto_play_party
+		and button.text == "Auto: off" and _bar().is_visible_in_tree(),
+		"the next player turn waits on the HUD again")
+
+
+func _check_last_move_ends_turn() -> void:
+	print("-- spending the last move ends the manual turn")
+	var hero := _hero()
+	if hero == null or not hero.is_player_side or _combat.auto_play_party:
+		return  # The previous check already reported why the manual turn is unavailable.
+	var reach: Dictionary[Vector2i, int] = _combat.reachable_cells()
+	var walkable := reach.keys()
+	if walkable.is_empty():
+		_fail("the player has no cells for the final-move check")
+		return
+	var target: Vector2i = walkable[0]
+	hero.moves_left = reach[target]
+	var animator := _combat.animator as CombatAnimator
+	var observed_turns: Array[Character] = []
+	var observe_next := func(actor: Character) -> void:
+		_expect(not animator.is_playing() and animator.pending_count() == 0,
+			"the next fighter waits for the final movement animation")
+		observed_turns.append(actor)
+	EventBus.turn_started.connect(observe_next, CONNECT_ONE_SHOT)
+	_expect(not _combat.move_current(hero.cell) and _hero() == hero,
+		"a rejected movement leaves the turn open")
+	_expect(_combat.move_current(target) and hero.moves_left == 0 and hero.has_action,
+		"a legal move spends the remaining points even with an action still available")
+	_expect(observed_turns.is_empty() and (animator.is_playing() or animator.pending_count() > 0),
+		"the turn handoff waits while the move is queued or playing")
+	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
+	while observed_turns.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if EventBus.turn_started.is_connected(observe_next):
+		EventBus.turn_started.disconnect(observe_next)
+	_expect(observed_turns.size() == 1 and observed_turns[0] != hero,
+		"the next fighter's turn starts without pressing End Turn")
