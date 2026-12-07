@@ -79,6 +79,7 @@ func _check_marked_doorways() -> void:
 	_expect(data.walkable_cells.size() == 9 and data.rooms.size() == 1,
 		"the doorway joins both regions before corridor repair")
 	_expect(data.walkable_cells == repeat.walkable_cells, "the same seeds choose the same doorway")
+	_expect(data.npc_spawns == repeat.npc_spawns, "the same layout chooses the same recruit cells")
 	_expect(data.doorways == repeat.doorways and data.doorways.size() == 1,
 		"the opened doorway is recorded consistently")
 	for cell in data.doorways:
@@ -329,7 +330,21 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	var exit_pointer := _screen_position(camera, data.exit_cell)
 	_expect(not initial_view.has_point(exit_pointer), "the exit starts beyond the initial viewport")
 	var party_follow := main.get_node("World/PartyFollow") as PartyFollow
+	# Give the traversal fixture a full party that starts within marching distance.
+	# The shipped spawn placements are checked separately.
+	var generated_spawns := data.npc_spawns
+	var starting_spawns: Array[Dictionary] = []
+	var steps := PathGrid.new(data.walkable_cells).steps_from([data.player_spawn], {})
+	for cell: Vector2i in steps:
+		if cell == data.player_spawn or cell == data.exit_cell or data.encounter_cells.has(cell):
+			continue
+		starting_spawns.append({"id": generated_spawns[starting_spawns.size()]["id"], "cell": cell})
+		if starting_spawns.size() == generated_spawns.size():
+			break
+	data.npc_spawns = starting_spawns
+	GameManager.load_dungeon(data)
 	await _recruit_starting_party(main, data)
+	data.npc_spawns = generated_spawns
 	_expect(party_follow.followers.size() == 3, "all three recruits follow before traversal")
 	var roster := PartyManager.members.duplicate()
 	var recruit := party_follow.followers[0] if not party_follow.followers.is_empty() else null
@@ -448,18 +463,25 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 
 func _recruit_starting_party(main: Node, data: DungeonData) -> void:
 	await get_tree().process_frame
-	var camera := main.get_node("World/CameraRig/Camera3D") as Camera3D
+	var rig := main.get_node("World/CameraRig") as CameraRig
+	var camera := rig.get_node("Camera3D") as Camera3D
 	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var dialogue := main.get_node("DialogueRunner")
 	_expect(mover.tutorial_movement_locked, "the generated floor starts with movement locked")
+	# Put each recruit in view without affecting the follower traversal that uses this fixture.
+	rig.follow(null)
 	for npc in data.npc_spawns:
+		rig.focus = IsoMetrics.cell_to_world(npc["cell"])
+		await get_tree().process_frame
 		_click_world(camera, npc["cell"])
 		_expect(GameManager.is_state(GameManager.State.DIALOGUE),
-			"%s can be reached by clicking from the starting view" % npc["id"])
+			"%s can be recruited by clicking when in view" % npc["id"])
 		dialogue.choose_recruit()
 	_expect(PartyManager.members.size() == 4 and mover.tutorial_movement_locked,
 		"optional recruits can join before selecting the hero")
+	rig.follow(hero, true)
+	await get_tree().process_frame
 	_click_world(camera, hero.cell)
 	_expect(mover.selected() == hero and not mover.tutorial_movement_locked,
 		"selecting the hero unlocks movement")
@@ -528,6 +550,15 @@ func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
 			seen[cell] = true
 	_expect(data.npc_spawns.size() == 3 and data.encounter_cells.size() >= 2
 		and seen.size() == markers.size(), "all generated markers are distinct and reachable")
+	var floor_depth: int = distances[final_cell]
+	if floor_depth >= 24 and data.npc_spawns.size() == 3:
+		var rook_depth: int = distances[data.npc_spawns[0]["cell"]]
+		var mira_depth: int = distances[data.npc_spawns[1]["cell"]]
+		var vella_depth: int = distances[data.npc_spawns[2]["cell"]]
+		var minimum_spacing := floori(floor_depth * 0.25)
+		_expect(rook_depth <= 3 and mira_depth - rook_depth >= minimum_spacing
+			and vella_depth - mira_depth >= minimum_spacing,
+			"recruits are spread across the floor, with Rook near the start")
 
 
 func _check_shifted_footprint(data: DungeonData, dimensions: Vector2i) -> void:

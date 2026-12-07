@@ -397,11 +397,20 @@ static func _place_encounters(data: DungeonData, final_floor: bool) -> void:
 	else:
 		data.encounter_cells = [cells[-3], cells[-2]]
 
-	var npc_index := 0
+	var candidates: Array[Vector2i] = []
 	for cell in cells:
 		if cell == data.player_spawn or cell == final_cell or data.encounter_cells.has(cell):
 			continue
-		data.npc_spawns.append({"id": NPC_IDS[npc_index], "cell": cell})
-		npc_index += 1
-		if npc_index == NPC_IDS.size():
+		candidates.append(cell)
+	# Keep Rook near the start and space the other recruits by walking distance.
+	var floor_depth: int = distances[final_cell]
+	for npc_index in NPC_IDS.size():
+		if candidates.is_empty():
 			break
+		var target_depth := maxi(2, roundi(float(floor_depth * npc_index) / NPC_IDS.size()))
+		var best := candidates[0]
+		for cell in candidates:
+			if absi(int(distances[cell]) - target_depth) < absi(int(distances[best]) - target_depth):
+				best = cell
+		data.npc_spawns.append({"id": NPC_IDS[npc_index], "cell": best})
+		candidates.erase(best)

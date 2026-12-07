@@ -168,7 +168,7 @@ flowchart TB
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and line-of-sight encounters"]
       GUIDE["EncounterGuidance<br/>tutorial checklist, first-fight arrows and floor-exit marker"]
-      DL["DungeonLoader / WFCProcessor<br/>generates the randomly seeded first floor at the title screen"]
+      DL["DungeonLoader / WFCProcessor<br/>generates floors and spaces optional recruits by walking distance"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
@@ -307,7 +307,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `ee49a30` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `7f44198` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
