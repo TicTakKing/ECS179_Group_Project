@@ -222,6 +222,10 @@ func _ally_availability() -> Dictionary[Vector2i, bool]:
 
 
 func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
+	if _intro_fight_started:
+		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "", [],
+			_tutorial_checklist_complete())
+		return
 	var hero_selected := mover.selected() == hero
 	var checklist := _tutorial_checklist()
 	var hint := ""

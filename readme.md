@@ -167,7 +167,7 @@ flowchart TB
       UM["UnitMover<br/>Estragon’s exploration walks after hero selection"]
       PFW["PartyFollow<br/>followers trail Hero"]
       WE["WorldEntities<br/>spawn placement, dialogue and line-of-sight encounters"]
-      GUIDE["EncounterGuidance<br/>tutorial checklist, floor arrows and panel placement"]
+      GUIDE["EncounterGuidance<br/>tutorial checklist, first-fight arrows and floor-exit marker"]
       DL["DungeonLoader / WFCProcessor<br/>generates the randomly seeded first floor at the title screen"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
@@ -214,7 +214,7 @@ flowchart TB
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
   WE -->|"places recruits and encounter markers on grid cells"| CHS
-  WE -->|"updates tutorial guidance and the floor route"| GUIDE
+  WE -->|"updates tutorial, first-fight trail and floor-exit guidance"| GUIDE
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"plays and faces fighter animations"| CVS
@@ -307,7 +307,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `17e9e21` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `ee49a30` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

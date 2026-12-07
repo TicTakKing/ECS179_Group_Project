@@ -110,7 +110,7 @@ func update_route(
 	elif target_name == "Exit to Floor 2":
 		instructions = "Follow the arrows with %s.\nStep onto Exit to Floor 2." % hero_name
 	elif fight_prompt:
-		instructions = "Follow the arrows with %s.\nStep onto %s to fight." % [hero_name, target_name]
+		instructions = "Follow the arrows with %s.\nApproach the enemies to start combat." % hero_name
 	if not setup_hint.is_empty() and not loading:
 		instructions = setup_hint if instructions.is_empty() else setup_hint + "\n" + instructions
 	if _panel.visible and not loading and not tutorial_complete and _checklist.is_empty():

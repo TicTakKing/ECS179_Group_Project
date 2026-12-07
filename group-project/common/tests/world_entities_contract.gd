@@ -232,6 +232,7 @@ func run() -> void:
 	# there sits one cell off that path, which now pulls a fight mid-walk.
 	data.encounter_cells = [Vector2i(4, 0), Vector2i(6, 1)]
 	data.boss_cell = Vector2i(7, 1)
+	data.exit_cell = Vector2i(7, 0)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
 
@@ -288,6 +289,13 @@ func run() -> void:
 	await get_tree().process_frame
 	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
 	_expect(not mover.tutorial_movement_locked, "winning with an incomplete party keeps movement unlocked")
+	var exit_vertices: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] \
+		if ground.mesh != null else PackedVector3Array()
+	_expect(guidance.route.is_empty() and ground.visible and not exit_vertices.is_empty()
+		and Array(exit_vertices).all(func(vertex: Vector3) -> bool:
+			return IsoMetrics.world_to_cell(vertex) == data.exit_cell)
+		and guidance._instructions.text.contains("Move %s onto Exit to Floor 2" % hero_name),
+		"the first regular victory retires the arrows and keeps the exit tile and prompt")
 
 	_click(input, hero.cell)
 	# Beside the hostile, not onto it: #184 stands it on its own cell.
