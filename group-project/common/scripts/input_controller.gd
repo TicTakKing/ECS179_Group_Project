@@ -30,15 +30,17 @@ signal camera_rotate_requested(steps: int)
 signal camera_zoom_requested(steps: int)
 signal day_night_preview_requested()
 
-## Developer keys. Both exist because a public build must not expose what they reach, and
-## neither is bound to a gamepad: a player with a pad in their hands cannot press them by
+## Developer keys. Each exists because a public build must not expose what it reaches, and
+## none is bound to a gamepad: a player with a pad in their hands cannot press one by
 ## accident, and `input_contract` checks that no d-pad button collides with the cursor.
 ##
 ## F7 flips `zoom_out_locked`; the rig listens and holds player zoom-out at the default
 ## framing while it is on (#199). F8 is the only way to hand the party's turns to the AI now
-## that the HUD has no button for it (#200).
+## that the HUD has no button for it (#200). F9 toggles the exploration aggro-range debug
+## overlay (#191).
 signal zoom_out_lock_changed(is_locked: bool)
 signal party_autoplay_toggle_requested()
+signal aggro_overlay_toggle_requested()
 
 ## Screen-space movement intent, x right and y down, already deadzoned. Emitted only when
 ## it changes, including the change back to zero. The listener maps it into world space --
@@ -330,7 +332,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
-	# Both developer keys sit above the lock check and outside the context gate, for the same
+	# Developer keys sit above the lock check and outside the context gate, for the same
 	# reason `pause` does: a key whose whole job is to get a developer out of the state the
 	# build is in is no use if the build's own state can swallow it.
 	if event.is_action_pressed(&"zoom_out_unlock"):
@@ -340,6 +342,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed(&"party_autoplay_toggle"):
 		party_autoplay_toggle_requested.emit()
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed(&"aggro_overlay_toggle"):
+		aggro_overlay_toggle_requested.emit()
 		get_viewport().set_input_as_handled()
 		return
 

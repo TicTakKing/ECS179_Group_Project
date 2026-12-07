@@ -47,6 +47,7 @@ func _ready() -> void:
 	_check_the_step_speed_is_shared()
 	await _check_a_step_is_one_cell_at_a_time()
 	await _check_input_is_released()
+	await _check_finish_step_resumes_cleanly()
 	if _failures.is_empty():
 		print("unit mover contract: OK")
 		get_tree().quit(0)
@@ -415,6 +416,50 @@ func _check_input_is_released() -> void:
 	if _input.is_locked():
 		_fail("input was still held after a walk was abandoned by a context change")
 	_enter(GameManager.State.EXPLORATION)
+
+
+func _check_finish_step_resumes_cleanly() -> void:
+	var ally: Node3D = _units["other"]
+	_grid.remove_occupant(ally)
+	ally.cell = Vector2i(8, 8)
+	_mover.seconds_per_step = 0.5
+	var step_state := {"resumed": false}
+	_run_step_and_flag(ally, Vector2i(8, 7), step_state)
+	if not _mover.is_stepping(ally) or ally.cell != Vector2i(8, 7):
+		_fail("step() did not start tween before finish_step()")
+		_mover.seconds_per_step = 0.01
+		return
+	_mover.finish_step(ally)
+	if _mover.is_stepping(ally):
+		_fail("finish_step() did not clear active step entry")
+	if ally.position.distance_to(IsoMetrics.cell_to_world(Vector2i(8, 7))) > 0.001:
+		_fail("finish_step() did not snap sprite to its registered cell")
+	await get_tree().process_frame
+	if not step_state["resumed"]:
+		_fail("finish_step() left awaited _step() coroutine suspended")
+
+	# Active hero walk interrupted by finish_step() + COMBAT transition must snap and release input.
+	_reset_hero(Vector2i(1, 1))
+	_mover.walk(_hero(), Vector2i(1, 4))
+	if not _mover.is_stepping(_hero()) or not _input.is_locked():
+		_fail("walk() did not enter step and lock input before finish_step()")
+		_mover.seconds_per_step = 0.01
+		return
+	_mover.finish_step(_hero())
+	if _hero().position.distance_to(IsoMetrics.cell_to_world(_hero().cell)) > 0.001:
+		_fail("finish_step() did not snap hero sprite to its registered cell")
+	_enter(GameManager.State.COMBAT)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _mover.is_stepping(_hero()) or _mover.is_walking(_hero()) or _input.is_locked():
+		_fail("finish_step() + COMBAT leaked step, walk, or input lock")
+	_enter(GameManager.State.EXPLORATION)
+	_mover.seconds_per_step = 0.01
+
+
+func _run_step_and_flag(unit: Node3D, to: Vector2i, state: Dictionary) -> void:
+	await _mover.step(unit, to)
+	state["resumed"] = true
 
 
 ## `CellStep` is the one copy of the per-cell step both movers go through (#68), so what

@@ -7,7 +7,7 @@ extends Node
 const CHARACTER_SCENE := preload("res://entities/Character.tscn")
 const FIGHTER := preload("res://entities/stats/fighter.tres")
 ## The full party, the boss and its five backups, the biggest fight the game makes
-const ROSTER := ["Hero", "Rook", "Mira", "Vella", "Boss", "Spitter", "Shaman", "Monster", "Spitter", "Monster"]
+const ROSTER := ["Hero", "Rook", "Mira", "Vella", "Boss", "Spitter", "Shaman", "Enemy", "Spitter", "Enemy"]
 
 var _failures := 0
 var _made: Array[Character] = []

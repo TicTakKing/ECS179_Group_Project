@@ -1,11 +1,17 @@
 ## Visual feedback for hits and heals in combat (board item #26):
-## sprite flash, brief hitstop, and floating numbers projected through `IsoMetrics`.
+## sprite flash, brief hitstop, camera shake, and floating numbers projected through `IsoMetrics`.
 class_name HitFeedback
 extends Node
 
 const DEFAULT_FLASH_SEC := 0.10
 const DEFAULT_HITSTOP_SEC := 0.06
 const DEFAULT_HITSTOP_TIME_SCALE := 0.05
+const STRIKE_SHAKE_PX := Vector2(2.0, 1.0)
+const DEFEAT_SHAKE_PX := Vector2(5.0, 3.0)
+const DEFEAT_FLASH_COLOR := Color(1.0, 0.46, 0.34)
+const DEFEAT_FLASH_SEC := 0.18
+const STRIKE_RECOIL_SEC := 0.04
+const STRIKE_SETTLE_SEC := 0.08
 const DEFAULT_FLOAT_SEC := 0.65
 const DEFAULT_FLOAT_DISTANCE_PX := 22.0
 const DEFAULT_WORLD_OFFSET := Vector3(0.0, 1.0, 0.0)
@@ -42,6 +48,10 @@ var _last_hp: Dictionary[Character, int] = {}
 var _flash_records: Dictionary = {}
 var _flash_gen: int = 0
 var _hitstop_gen: int = 0
+var _shake_camera: Camera3D
+var _shake_origin := Vector2.ZERO
+var _shake_tween: Tween
+var _last_defeat_shake_frame := -1
 
 
 func _enter_tree() -> void:
@@ -60,15 +70,20 @@ func _exit_tree() -> void:
 		EventBus.state_changed.disconnect(_on_state_changed)
 	_unbind_fighters()
 	_reset_hitstop()
+	_clear_strike_shake()
 	_restore_all_flashes()
 
 
 ## Plays the full feedback sequence on `target`: flash, floating number, and hitstop (damage only).
-func play_hit(target: Node3D, amount: int, is_heal: bool = false) -> void:
+func play_hit(target: Node3D, amount: int, is_heal: bool = false, lethal: bool = false) -> void:
 	if target == null or not is_instance_valid(target):
 		return
-	var flash_color: Color = UiDesign.GOOD if is_heal else Color.WHITE
-	flash_node(target, flash_color)
+	var flash_color := UiDesign.GOOD if is_heal else Color.WHITE
+	var duration := flash_sec
+	if lethal and not is_heal:
+		flash_color = DEFEAT_FLASH_COLOR
+		duration = maxf(flash_sec, DEFEAT_FLASH_SEC)
+	flash_node(target, flash_color, duration)
 	if not is_heal:
 		trigger_hitstop(hitstop_sec)
 	var world_pos: Vector3 = target.global_position if target.is_inside_tree() else target.position
@@ -76,7 +91,7 @@ func play_hit(target: Node3D, amount: int, is_heal: bool = false) -> void:
 
 
 ## Flashes `target` and any sprite/billboard visuals in its subtree, then restores cleanly.
-func flash_node(target: Node3D, color: Color = Color.WHITE) -> void:
+func flash_node(target: Node3D, color: Color = Color.WHITE, duration: float = flash_sec) -> void:
 	if target == null or not is_instance_valid(target):
 		return
 	var visual_nodes: Array[Node] = []
@@ -84,9 +99,9 @@ func flash_node(target: Node3D, color: Color = Color.WHITE) -> void:
 	for visual: Node in visual_nodes:
 		var mat := _flash_shader_material(visual)
 		if mat != null:
-			_flash_shader(mat, color)
+			_flash_shader(mat, color, duration)
 		elif visual is SpriteBase3D:
-			_flash_sprite(visual as SpriteBase3D, color)
+			_flash_sprite(visual as SpriteBase3D, color, duration)
 
 
 ## Briefly slows `Engine.time_scale` using an unscaled timer; overlapping calls do not restore early.
@@ -100,6 +115,48 @@ func trigger_hitstop(duration: float = hitstop_sec) -> void:
 	if not is_inside_tree() or gen != _hitstop_gen:
 		return
 	Engine.time_scale = 1.0
+
+
+func _shake_on_strike(lethal: bool) -> void:
+	var camera := _resolve_camera()
+	if camera == null or not camera.is_current() or camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
+		return
+	var viewport_size := camera.get_viewport().get_visible_rect().size
+	var extent := viewport_size.x if camera.keep_aspect == Camera3D.KEEP_WIDTH else viewport_size.y
+	if extent <= 0.0:
+		return
+	var frame := Engine.get_process_frames()
+	if _shake_camera == camera and _last_defeat_shake_frame == frame and not lethal:
+		return
+	# An area attack reports each target at the same impact. Restart from the same
+	# camera offset so a hit on several fighters looks like a single strike.
+	_clear_strike_shake()
+	_shake_camera = camera
+	_shake_origin = Vector2(camera.h_offset, camera.v_offset)
+	if lethal:
+		_last_defeat_shake_frame = frame
+	var shake_px := DEFEAT_SHAKE_PX if lethal else STRIKE_SHAKE_PX
+	var offset := shake_px * (camera.size / extent)
+	_set_shake_offset(offset)
+	_shake_tween = create_tween().set_ignore_time_scale(true)
+	_shake_tween.tween_method(_set_shake_offset, offset, -offset * 0.4, STRIKE_RECOIL_SEC)
+	_shake_tween.tween_method(_set_shake_offset, -offset * 0.4, Vector2.ZERO, STRIKE_SETTLE_SEC)
+	_shake_tween.tween_callback(_clear_strike_shake)
+
+
+func _set_shake_offset(offset: Vector2) -> void:
+	if is_instance_valid(_shake_camera):
+		_shake_camera.h_offset = _shake_origin.x + offset.x
+		_shake_camera.v_offset = _shake_origin.y + offset.y
+
+
+func _clear_strike_shake() -> void:
+	if _shake_tween != null:
+		_shake_tween.kill()
+		_shake_tween = null
+	_set_shake_offset(Vector2.ZERO)
+	_shake_camera = null
+	_last_defeat_shake_frame = -1
 
 
 ## Spawns a damage or heal (`+N`) floating label at `world_pos`.
@@ -295,16 +352,21 @@ func _on_character_hp_changed(current_hp: int, _max_hp: int, character: Characte
 	var prev_hp: int = int(_last_hp[character])
 	_last_hp[character] = current_hp
 	if character.ability_impact_hp_before < 0:
-		_play_hp_delta(character, current_hp - prev_hp)
+		var lethal := prev_hp > 0 and current_hp <= 0
+		_play_hp_delta(character, current_hp - prev_hp, lethal)
+		if lethal and GameManager.is_state(GameManager.State.COMBAT):
+			_shake_on_strike(true)
 
 
-func _on_ability_impact_presented(hp_delta: int, _lethal: bool, character: Character) -> void:
-	_play_hp_delta(character, hp_delta)
+func _on_ability_impact_presented(hp_delta: int, lethal: bool, character: Character) -> void:
+	_play_hp_delta(character, hp_delta, lethal)
+	if hp_delta < 0 and GameManager.is_state(GameManager.State.COMBAT):
+		_shake_on_strike(lethal)
 
 
-func _play_hp_delta(character: Character, delta: int) -> void:
+func _play_hp_delta(character: Character, delta: int, lethal: bool) -> void:
 	if delta != 0:
-		play_hit(character, absi(delta), delta > 0)
+		play_hit(character, absi(delta), delta > 0, lethal)
 
 
 func _on_character_exiting(character: Character) -> void:
@@ -312,6 +374,8 @@ func _on_character_exiting(character: Character) -> void:
 
 
 func _on_state_changed(new_state: int) -> void:
+	if new_state != GameManager.State.COMBAT:
+		_clear_strike_shake()
 	if new_state != GameManager.State.COMBAT and new_state != GameManager.State.PAUSE:
 		_reset_hitstop()
 		_restore_all_flashes()
@@ -354,7 +418,7 @@ func _shader_has_uniform(shader: Shader, uniform_name: StringName) -> bool:
 	return false
 
 
-func _flash_shader(mat: ShaderMaterial, color: Color) -> void:
+func _flash_shader(mat: ShaderMaterial, color: Color, duration: float) -> void:
 	var has_color := _shader_has_uniform(mat.shader, &"flash_color")
 	if not _flash_records.has(mat):
 		var base_flash_val: Variant = mat.get_shader_parameter(&"hit_flash")
@@ -376,8 +440,8 @@ func _flash_shader(mat: ShaderMaterial, color: Color) -> void:
 	if has_color:
 		mat.set_shader_parameter(&"flash_color", color)
 
-	if is_inside_tree() and flash_sec > 0.0:
-		await get_tree().create_timer(flash_sec, true, false, true).timeout
+	if is_inside_tree() and duration > 0.0:
+		await get_tree().create_timer(duration, true, false, true).timeout
 	if not is_instance_valid(mat) or not _flash_records.has(mat):
 		return
 	var current_rec: Dictionary = _flash_records[mat]
@@ -389,7 +453,7 @@ func _flash_shader(mat: ShaderMaterial, color: Color) -> void:
 	_flash_records.erase(mat)
 
 
-func _flash_sprite(sprite: SpriteBase3D, color: Color) -> void:
+func _flash_sprite(sprite: SpriteBase3D, color: Color, duration: float) -> void:
 	if not _flash_records.has(sprite):
 		_flash_records[sprite] = {
 			"kind": &"sprite",
@@ -403,8 +467,8 @@ func _flash_sprite(sprite: SpriteBase3D, color: Color) -> void:
 	var base: Color = rec["base_modulate"]
 	sprite.modulate = Color(color.r * 3.0, color.g * 3.0, color.b * 3.0, base.a)
 
-	if is_inside_tree() and flash_sec > 0.0:
-		await get_tree().create_timer(flash_sec, true, false, true).timeout
+	if is_inside_tree() and duration > 0.0:
+		await get_tree().create_timer(duration, true, false, true).timeout
 	if not is_instance_valid(sprite) or not _flash_records.has(sprite):
 		return
 	var current_rec: Dictionary = _flash_records[sprite]

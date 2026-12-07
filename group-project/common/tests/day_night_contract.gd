@@ -114,6 +114,7 @@ func _ready() -> void:
 		"fog color wraps back with the dawn lighting")
 	_expect(is_zero_approx(_sky_sun_height()), "wrapping the cycle returns the sky to the dawn gradient")
 	GameManager.change_state(GameManager.State.EXPLORATION)
+	_check_in_place_combat(main, cycle)
 	cycle._process(15.0)
 	await _press_preview()
 	_expect(cycle.preview_enabled and is_equal_approx(cycle.elapsed, 15.0),
@@ -149,6 +150,33 @@ func _ready() -> void:
 
 	print("day/night contract: %d failures" % failures)
 	get_tree().quit(1 if failures else 0)
+
+
+func _check_in_place_combat(main: Node, cycle: DayNightCycle) -> void:
+	var grid := Pathfinder.get_grid()
+	var torch_count := ShaderLighting.get_torch_count()
+	var environment := cycle.world_environment.environment
+	var hero := main.get_node(^"World/Characters/Hero") as ExplorationCharacter
+	var combat := main.get_node(^"Combat")
+	var payload := EncounterData.with_cells(EncounterData.slime_default().to_dict(),
+		[hero.cell], [hero.cell + Vector2i.RIGHT])
+	EventBus.encounter_started.emit(payload)
+	_expect(combat.in_place and cycle.world_light.is_visible_in_tree()
+		and not cycle.combat_light.is_visible_in_tree(),
+		"only the dungeon sun contributes to an in-place fight")
+	_expect(cycle.world_environment.environment == environment
+		and cycle.combat_environment.environment == null
+		and cycle.world_light.get_world_3d().environment == environment,
+		"the world retains its active environment through an in-place fight")
+	_expect(ShaderLighting.active_grid() == grid and torch_count > 0
+		and ShaderLighting.get_torch_count() == torch_count,
+		"in-place fighters use the same dungeon grid and torches as exploration")
+	_expect(GameManager.request_pause() and cycle.combat_environment.environment == null
+		and not cycle.combat_light.is_visible_in_tree(), "pause preserves the in-place lighting")
+	_expect(GameManager.resume_from_pause(), "the in-place fight resumes")
+	combat._finish(true)
+	_expect(cycle.combat_light.visible and cycle.combat_environment.environment == environment,
+		"leaving in-place combat restores the shared arena environment and sun")
 
 
 func _sky_sun_height() -> float:

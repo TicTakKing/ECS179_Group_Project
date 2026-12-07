@@ -28,6 +28,24 @@ static func find_group(hero_cell: Vector2i, hostiles: Array, paths: PathGrid,
 	for index in _seen_from(hero_cell, hostiles, paths, aggro_range, claimed):
 		claimed[index] = true
 		pulled.append(index)
+	return _expand_and_collect(pulled, claimed, hostiles, paths, join_range)
+
+
+## Idle hostiles pulled into an ongoing fight when any living fighter on `fighter_cells`
+## comes within `join_range` with a clear line, chaining breadth-first across `hostiles`.
+static func find_joiners(fighter_cells: Array[Vector2i], hostiles: Array, paths: PathGrid,
+		join_range: int) -> Array:
+	var pulled: Array[int] = []
+	var claimed: Dictionary[int, bool] = {}
+	for cell in fighter_cells:
+		for index in _seen_from(cell, hostiles, paths, join_range, claimed):
+			claimed[index] = true
+			pulled.append(index)
+	return _expand_and_collect(pulled, claimed, hostiles, paths, join_range)
+
+
+static func _expand_and_collect(pulled: Array[int], claimed: Dictionary[int, bool],
+		hostiles: Array, paths: PathGrid, join_range: int) -> Array:
 	# Widens over `pulled` as it grows, so each joiner is asked from in turn.
 	var next := 0
 	while next < pulled.size():

@@ -28,6 +28,7 @@ const DEV_ACTIONS: Dictionary[StringName, Key] = {
 	&"day_night_preview": KEY_F6,
 	&"zoom_out_unlock": KEY_F7,
 	&"party_autoplay_toggle": KEY_F8,
+	&"aggro_overlay_toggle": KEY_F9,
 }
 
 ## The d-pad belongs to the cell cursor and to menu stepping, and to nothing else. It was
@@ -333,6 +334,18 @@ func _check_controller() -> void:
 		"after a pause there is no cursor to pick, so confirm is a plain confirm"
 	)
 	actor.queue_free()
+
+	# Developer key: F9 emits aggro_overlay_toggle_requested even while input is locked.
+	var aggro_toggles: Array[bool] = []
+	controller.aggro_overlay_toggle_requested.connect(func() -> void: aggro_toggles.append(true))
+	controller.lock(&"test_dev_key")
+	_tap_camera_key(KEY_F9)
+	await get_tree().process_frame
+	_expect(
+		aggro_toggles.size() == 1,
+		"F9 emits aggro_overlay_toggle_requested even while locked"
+	)
+	controller.release(&"test_dev_key")
 
 	# Two holders that happen to pick the same reason must not unlock each other.
 	controller.lock(&"tween")
