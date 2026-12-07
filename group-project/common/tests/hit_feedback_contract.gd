@@ -38,6 +38,7 @@ func _ready() -> void:
 	await _check_state_change_cleanup_and_reentry()
 	await _check_zoom_scaling_and_fallback()
 	_check_missing_camera_fallback()
+	await _check_in_place_combat_camera_rig()
 	_finish()
 
 
@@ -589,6 +590,114 @@ func _check_missing_camera_fallback() -> void:
 			"missing camera falls back to viewport center"
 		)
 	feedback.queue_free()
+
+
+func _check_in_place_combat_camera_rig() -> void:
+	print("-- in-place combat switches HitFeedback.camera_rig to World/CameraRig and restores Combat/CameraRig")
+	var main_scene := load("res://common/scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate()
+	add_child(main)
+	await get_tree().process_frame
+
+	var world := main.get_node("World")
+	var combat := main.get_node("Combat")
+	var world_rig := world.get_node("CameraRig") as CameraRig
+	var world_cam := world_rig.get_node("Camera3D") as Camera3D
+	var combat_rig := combat.get_node("CameraRig") as CameraRig
+	var feedback := combat.get_node("HitFeedback") as HitFeedback
+	feedback.hitstop_enabled = false
+	feedback.float_sec = 0.25
+
+	var saved_state := GameManager.current_state
+	var saved_dungeon: Variant = GameManager.current_dungeon
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	var dungeon := DungeonData.new()
+	for y in range(10):
+		for x in range(12):
+			dungeon.walkable_cells.append(Vector2i(x, y))
+	dungeon.player_spawn = Vector2i(2, 4)
+	dungeon.encounter_cells = [Vector2i(8, 6)]
+	GameManager.load_dungeon(dungeon)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_expect(
+		feedback.camera_rig == combat_rig,
+		"HitFeedback starts wired to Combat/CameraRig before in-place combat"
+	)
+
+	combat_rig.bounds = Rect2i()
+	combat_rig.focus = Vector3(200.0, 0.0, 200.0)
+	var payload := EncounterData.with_cells(
+		EncounterData.slime_default().to_dict(),
+		[Vector2i(2, 4)] as Array[Vector2i],
+		[Vector2i(8, 6)] as Array[Vector2i],
+	)
+	EventBus.encounter_started.emit(payload)
+	var deadline := Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if GameManager.is_state(GameManager.State.COMBAT) and combat.current_actor != null:
+			break
+
+	_expect(
+		GameManager.is_state(GameManager.State.COMBAT) and feedback.camera_rig == world_rig,
+		"HitFeedback.camera_rig switches to World/CameraRig during in-place combat"
+	)
+	world_rig.zoom = 1.5
+	await get_tree().process_frame
+
+	var probe_world := IsoMetrics.cell_to_world(Vector2i(3, 4))
+	var viewport_size := get_viewport().get_visible_rect().size
+	var expected_world := IsoMetrics.camera_to_screen(
+		world_cam.unproject_position(probe_world + feedback.world_offset), viewport_size
+	)
+	var combat_cam := combat_rig.get_node("Camera3D") as Camera3D
+	var expected_combat := IsoMetrics.camera_to_screen(
+		combat_cam.unproject_position(probe_world + feedback.world_offset), viewport_size
+	)
+	var label := feedback.spawn_text(probe_world, "-5", UiDesign.DANGER)
+	_expect(label != null, "in-place combat spawns floating damage label")
+	if label != null:
+		var visual_center := label.get_transform() * (label.size * 0.5)
+		_expect(
+			label.scale.is_equal_approx(Vector2.ONE * 1.5),
+			"in-place floating label scales with World/CameraRig zoom 1.5 (got %v)" % label.scale
+		)
+		_expect(
+			visual_center.distance_to(expected_world) < 1.5
+			and expected_world.distance_to(expected_combat) > 10.0,
+			"in-place floating label projects from World/CameraRig %v, not Combat/CameraRig %v (got %v)"
+			% [expected_world, expected_combat, visual_center]
+		)
+
+	GameManager.request_pause()
+	await get_tree().process_frame
+	_expect(
+		feedback.camera_rig == world_rig,
+		"PAUSE keeps HitFeedback.camera_rig on World/CameraRig"
+	)
+	GameManager.resume_from_pause()
+	await get_tree().process_frame
+	_expect(
+		feedback.camera_rig == world_rig,
+		"resuming from PAUSE keeps HitFeedback.camera_rig on World/CameraRig"
+	)
+
+	combat._finish(true)
+	await get_tree().process_frame
+	_expect(
+		feedback.camera_rig == combat_rig,
+		"exiting in-place combat restores HitFeedback.camera_rig to Combat/CameraRig"
+	)
+
+	GameManager.current_dungeon = saved_dungeon
+	if GameManager.can_change_to(GameManager.State.MAIN_MENU):
+		GameManager.change_state(GameManager.State.MAIN_MENU)
+	if saved_state == GameManager.State.EXPLORATION and GameManager.can_change_to(saved_state):
+		GameManager.change_state(saved_state)
+	main.queue_free()
+	await get_tree().process_frame
 
 
 func _rgb_approx(a: Color, b: Color) -> bool:

@@ -347,7 +347,7 @@ func _run_player_command(command) -> bool:
 
 
 func _cells_of_others(actor: Character) -> Dictionary[Vector2i, bool]:
-	var cells: Dictionary[Vector2i, bool] = {}
+	var cells := blocked_cells.duplicate()
 	for fighter in _all_combatants():
 		if fighter != actor and is_instance_valid(fighter) and not fighter.is_knocked_out():
 			cells[fighter.cell] = true

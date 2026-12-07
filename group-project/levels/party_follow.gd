@@ -2,7 +2,7 @@ class_name PartyFollow
 extends Node
 ## Followers walk behind the leader in exploration, each stepping into the cell the unit ahead of it just left (#52)
 ## Steps go through UnitMover, so a follower faces, tweens and keeps the grid's occupancy the same way a walk does
-## No regroup after combat, since fights happen off the map and nothing in the world moves during one
+## In-place fights can reposition the marching line before exploration resumes.
 
 const LOCK_REASON := InputController.FOLLOW_LOCK
 ## Beats a catch-up may run, so followers that can't settle still give input back
@@ -226,6 +226,11 @@ func _restart() -> void:
 	_walk_context = -1
 	if is_instance_valid(leader):
 		_leader_at = leader.cell
+
+
+## Drop old footsteps after the exploration bodies return to the grid.
+func reset_after_combat() -> void:
+	_restart()
 
 
 ## A real change of state stops any catch-up and gives input back at once, the same way UnitMover drops a walk

@@ -40,6 +40,8 @@ var _talking_to: ExplorationCharacter
 ## The bodies the current fight was pulled from. A win removes all of them; a loss keeps
 ## them, so Retry re-fights the same group.
 var _pending_group: Array[ExplorationCharacter] = []
+var _combat_bodies: Array[ExplorationCharacter] = []
+var _combat_bystanders: Array[ExplorationCharacter] = []
 var _labels: Dictionary[ExplorationCharacter, Label] = {}
 var _guidance := ENCOUNTER_GUIDANCE.new()
 var _guidance_dirty := true
@@ -528,7 +530,7 @@ func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 		has_boss = has_boss or record["is_boss"]
 	# Emitting is enough to stop the walk: `UnitMover._on_state_changed` cancels it on COMBAT.
 	if has_boss:
-		GameManager.start_boss_encounter()
+		GameManager.start_boss_encounter(_group_payload(group))
 		return
 	_intro_fight_started = true
 	EventBus.encounter_started.emit(_group_payload(group))
@@ -565,7 +567,12 @@ func _install_hostiles(seed_value: int) -> void:
 		register_hostile(_encounters[cell], cell,
 			_next_regular_encounter(cells.size() - index), false)
 	if is_instance_valid(_boss):
-		register_hostile(_boss, _boss.cell, EncounterData.boss_stub(), true)
+		var boss_spec := EncounterData.boss_stub()
+		var dungeon := GameManager.current_dungeon as DungeonData
+		if dungeon != null and not dungeon.boss_encounter.is_empty():
+			var authored: Dictionary = dungeon.boss_encounter
+			boss_spec = EncounterData.new(StringName(authored.get("id", &"boss")), authored.get("enemies", EncounterData.slime_default().enemies), true)
+		register_hostile(_boss, _boss.cell, boss_spec, true)
 
 
 ## The pack the next marker on the floor carries, `remaining` counting it and the markers
@@ -627,29 +634,82 @@ func _sight_grid() -> PathGrid:
 	return Pathfinder._path_grid()
 
 
-## The payload for a pulled group: every hostile's enemies in one `enemies` array, under the
-## first pulled pack's id. Entry ids are made distinct, since two copies of one pack would
-## otherwise arrive carrying the same ones.
+## Reserves each marker's cell for its first fighter. A multi-enemy pack uses the
+## nearest available floor cells for its other fighters.
 func _group_payload(group: Array) -> Dictionary:
-	var specs: Array[EncounterData] = []
-	for record in group:
-		if record["spec"] != null:
-			specs.append(record["spec"])
-	if specs.size() == 1:
-		return specs[0].to_dict()
 	var enemies: Array[Dictionary] = []
-	var used: Dictionary[StringName, int] = {}
-	for spec in specs:
-		for enemy: Dictionary in spec.enemies:
+	var anchors: Array[Vector2i] = []
+	var encounter_id: StringName = &""
+	var is_boss := false
+	var used: Dictionary[StringName, bool] = {}
+	for record in group:
+		var spec := record["spec"] as EncounterData
+		if spec == null:
+			continue
+		if encounter_id == &"" or record["is_boss"]:
+			encounter_id = spec.id
+		is_boss = is_boss or record["is_boss"]
+		for enemy in spec.enemies:
 			var entry := enemy.duplicate()
-			var id := StringName(entry.get("id", &""))
-			if used.has(id):
-				used[id] += 1
-				entry["id"] = StringName("%s_%d" % [id, used[id]])
-			else:
-				used[id] = 1
+			var base_id := StringName(entry.get("id", &"enemy"))
+			var unique_id := base_id
+			var suffix := 2
+			while used.has(unique_id):
+				unique_id = StringName("%s_%d" % [base_id, suffix])
+				suffix += 1
+			used[unique_id] = true
+			entry["id"] = unique_id
 			enemies.append(entry)
-	return EncounterData.new(specs[0].id if not specs.is_empty() else &"", enemies, false).to_dict()
+			anchors.append(record["cell"])
+	var payload := EncounterData.new(encounter_id, enemies, is_boss).to_dict()
+	var dungeon := GameManager.current_dungeon as DungeonData
+	if is_boss and dungeon != null and not dungeon.boss_encounter.is_empty():
+		var authored: Dictionary = dungeon.boss_encounter.duplicate(true)
+		authored.merge(payload, true)
+		payload = authored
+	var path_grid := _sight_grid()
+	if path_grid == null:
+		return payload
+
+	var party_cells: Array[Vector2i] = [hero.cell]
+	for member in PartyManager.members.slice(1):
+		for follower in party_follow.followers:
+			if is_instance_valid(follower) and follower.get_meta(&"npc_id", &"") == member.id:
+				party_cells.append(follower.cell)
+				break
+	var blocked: Array[Vector2i] = []
+	blocked.assign(_npcs.keys())
+	for hostile in _hostiles:
+		if not group.has(hostile):
+			blocked.append(hostile["cell"])
+	var taken: Dictionary[Vector2i, bool] = {}
+	for cell in blocked + party_cells + anchors:
+		taken[cell] = true
+	# Tiny authored fixtures or a roster without matching exploration bodies can
+	# still play the encounter in the arena.
+	if party_cells.size() != PartyManager.members.size() or not _valid_party_cells(party_cells, blocked, anchors):
+		return payload
+	var enemy_cells: Array[Vector2i] = []
+	for anchor in anchors:
+		var cell: Vector2i = anchor
+		if enemy_cells.has(anchor):
+			var nearby := path_grid.steps_from([anchor], taken)
+			nearby.erase(anchor)
+			if nearby.is_empty():
+				return payload
+			cell = nearby.keys()[0]
+		taken[cell] = true
+		enemy_cells.append(cell)
+	return EncounterData.with_cells(payload, party_cells, enemy_cells, blocked)
+
+
+func _valid_party_cells(cells: Array[Vector2i], blocked: Array[Vector2i], anchors: Array[Vector2i]) -> bool:
+	var seen: Dictionary[Vector2i, bool] = {}
+	for cell in cells:
+		if seen.has(cell) or blocked.has(cell) or anchors.has(cell) or not tiles.model.is_walkable(cell):
+			return false
+		seen[cell] = true
+	return true
 
 
 func _on_dialogue_finished(outcome: StringName) -> void:
@@ -669,6 +729,72 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 			label.add_theme_color_override(&"font_color", TurnOrderBar.ALLY_COLOR)
 		&"combat":
 			_pending_group = [body]
+
+
+## Replace exploration sprites with the combat fighters on the same terrain.
+## Idle enemies already occupy their cells. Give nonblocking dialogue NPCs
+## temporary occupancy so combat AI and area movement also route around them.
+func begin_in_place_combat() -> void:
+	if not _combat_bodies.is_empty():
+		return
+	_combat_bodies.assign([hero] + party_follow.followers + _pending_group)
+	for body in _combat_bodies:
+		if not is_instance_valid(body):
+			continue
+		mover.finish_step(body)
+		body.hide()
+		tiles.model.remove_occupant(body)
+	for npc: ExplorationCharacter in _npcs.values():
+		if not tiles.model.has_occupant(npc):
+			tiles.model.move_occupant(npc, npc.cell)
+			_combat_bystanders.append(npc)
+
+
+## A defeat restores the exploration bodies at their original cells for Retry.
+## On victory the party resumes marching from the fighter's final hero cell.
+func end_in_place_combat(final_hero_cell: Variant) -> void:
+	if _combat_bodies.is_empty():
+		return
+	for npc in _combat_bystanders:
+		if is_instance_valid(npc):
+			tiles.model.remove_occupant(npc)
+	_combat_bystanders.clear()
+	if final_hero_cell is Vector2i:
+		_regroup_after_combat(final_hero_cell)
+	for body in _combat_bodies:
+		if is_instance_valid(body) and not body.is_queued_for_deletion():
+			if body.grid == tiles.model:
+				tiles.model.move_occupant(body, body.cell)
+			body.show()
+	_combat_bodies.clear()
+	party_follow.reset_after_combat()
+
+
+func _regroup_after_combat(destination: Vector2i) -> void:
+	var paths := _sight_grid()
+	if paths == null or not tiles.model.is_walkable(destination) or tiles.model.is_occupied(destination) \
+			or _npcs.has(destination):
+		return
+	var blocked: Dictionary[Vector2i, bool] = {}
+	for cell in tiles.model.occupied_cells():
+		blocked[cell] = true
+	for cell in _npcs:
+		blocked[cell] = true
+	if _exit_cell.x >= 0 and _exit_cell != destination:
+		blocked[_exit_cell] = true
+	var parking := paths.steps_from([destination], blocked)
+	parking.erase(destination)
+	var followers: Array[Node3D] = party_follow.followers.filter(is_instance_valid)
+	if parking.size() < followers.size():
+		return
+	hero.cell = destination
+	var ahead := destination
+	var taken: Dictionary[Vector2i, bool] = {}
+	for follower in followers:
+		var spot := _parking_behind(ahead, destination, parking, taken)
+		follower.cell = spot
+		taken[spot] = true
+		ahead = spot
 
 
 func _on_combat_ended(won: bool) -> void:

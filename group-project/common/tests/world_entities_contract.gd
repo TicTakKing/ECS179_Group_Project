@@ -277,17 +277,46 @@ func run() -> void:
 	await mover.move_finished
 	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(4, 1),
 		"the route stops when the hero steps within sight of an encounter")
-	_expect(_fights.size() == 2 and _fights[1] == EncounterData.slime_default().to_dict(),
+	_expect(_fights.size() == 2 and _fights[1]["id"] == EncounterData.slime_default().id
+		and _fights[1]["enemies"].size() == 1
+		and _fights[1]["enemies"][0]["character"] == EncounterData.SLIME_CHARACTER
+		and _fights[1]["enemies"][0].get("cell") == data.encounter_cells[0]
+		and not _fights[1].get("party_cells", []).is_empty()
+		and _fights[1]["party_cells"][0] == hero.cell
+		and _fights[1].get("blocked_cells", []).has(data.boss_cell)
+		and main.get_node("World").visible,
 		"the first regular fight is the original single Slime even after an NPC fight")
 	_expect(not guidance.visible and not ground.visible, "the exploration trail hides during combat")
+	var first_hostile: ExplorationCharacter = world_entities._encounters[data.encounter_cells[0]]
+	var idle_hostile: ExplorationCharacter = world_entities._encounters[data.encounter_cells[1]]
+	var original_hero_cell := hero.cell
+	var follower := party_follow.followers[0] as ExplorationCharacter
+	var original_follower_cell := follower.cell
+	_expect(not hero.visible and not follower.visible and not first_hostile.visible
+		and not tiles.model.has_occupant(hero) and not tiles.model.has_occupant(follower)
+		and not tiles.model.has_occupant(first_hostile)
+		and tiles.model.occupant_at(idle_hostile.cell) == idle_hostile,
+		"in-place fighters replace the exploration bodies while the idle hostile stays on the grid")
 	combat._finish(false)
 	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat enters Game Over")
+	_expect(hero.visible and follower.visible and first_hostile.visible
+		and tiles.model.occupant_at(original_hero_cell) == hero
+		and tiles.model.occupant_at(original_follower_cell) == follower,
+		"defeat restores the original exploration bodies and cells")
 	main.request_retry()
 	_expect(_fights.size() == 3 and _fights[1] == _fights[2], "retry starts the original encounter")
+	_expect(EncounterData.payload_in_place(_fights[2]) and not hero.visible
+		and not tiles.model.has_occupant(hero) and not tiles.model.has_occupant(first_hostile),
+		"retry suspends the same exploration bodies")
+	var winning_hero_cell := Vector2i(4, 2)
+	combat._party[0].cell = winning_hero_cell
 	combat._finish(true)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
+	_expect(hero.visible and hero.cell == winning_hero_cell and tiles.model.occupant_at(hero.cell) == hero
+		and follower.visible and follower.cell != hero.cell and tiles.model.occupant_at(follower.cell) == follower,
+		"victory restores the party behind the fighter's final hero cell")
 	_expect(not mover.tutorial_movement_locked, "winning with an incomplete party keeps movement unlocked")
 	var exit_vertices: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] \
 		if ground.mesh != null else PackedVector3Array()
@@ -317,10 +346,96 @@ func run() -> void:
 	_click(input, hero.cell)
 	_click(input, Vector2i(7, 2))
 	await mover.move_finished
-	_expect(_fights.size() == 5 and _fights[-1].get("is_boss", false),
-		"walking within sight of the boss starts a boss encounter")
+	_expect(_fights.size() == 5 and _fights[-1].get("is_boss", false)
+		and EncounterData.payload_in_place(_fights[-1])
+		and not world_entities._boss.visible
+		and not tiles.model.has_occupant(world_entities._boss)
+		and not hero.visible and main.get_node("World").visible,
+		"walking within sight of the boss starts an in-place boss encounter")
 	combat._finish(true, true)
 	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")
+
+	# Mid-fight quit (COMBAT -> PAUSE -> MAIN_MENU) and sequential dialogue arena fight after in-place combat.
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	var followup := DungeonData.new()
+	followup.seed_value = 2
+	for y in range(3):
+		for x in range(8):
+			followup.walkable_cells.append(Vector2i(x, y))
+	followup.player_spawn = Vector2i(1, 1)
+	followup.npc_spawns = [{"id": &"vella", "cell": Vector2i(5, 0)}]
+	followup.encounter_cells = [Vector2i(4, 0)]
+	followup.boss_cell = Vector2i(7, 1)
+	followup.exit_cell = Vector2i(7, 0)
+	GameManager.load_dungeon(followup)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var day_night := main.get_node("DayNightCycle") as DayNightCycle
+	var combat_cursor := combat.get_node("CellCursor") as CellCursor
+	var combat_view := combat.get_node("CombatView") as CombatView
+	var combat_rig := combat.get_node("CameraRig") as CameraRig
+	var world_rig := world.get_node("CameraRig") as CameraRig
+	var vella_body := world_entities._npcs[Vector2i(5, 0)] as ExplorationCharacter
+	var enc_body := world_entities._encounters[Vector2i(4, 0)] as ExplorationCharacter
+	_click(input, hero.cell)
+	_click(input, Vector2i(4, 1))
+	await mover.move_finished
+	_expect(GameManager.is_state(GameManager.State.COMBAT)
+		and not hero.visible and not enc_body.visible
+		and tiles.model.has_occupant(vella_body)
+		and not day_night.combat_light.visible
+		and combat_cursor.grid_override == tiles.model,
+		"in-place fight suspends actors, marks NPC bystander occupancy, and sets in-place lighting/cursor")
+	GameManager.request_pause()
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	await get_tree().process_frame
+	_expect(hero.visible and tiles.model.occupant_at(hero.cell) == hero
+		and follower.visible and tiles.model.occupant_at(follower.cell) == follower
+		and enc_body.visible and tiles.model.occupant_at(enc_body.cell) == enc_body
+		and not tiles.model.has_occupant(vella_body)
+		and day_night.combat_light.visible and day_night.combat_environment.environment != null
+		and combat_cursor.grid_override == null
+		and combat_view._hit_feedback.camera_rig == combat_rig
+		and Pathfinder.get_grid() == tiles.model,
+		"COMBAT -> PAUSE -> MAIN_MENU restores bodies, occupancy, lighting, HitFeedback, and grid_override")
+
+	# Complete an in-place fight, then immediately trigger an arena dialogue fight.
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	if mover.selected() != hero:
+		_click(input, hero.cell)
+	_click(input, Vector2i(4, 2))
+	await mover.move_finished
+	_click(input, Vector2i(3, 0))
+	await mover.move_finished
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and combat.in_place,
+		"re-entering exploration starts an in-place fight cleanly")
+	combat._finish(true)
+	await get_tree().process_frame
+
+	_click(input, Vector2i(5, 0))
+	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "Vella opens dialogue after an in-place victory")
+	dialogue.advance()
+	dialogue.choose(1)
+	_expect(GameManager.is_state(GameManager.State.COMBAT)
+		and not combat.in_place
+		and not main.get_node("World").visible
+		and Pathfinder.get_grid() == combat.get_node("Battlefield").model
+		and get_viewport().get_camera_3d() == combat_rig.get_node("Camera3D")
+		and day_night.combat_light.visible and day_night.combat_environment.environment != null
+		and combat_view._hit_feedback.camera_rig == combat_rig,
+		"sequential dialogue arena fight after an in-place fight switches to arena board, camera, and lighting")
+	combat._finish(true)
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
+		and main.get_node("World").visible
+		and Pathfinder.get_grid() == tiles.model
+		and get_viewport().get_camera_3d() == world_rig.get_node("Camera3D")
+		and not tiles.model.is_occupied(Vector2i(5, 0)),
+		"arena victory returns to exploration with world grid and camera restored")
+
 	print("World entities contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
 

@@ -164,9 +164,9 @@ flowchart TB
       DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>Estragon’s exploration walks after hero selection"]
-      PFW["PartyFollow<br/>followers trail Hero"]
-      WE["WorldEntities<br/>spawn placement, dialogue and line-of-sight encounters"]
+      UM["UnitMover<br/>bounded exploration walks after hero selection"]
+      PFW["PartyFollow<br/>followers trail Hero and reset after in-dungeon combat"]
+      WE["WorldEntities<br/>spawn placement, dialogue and cell-aware line-of-sight encounters"]
       GUIDE["EncounterGuidance<br/>tutorial checklist, first-fight arrows and floor-exit marker"]
       DL["DungeonLoader / WFCProcessor<br/>generates floors and spaces optional recruits by walking distance"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
@@ -178,9 +178,9 @@ flowchart TB
       TQ["TurnQueue"]
       CQ["CommandQueue<br/>Move / Ability / Wait"]
       AIP["AIPort → ai_controller"]
-      BF["Battlefield<br/>owns terrain-only GridModel and wall cover"]
+      BF["Battlefield<br/>builds the arena grid and its wall cover"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
-      CV["CombatView<br/>camera, movement and attack highlights, side labels"]
+      CV["CombatView<br/>frames fights and attaches highlights to the active grid"]
       CGR["GridRenderer<br/>battlefield tiles, torches, and a DungeonBackdrop child for sky past the board edge"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
@@ -203,17 +203,19 @@ flowchart TB
   end
 
   GM -->|"state_changed"| MAIN
-  MAIN -->|"shown in EXPLORATION"| world
+  MAIN -->|"shown in exploration and in-dungeon combat"| world
   MAIN -->|"shown in COMBAT"| fight
   MAIN -->|"binds cursor, mover, follow, rig, and menus"| IN
   MAIN -->|"follows Hero and refreshes bounds on world grid_ready"| CR1
+  MAIN -->|"prepare_world_camera() before an in-dungeon fight"| CV
   UM -->|"move_started / step_taken / move_finished / ally_yielded"| PFW
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
-  WE -->|"places recruits and encounter markers on grid cells"| CHS
+  WE -->|"places recruits and markers, swaps bodies during combat"| CHS
+  MAIN -->|"begin_in_place_combat() and end_in_place_combat()"| WE
   WE -->|"updates tutorial, first-fight trail and floor-exit guidance"| GUIDE
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
@@ -224,7 +226,7 @@ flowchart TB
   IN -->|"confirm_pressed on the title screen"| MEN
   IN -->|"day_night_preview_requested"| DNC
   DNC -->|"updates sun angle and ambient light"| WL
-  DNC -->|"updates sun angle and ambient light"| CL
+  DNC -->|"updates arena light, disabled for in-dungeon combat"| CL
   DNC -->|"sky, sun and torch globals reach the combat sprite shader"| CVS
   DNC -->|"the DungeonBackdrop reads the same sky globals"| CGR
   MEN -->|"opens the first occupied stat card on pause"| STATS
@@ -249,16 +251,16 @@ flowchart TB
   WE -->|"request_talk(npc_id)"| DR["DialogueRunner"]
   UM -->|"step_taken(unit, cell)"| WE
   WE -->|"find_group() on a hero step"| AGGRO["AggroQuery"]
-  WE -->|"start_boss_encounter()"| GM["GameManager"]
-  WE -->|"encounter_started"| EB["EventBus"]
+  WE -->|"start_boss_encounter(payload)"| GM["GameManager"]
+  WE -->|"encounter_started with party, enemy and blocker cells"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
   HUD -->|"move_current(cell)<br/>use_ability(ability, target) / use_ability_at(ability, cell)"| CM["CombatManager"]
   IN -->|"party_autoplay_toggle_requested"| HUD
   HUD -->|"request_party_autoplay()"| CM
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
-  CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
-  CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
+  CQ -->|"find_path over the active grid, with fighter and blocker cells"| PF["Pathfinder"]
+  CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics"]
   CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
   CQ -->|"fighter_moved(path)<br/>ability_rolled / ability_resolving<br/>ability_used / ability_area_used / ability_resolved"| EB
   CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
@@ -271,7 +273,7 @@ flowchart TB
   EB --> CV
   HUD -->|"ability_armed_changed"| CV
   CV -->|"movement reach, legal attack targets, hover, turn mark"| GO["GridOverlay"]
-  CV -->|"follow, teleport snap, zoom-to-fit"| CR2["Combat CameraRig"]
+  CV -->|"follow, teleport snap, zoom-to-fit"| CR2["World or arena CameraRig"]
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
 
@@ -280,7 +282,7 @@ flowchart TB
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
-  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, Roll, ShaderLighting
+  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, EncounterData, Roll, ShaderLighting
   common/scripts/SHARED_INTERFACES.md   the contract between tracks (read before adding a signal)
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash, derived normals), iso_mesh.tres, lighting.gdshaderinc,
@@ -307,7 +309,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `7f44198` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `a86eefd` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -457,6 +459,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
   and connects world clicks and movement to dialogue and combat. Selecting Estragon unlocks
   tutorial movement. Players can talk to or recruit allies at their own pace.
+  Line-of-sight encounters use the dungeon grid, camera and lights. On victory the party
+  regroups at the hero’s last combat cell.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 

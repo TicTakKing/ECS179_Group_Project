@@ -5,8 +5,10 @@ extends Node
 @onready var combat: Node = $Combat
 @onready var dialogue_runner: Node = $DialogueRunner
 @onready var input_controller: InputController = $InputController
+@onready var _combat_view := combat.get_node_or_null(^"CombatView") as CombatView
 @onready var _world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
 @onready var _world_tiles := world.get_node_or_null(^"TileController") as TileController
+@onready var _world_entities: Node = world.get_node_or_null(^"WorldEntities")
 @onready var _hero := world.get_node_or_null(^"Characters/Hero") as ExplorationCharacter
 
 ## Re-sent on retry so you re-fight the same enemies.
@@ -63,15 +65,30 @@ func _on_encounter_started(encounter_data: Dictionary) -> void:
 	# `change_state` emits, so `_apply_state` runs inside it and has to know already.
 	var was_in_place := _encounter_in_place
 	_encounter_in_place = EncounterData.payload_in_place(encounter_data)
+	if _combat_view != null:
+		_combat_view.prepare_world_camera(_world_rig if _encounter_in_place else null)
 	if not GameManager.change_state(GameManager.State.COMBAT):
+		if _combat_view != null:
+			_combat_view.prepare_world_camera(null)
 		_encounter_in_place = was_in_place
 		return
 	_last_encounter = encounter_data
+	if _encounter_in_place and _world_entities != null:
+		_world_entities.begin_in_place_combat()
 	if combat.has_method("start_battle"):
 		combat.start_battle(encounter_data)
 
 
 func _on_combat_ended(won: bool) -> void:
+	if _encounter_in_place and _world_entities != null:
+		var final_hero_cell: Variant = null
+		if won:
+			for child in combat.get_children():
+				if child is Character and child.is_player_side and not child.is_queued_for_deletion() \
+						and child.data.id == PartyManager.HERO.id:
+					final_hero_cell = child.cell
+					break
+		_world_entities.end_in_place_combat(final_hero_cell)
 	if not won:
 		print("[Main] GAME OVER — UI should call Main.request_retry()")
 
@@ -96,6 +113,9 @@ func _party_hp_summary() -> String:
 
 
 func _on_state_changed(new_state: int) -> void:
+	if new_state != GameManager.State.COMBAT and new_state != GameManager.State.PAUSE \
+			and _world_entities != null:
+		_world_entities.end_in_place_combat(null)
 	_apply_state(new_state)
 	if new_state == GameManager.State.EXPLORATION:
 		_snap_world_camera()
@@ -122,6 +142,7 @@ func _apply_state(state: int) -> void:
 	# EXPLORATION, so nothing there moves while the fight runs. An arena fight hides the
 	# world as it always did.
 	var world_active := state != GameManager.State.MAIN_MENU and (not in_combat or _encounter_in_place)
+	$DayNightCycle.set_in_place_combat(in_combat and _encounter_in_place)
 	_set_branch_active(world, world_active)
 	# Active either way. In place it contributes only its overlays, HUD, cursor, animator and
 	# dice -- what it draws there is `CombatView`'s to decide, not this branch's to switch off.

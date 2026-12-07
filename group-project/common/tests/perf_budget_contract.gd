@@ -35,7 +35,7 @@ const MAX_COMBAT_SCENE_NODES: int = 33
 # still generating, so it counted a half-built world. Pinning BENCHMARK_SEED and waiting
 # for the loader made the real figure visible.
 const MAX_LIVE_NODE_COUNT: int = 272
-const TUTORIAL_CHECKLIST_ROWS: int = 6
+const TUTORIAL_CHECKLIST_ROWS: int = 3
 ## The live node count scales with the generated floor: its NPC markers, encounter markers,
 ## boss, doorways and torch fixtures are all nodes. A floor seeded at launch therefore gives
 ## a different count every run, which made this budget pass or fail on luck. The benchmark
@@ -409,7 +409,7 @@ func _check_tutorial_checklist_nodes(world: Node) -> int:
 		if control.get_parent() != guidance._panel or control.get_child_count() != 0 or seen.has(control):
 			valid = false
 		seen[control] = true
-	_expect(valid, "tutorial checklist has six rows of two leaf controls")
+	_expect(valid, "tutorial checklist has three rows of two leaf controls")
 	return controls.size() if valid else 0
 
 
@@ -532,12 +532,24 @@ func _check_measured_frame_step_baseline() -> void:
 	var exp_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	_report_baseline("EXPLORATION", exp_stats, exp_nodes, checklist_nodes)
 
-	EventBus.encounter_started.emit({})
+	var world_entities := main.get_node(^"World/WorldEntities")
+	var hero := main.get_node(^"World/Characters/Hero") as ExplorationCharacter
+	var hostiles: Array[Dictionary] = world_entities.hostiles()
+	var first_cell: Vector2i = hostiles[0]["cell"]
+	var grid := Pathfinder.get_grid()
+	for direction: Vector2i in [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+		var nearby := first_cell + direction
+		if grid.is_walkable(nearby) and not grid.is_occupied(nearby) and not world_entities._npcs.has(nearby):
+			hero.cell = nearby
+			world_entities._on_step_taken(hero, nearby)
+			break
 	var entered_combat := await _wait_for_player_turn(main)
-	_expect(entered_combat, "encounter_started reaches COMBAT and holds on a player turn")
+	_expect(entered_combat, "the generated encounter reaches COMBAT and holds on a player turn")
 
 	if entered_combat:
 		var combat := main.get_node_or_null(^"Combat")
+		_expect(combat.in_place and Pathfinder.get_grid() == grid,
+			"the fight uses the generated grid with the world still visible")
 		var c_renderer := combat.get_node_or_null(^"GridRenderer") as GridRenderer if combat != null else null
 		var c_overlay := combat.get_node_or_null(^"GridOverlay") as GridOverlay if combat != null else null
 		if c_renderer != null and c_renderer.mesh != null:
