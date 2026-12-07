@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func run() -> void:
-	get_tree().create_timer(5.0).timeout.connect(func() -> void:
+	get_tree().create_timer(15.0).timeout.connect(func() -> void:
 		push_error("World entities contract timed out")
 		get_tree().quit(1)
 	)
@@ -297,13 +297,23 @@ func run() -> void:
 		and not tiles.model.has_occupant(first_hostile)
 		and tiles.model.occupant_at(idle_hostile.cell) == idle_hostile,
 		"in-place fighters replace the exploration bodies while the idle hostile stays on the grid")
+	var first_alert := world_entities._labels[first_hostile] as Label
+	_expect(first_alert.text == world_entities.ALERT_TEXT and first_alert.visible,
+		"aggro shows the ! alert mark over the pulled hostile")
+	await get_tree().create_timer(0.1).timeout
+	_expect(first_alert.text == world_entities.ALERT_TEXT and first_alert.visible,
+		"alert mark stays visible during the alert window")
 	combat._finish(false)
 	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat enters Game Over")
+	_expect(first_alert.text == "Fight" and not first_alert.visible,
+		"defeat restores Fight and hides the alert mark")
 	_expect(hero.visible and follower.visible and first_hostile.visible
 		and tiles.model.occupant_at(original_hero_cell) == hero
 		and tiles.model.occupant_at(original_follower_cell) == follower,
 		"defeat restores the original exploration bodies and cells")
 	main.request_retry()
+	_expect(first_alert.text == "Fight" and not first_alert.visible,
+		"retry keeps Fight restored and hidden")
 	_expect(_fights.size() == 3 and _fights[1] == _fights[2], "retry starts the original encounter")
 	_expect(EncounterData.payload_in_place(_fights[2]) and not hero.visible
 		and not tiles.model.has_occupant(hero) and not tiles.model.has_occupant(first_hostile),
@@ -436,8 +446,383 @@ func run() -> void:
 		and not tiles.model.is_occupied(Vector2i(5, 0)),
 		"arena victory returns to exploration with world grid and camera restored")
 
+	# Corridor encounter closes trailing followers up behind the hero while avoiding the enemy's cell.
+	var corridor := DungeonData.new()
+	corridor.seed_value = 2
+	for x in range(8):
+		corridor.walkable_cells.append(Vector2i(x, 0))
+	corridor.player_spawn = Vector2i(5, 0)
+	corridor.encounter_cells = [Vector2i(7, 0)]
+	corridor.boss_cell = Vector2i(0, 0)
+	GameManager.load_dungeon(corridor)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var rook_body := party_follow.followers[0] as ExplorationCharacter
+	var mira_body := party_follow.followers[1] as ExplorationCharacter
+	rook_body.cell = Vector2i(2, 0)
+	mira_body.cell = Vector2i(1, 0)
+	party_follow.reset_after_combat()
+	_click(input, hero.cell)
+	_click(input, Vector2i(6, 0))
+	await mover.move_finished
+	var expected_corridor_party: Array[Vector2i] = [Vector2i(6, 0), Vector2i(5, 0), Vector2i(4, 0)]
+	_expect(GameManager.is_state(GameManager.State.COMBAT)
+		and _fights[-1].get("party_cells", []) == expected_corridor_party
+		and not _fights[-1].get("party_cells", []).has(Vector2i(7, 0)),
+		"corridor encounter closes trailing followers up next to the hero without touching the enemy cell")
+	combat._finish(true)
+	await get_tree().process_frame
+
+	await _check_round_join(main, world_entities, tiles, input, mover, hero, combat)
+	await _check_round_join_boss(main, world_entities, tiles, input, mover, hero, combat)
+	await _check_round_join_multi_pack_and_alerts(world_entities, tiles, input, mover, hero, combat)
+	await _check_aggro_overlay(world, world_entities, input, mover, hero, combat)
+
 	print("World entities contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
+
+
+func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
+		input: InputController, mover: UnitMover, hero: ExplorationCharacter,
+		combat: Node) -> void:
+	world_entities.aggro_range = 1
+	world_entities.join_range = 2
+	var join_room := DungeonData.new()
+	join_room.seed_value = 3
+	for y in range(3):
+		for x in range(10):
+			join_room.walkable_cells.append(Vector2i(x, y))
+	join_room.player_spawn = Vector2i(1, 1)
+	join_room.encounter_cells = [Vector2i(3, 1), Vector2i(8, 1)]
+	GameManager.load_dungeon(join_room)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_click(input, hero.cell)
+	_click(input, Vector2i(2, 1))
+	await mover.move_finished
+
+	var first_enc := world_entities._encounters[Vector2i(3, 1)] as ExplorationCharacter
+	var second_enc := world_entities._encounters[Vector2i(8, 1)] as ExplorationCharacter
+	var initial_enemy_count: int = combat._enemies.size()
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and combat.in_place and combat.round_number == 1,
+		"round-join check enters in-place round 1")
+	_expect(not first_enc.visible and not tiles.model.has_occupant(first_enc)
+		and second_enc.visible and tiles.model.occupant_at(Vector2i(8, 1)) == second_enc
+		and combat.blocked_cells.has(Vector2i(8, 1)),
+		"round 1 hides only the initial hostile while the idle hostile stays visible, occupied, and blocked")
+	var first_enc_label := world_entities._labels[first_enc] as Label
+	_expect(first_enc_label.text == world_entities.ALERT_TEXT and first_enc_label.visible,
+		"round 1 aggro shows the ! alert mark over the initial hostile")
+	GameManager.request_pause()
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.PAUSE)
+		and world_entities._alert_timers.has(first_enc)
+		and not first_enc_label.visible,
+		"pausing during aggro preserves the alert timer while hiding the label")
+	GameManager.resume_from_pause()
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.COMBAT)
+		and first_enc_label.text == world_entities.ALERT_TEXT and first_enc_label.visible,
+		"resuming from pause restores the active ! alert mark")
+
+	var joined_batches: Array = []
+	var on_joined := func(actors: Array) -> void:
+		joined_batches.append(actors)
+	EventBus.fighters_joined.connect(on_joined)
+	combat.auto_play_party = false
+	combat._party[0].cell = Vector2i(6, 1)
+	await _advance_to_round(combat, 2)
+	EventBus.fighters_joined.disconnect(on_joined)
+
+	_expect(combat.round_number >= 2 and joined_batches.size() == 1
+		and combat._enemies.size() == initial_enemy_count + joined_batches[0].size()
+		and not combat.blocked_cells.has(Vector2i(8, 1)),
+		"round 2 pulls the visible idle hostile into the fight and clears its blocked cell")
+	_expect(not second_enc.visible and not tiles.model.has_occupant(second_enc),
+		"joining mid-fight hides the joined exploration body and removes its world occupancy")
+	var second_enc_label := world_entities._labels[second_enc] as Label
+	_expect(second_enc_label.text == world_entities.ALERT_TEXT and second_enc_label.visible,
+		"round-2 joiner shows the ! alert mark when pulled")
+	await get_tree().create_timer(world_entities.ALERT_DURATION_SEC + 0.1).timeout
+	await get_tree().process_frame
+	_expect(second_enc_label.text == "Fight" and not second_enc_label.visible,
+		"alert mark restores Fight and hides after ALERT_DURATION_SEC")
+
+	combat._finish(false)
+	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat after round-2 join enters Game Over")
+	_expect(first_enc.visible and tiles.model.occupant_at(Vector2i(3, 1)) == first_enc
+		and second_enc.visible and tiles.model.occupant_at(Vector2i(8, 1)) == second_enc,
+		"defeat restores both initial and joined exploration bodies onto the world grid")
+
+	main.request_retry()
+	_expect(GameManager.is_state(GameManager.State.COMBAT)
+		and combat._enemies.size() == initial_enemy_count
+		and not first_enc.visible and not tiles.model.has_occupant(first_enc)
+		and second_enc.visible and tiles.model.occupant_at(Vector2i(8, 1)) == second_enc
+		and combat.blocked_cells.has(Vector2i(8, 1)),
+		"retry re-fights only the initial encounter and leaves the joined hostile idle on the map")
+
+	combat._party[0].cell = Vector2i(6, 1)
+	await _advance_to_round(combat, 2)
+	_expect(combat.round_number >= 2 and combat._enemies.size() > initial_enemy_count
+		and not second_enc.visible and not tiles.model.has_occupant(second_enc)
+		and second_enc_label.text == world_entities.ALERT_TEXT and second_enc_label.visible,
+		"the idle hostile can join again on round 2 after retry and show its ! alert mark")
+
+	combat._finish(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
+		and not world_entities._encounters.has(Vector2i(3, 1))
+		and not world_entities._encounters.has(Vector2i(8, 1))
+		and not tiles.model.is_occupied(Vector2i(3, 1))
+		and not tiles.model.is_occupied(Vector2i(8, 1)),
+		"victory removes both initial and joined hostiles from _encounters and the world grid")
+	world_entities.aggro_range = 1
+	world_entities.join_range = 0
+
+
+func _check_round_join_boss(main: Node, world_entities: Node, tiles: TileController,
+		input: InputController, mover: UnitMover, hero: ExplorationCharacter,
+		combat: Node) -> void:
+	world_entities.aggro_range = 1
+	world_entities.join_range = 2
+	var boss_room := DungeonData.new()
+	boss_room.seed_value = 5
+	for y in range(3):
+		for x in range(10):
+			boss_room.walkable_cells.append(Vector2i(x, y))
+	boss_room.player_spawn = Vector2i(1, 1)
+	boss_room.encounter_cells = [Vector2i(3, 1)]
+	boss_room.boss_cell = Vector2i(8, 1)
+	GameManager.load_dungeon(boss_room)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_click(input, hero.cell)
+	_click(input, Vector2i(2, 1))
+	await mover.move_finished
+
+	var boss_body: ExplorationCharacter = world_entities._boss
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and combat.in_place and not combat._is_boss
+		and boss_body != null and boss_body.visible
+		and tiles.model.occupant_at(Vector2i(8, 1)) == boss_body
+		and combat.blocked_cells.has(Vector2i(8, 1)),
+		"regular fight starts non-boss with the floor boss idle on the grid")
+
+	combat.auto_play_party = false
+	combat._party[0].cell = Vector2i(6, 1)
+	await _advance_to_round(combat, 2)
+	_expect(combat.round_number >= 2 and combat._is_boss
+		and not boss_body.visible and not tiles.model.has_occupant(boss_body)
+		and not combat.blocked_cells.has(Vector2i(8, 1)),
+		"pulling the boss mid-fight promotes _is_boss and suspends the boss body")
+
+	combat._finish(false)
+	_expect(GameManager.is_state(GameManager.State.GAME_OVER)
+		and boss_body.visible and tiles.model.occupant_at(Vector2i(8, 1)) == boss_body,
+		"defeat after mid-fight boss join restores the boss body to the grid")
+
+	main.request_retry()
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and not combat._is_boss
+		and boss_body.visible and tiles.model.occupant_at(Vector2i(8, 1)) == boss_body
+		and combat.blocked_cells.has(Vector2i(8, 1)),
+		"retry restarts the initial non-boss encounter and leaves the boss idle")
+
+	combat._party[0].cell = Vector2i(6, 1)
+	await _advance_to_round(combat, 2)
+	_expect(combat.round_number >= 2 and combat._is_boss and not boss_body.visible,
+		"the boss can rejoin on round 2 after retry and promote _is_boss again")
+
+	combat._finish(true)
+	_expect(GameManager.is_state(GameManager.State.VICTORY),
+		"winning after a mid-fight boss join transitions to Victory")
+	GameManager.change_state(GameManager.State.MAIN_MENU)
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	world_entities.aggro_range = 1
+	world_entities.join_range = 0
+
+
+func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileController,
+		input: InputController, mover: UnitMover, hero: ExplorationCharacter,
+		combat: Node) -> void:
+	world_entities.aggro_range = 1
+	world_entities.join_range = 1
+	var adjacent_room := DungeonData.new()
+	adjacent_room.seed_value = 6
+	for y in range(3):
+		for x in range(5):
+			adjacent_room.walkable_cells.append(Vector2i(x, y))
+	adjacent_room.player_spawn = Vector2i(0, 1)
+	adjacent_room.encounter_cells = [Vector2i(2, 1), Vector2i(3, 1)]
+	GameManager.load_dungeon(adjacent_room)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_click(input, hero.cell)
+	_click(input, Vector2i(1, 1))
+	await mover.move_finished
+	await get_tree().process_frame
+	var enc_a := world_entities._encounters[Vector2i(2, 1)] as ExplorationCharacter
+	var enc_b := world_entities._encounters[Vector2i(3, 1)] as ExplorationCharacter
+	var label_a := world_entities._labels[enc_a] as Label
+	var label_b := world_entities._labels[enc_b] as Label
+	_expect(label_a.visible and label_b.visible
+		and label_a.text == world_entities.ALERT_TEXT and label_b.text == world_entities.ALERT_TEXT
+		and not label_a.get_rect().intersects(label_b.get_rect()),
+		"adjacent pulled hostiles place non-overlapping ! alert marks")
+	combat._finish(true)
+	await get_tree().process_frame
+
+	world_entities.aggro_range = 1
+	world_entities.join_range = 0
+	var spill_corridor := DungeonData.new()
+	spill_corridor.seed_value = 7
+	for x in range(7):
+		spill_corridor.walkable_cells.append(Vector2i(x, 0))
+	spill_corridor.player_spawn = Vector2i(2, 0)
+	spill_corridor.encounter_cells = [Vector2i(4, 0), Vector2i(6, 0)]
+	GameManager.load_dungeon(spill_corridor)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var follow := world_entities.party_follow as PartyFollow
+	if follow.followers.size() >= 2:
+		(follow.followers[0] as ExplorationCharacter).cell = Vector2i(1, 0)
+		(follow.followers[1] as ExplorationCharacter).cell = Vector2i(0, 0)
+		follow.reset_after_combat()
+
+	var lead_body := world_entities._encounters[Vector2i(4, 0)] as ExplorationCharacter
+	var pack_body := world_entities._encounters[Vector2i(6, 0)] as ExplorationCharacter
+	var multi_pack := EncounterData.spitter_pack()
+	for record in world_entities._hostiles:
+		if record.get("body") == lead_body:
+			record["spec"] = EncounterData.slime_default()
+		elif record.get("body") == pack_body:
+			record["spec"] = multi_pack
+
+	_click(input, hero.cell)
+	_click(input, Vector2i(3, 0))
+	await mover.move_finished
+
+	var used_ids_before: Dictionary = world_entities._used_enemy_ids.duplicate()
+	world_entities.join_range = 2
+	var blocked_cells_arg: Array[Vector2i] = [Vector2i(5, 0), Vector2i(3, 0), Vector2i(2, 0)]
+	var blocked_pull: Array[Dictionary] = world_entities.pull_round_joiners(blocked_cells_arg)
+	_expect(blocked_pull.is_empty()
+		and pack_body.visible
+		and tiles.model.occupant_at(Vector2i(6, 0)) == pack_body
+		and not world_entities._joined_group.has(pack_body)
+		and not world_entities._alert_timers.has(pack_body)
+		and world_entities._used_enemy_ids == used_ids_before,
+		"multi-enemy round joiner rolls back cleanly without mutating body or occupancy when fits == false")
+
+	var open_cells_arg: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
+	var spilled_pull: Array[Dictionary] = world_entities.pull_round_joiners(open_cells_arg)
+	var spilled_cells: Array[Vector2i] = []
+	for entry in spilled_pull:
+		spilled_cells.append(entry["cell"])
+	_expect(spilled_pull.size() == multi_pack.enemies.size()
+		and spilled_cells == [Vector2i(6, 0), Vector2i(5, 0)]
+		and not pack_body.visible
+		and not tiles.model.has_occupant(pack_body)
+		and world_entities._joined_group.has(pack_body),
+		"multi-enemy round joiner spills extra members onto adjacent walkable cells when space fits")
+
+	combat._finish(true)
+	await get_tree().process_frame
+	world_entities.aggro_range = 1
+	world_entities.join_range = 0
+
+
+func _advance_to_round(combat: Node, target_round: int) -> void:
+	for _tick in 80:
+		if combat.round_number >= target_round or not GameManager.is_state(GameManager.State.COMBAT):
+			return
+		if combat.current_actor != null and combat.current_actor.is_player_side:
+			combat.end_turn()
+		await get_tree().create_timer(0.05).timeout
+
+
+func _check_aggro_overlay(world: Node, world_entities: Node,
+		input: InputController, mover: UnitMover, hero: ExplorationCharacter,
+		combat: Node) -> void:
+	var aggro_overlay := world.get_node_or_null("GridOverlay") as GridOverlay
+	_expect(aggro_overlay != null and not world_entities.aggro_overlay_enabled and aggro_overlay.mesh == null,
+		"aggro overlay is off by default with no mesh")
+
+	var room := DungeonData.new()
+	room.seed_value = 4
+	for y in range(3):
+		for x in range(5):
+			if x == 2 and y < 2:
+				continue
+			room.walkable_cells.append(Vector2i(x, y))
+	room.player_spawn = Vector2i(0, 0)
+	room.encounter_cells = [Vector2i(4, 1)]
+	world_entities.aggro_range = 2
+	world_entities.join_range = 1
+	GameManager.load_dungeon(room)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_press_f9()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var aggro_cells := aggro_overlay.layer_cells(world_entities.AGGRO_OVERLAY_LAYER)
+	var join_cells := aggro_overlay.layer_cells(world_entities.JOIN_OVERLAY_LAYER)
+	_expect(world_entities.aggro_overlay_enabled and aggro_overlay.mesh != null,
+		"pressing F9 enables the aggro overlay and builds its mesh")
+	_expect(aggro_cells.has(Vector2i(0, 0)) and aggro_cells.has(Vector2i(1, 0))
+		and aggro_cells.has(Vector2i(0, 1)) and aggro_cells.has(Vector2i(1, 1))
+		and aggro_cells.has(Vector2i(0, 2)) and not aggro_cells.has(Vector2i(1, 2)),
+		"aggro_range layer covers clear-sight cells within aggro_range")
+	_expect(join_cells.has(Vector2i(4, 1)) and join_cells.has(Vector2i(3, 1))
+		and join_cells.has(Vector2i(4, 0)) and join_cells.has(Vector2i(4, 2)),
+		"join_range layer marks walkable cells within join_range around idle hostiles")
+
+	_click(input, hero.cell)
+	_click(input, Vector2i(1, 0))
+	await mover.move_finished
+	await get_tree().process_frame
+	var moved_aggro_cells := aggro_overlay.layer_cells(world_entities.AGGRO_OVERLAY_LAYER)
+	_expect(hero.cell == Vector2i(1, 0)
+		and moved_aggro_cells.has(Vector2i(1, 2))
+		and not moved_aggro_cells.has(Vector2i(2, 0))
+		and not moved_aggro_cells.has(Vector2i(3, 0)),
+		"aggro_range layer updates on hero steps and respects wall occlusion")
+
+	_click(input, Vector2i(3, 2))
+	await mover.move_finished
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.COMBAT)
+		and aggro_overlay.mesh == null
+		and not aggro_overlay.has_layer(world_entities.AGGRO_OVERLAY_LAYER)
+		and not aggro_overlay.has_layer(world_entities.JOIN_OVERLAY_LAYER),
+		"leaving EXPLORATION for COMBAT clears the aggro overlay")
+
+	combat._finish(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION) and aggro_overlay.mesh != null,
+		"returning to EXPLORATION restores the enabled aggro overlay")
+
+	_press_f9()
+	await get_tree().process_frame
+	_expect(not world_entities.aggro_overlay_enabled and aggro_overlay.mesh == null,
+		"pressing F9 again disables and clears the aggro overlay")
+	world_entities.aggro_range = 1
+	world_entities.join_range = 0
+
+
+func _press_f9() -> void:
+	for pressed: bool in [true, false]:
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_F9
+		key.pressed = pressed
+		Input.parse_input_event(key)
 
 
 func _check_edge_tags(world_entities: Node, hero: ExplorationCharacter,

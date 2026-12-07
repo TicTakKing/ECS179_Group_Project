@@ -14,6 +14,7 @@ const ANIMATION_WAIT_CAP_SEC := 6.0
 const ADD_REACH := 3
 
 signal _player_turn_ended
+signal round_started(round_number: int)
 
 ## For the combat UI's initiative bar icons (Macie: done / in progress / not started).
 enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
@@ -54,6 +55,8 @@ var _pending_adds: Dictionary[Character, Dictionary] = {}
 var _pending_forms: Dictionary[Character, Array] = {}
 ## The party's own cells for an in-place fight, aligned with `PartyManager.members`. Empty otherwise.
 var _party_cells: Array[Vector2i] = []
+## Whether this fight includes the floor boss (promoted if a boss joins mid-fight).
+var _is_boss: bool = false
 
 
 func _ready() -> void:
@@ -65,6 +68,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		push_warning("CombatManager: battle already running")
 		return
 
+	_is_boss = bool(encounter_data.get("is_boss", false))
 	_adopt_placement(encounter_data)
 	PartyManager.take_snapshot()
 	_clear_fighters()
@@ -80,23 +84,22 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_manual_mode_requested = false
 	_battle_id += 1
 	var battle := _battle_id
-	var is_boss := bool(encounter_data.get("is_boss", false))
 	print(
 		"[Combat] start | party=%d enemies=%d boss=%s"
-		% [_party.size(), _enemies.size(), is_boss]
+		% [_party.size(), _enemies.size(), _is_boss]
 	)
 
 	while _running and battle == _battle_id:
 		if _living_count(_enemies) == 0:
-			_finish(true, is_boss)
+			_finish(true, _is_boss)
 			return
 		if _living_count(_party) == 0:
-			_finish(false, is_boss)
+			_finish(false, _is_boss)
 			return
 
 		var actor: Character = _queue.next_actor()
 		if actor == null:
-			_finish(false, is_boss)
+			_finish(false, _is_boss)
 			return
 
 		_track_round(actor)
@@ -300,10 +303,12 @@ func _candidates(ability: AbilityData) -> Array[Character]:
 ## A fighter earlier in the order than the last one means the order wrapped: a new round.
 func _track_round(actor: Character) -> void:
 	var position: int = _queue.position_of(actor)
-	if position <= _last_position:
+	var wrapped := position <= _last_position
+	_last_position = position
+	if wrapped:
 		round_number += 1
 		_done_this_round.clear()
-	_last_position = position
+		round_started.emit(round_number)
 
 
 func end_turn() -> void:
@@ -358,6 +363,7 @@ func _on_state_changed(new_state: int) -> void:
 	# PAUSE keeps the fight alive; it resumes on unpause.
 	if new_state not in [GameManager.State.COMBAT, GameManager.State.PAUSE] and _running:
 		_running = false
+		_is_boss = false
 		_release_manual_turn()
 		_clear_fighters()
 
@@ -368,14 +374,16 @@ func _take_turn(actor: Character) -> void:
 	AIPortScript.build_turn(actor, foes, allies).execute_all()
 
 
-func _finish(won: bool, was_boss: bool = false) -> void:
+func _finish(won: bool, was_boss: Variant = null) -> void:
+	var boss_fight := _is_boss if was_boss == null else bool(was_boss)
 	_running = false
-	print("[Combat] end | won=%s boss=%s" % [won, was_boss])
+	_is_boss = false
+	print("[Combat] end | won=%s boss=%s" % [won, boss_fight])
 	EventBus.combat_ended.emit(won)
 	_clear_fighters()
 	if won:
 		PartyManager.heal_party_after_combat()
-		if was_boss:
+		if boss_fight:
 			GameManager.declare_victory()
 		else:
 			GameManager.change_state(GameManager.State.EXPLORATION)
@@ -433,17 +441,42 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 	var col := 0
 	for spec in specs:
 		var actor := _spawn_enemy(spec, _enemy_cell(spec, col))
-		if spec.has("adds"):
-			_pending_adds[actor] = {
-				"at": float(spec.get("adds_at", 0.5)),
-				"enemies": spec["adds"],
-				"backup": spec.get("backup", []),
-			}
-		if spec.has("phases"):
-			var forms: Array = spec["phases"].duplicate()
-			forms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["below"] > b["below"])
-			_pending_forms[actor] = forms
+		_register_enemy_hooks(actor, spec)
 		col += 1
+
+
+func _register_enemy_hooks(actor: Character, spec: Dictionary) -> void:
+	if spec.has("adds"):
+		_pending_adds[actor] = {
+			"at": float(spec.get("adds_at", 0.5)),
+			"enemies": spec["adds"],
+			"backup": spec.get("backup", []),
+		}
+	if spec.has("phases"):
+		var forms: Array = spec["phases"].duplicate()
+		forms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["below"] > b["below"])
+		_pending_forms[actor] = forms
+
+
+## Spawns mid-fight enemies on their cells, slots them into the turn queue, and announces them.
+func join(specs_with_cells: Array) -> Array[Character]:
+	var joined: Array[Character] = []
+	for entry: Dictionary in specs_with_cells:
+		var spec: Dictionary = entry["spec"]
+		var cell: Vector2i = entry["cell"]
+		if bool(entry.get("is_boss", false)) or bool(spec.get("is_boss", false)):
+			_is_boss = true
+		blocked_cells.erase(cell)
+		var actor := _spawn_enemy(spec, cell)
+		_register_enemy_hooks(actor, spec)
+		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
+		# Positions after the slot shift by one, so the round tracker's last position moves with them
+		if _queue.add(actor) <= _last_position:
+			_last_position += 1
+		joined.append(actor)
+	if not joined.is_empty():
+		EventBus.fighters_joined.emit(joined)
+	return joined
 
 
 func _spawn_enemy(spec: Dictionary, cell: Vector2i) -> Character:
@@ -476,20 +509,17 @@ func _call_adds() -> void:
 		# With every NPC recruited, the boss calls generic backup instead, so a full party still has a fight
 		if left_behind == 0:
 			specs.append_array(call["backup"])
-		var joined: Array[Character] = []
+		var entries: Array = []
+		var taken := {}
 		for spec: Dictionary in specs:
-			var cell: Variant = _free_cell_near(caller.cell)
+			var cell: Variant = _free_cell_near(caller.cell, taken)
 			if cell == null:
 				break
-			var add := _spawn_enemy(spec, cell)
-			add.initiative = randi_range(1, 20) + add.data.stats.dexterity
-			# Positions after the slot shift by one, so the round tracker's last position moves with them
-			if _queue.add(add) <= _last_position:
-				_last_position += 1
-			joined.append(add)
+			taken[cell] = true
+			entries.append({"spec": spec, "cell": cell})
+		var joined := join(entries)
 		if not joined.is_empty():
 			print("[Combat] %s calls %d adds" % [caller.name, joined.size()])
-			EventBus.fighters_joined.emit(joined)
 
 
 ## Moves any enemy whose HP has dropped past a phase threshold into that phase's form, once per threshold
@@ -527,9 +557,9 @@ func _recruited(spec: Dictionary) -> bool:
 ## Nearest walkable cell to center that no fighter stands or lies on, within ADD_REACH steps, null if none
 ## `blocked_cells` counts as taken too, so an in-place fight never calls an add onto an NPC
 ## or onto a hostile that stayed out of it
-func _free_cell_near(center: Vector2i) -> Variant:
+func _free_cell_near(center: Vector2i, extra_taken: Dictionary = {}) -> Variant:
 	# Every fighter's cell, knocked out or not, since a downed body still lies where it fell
-	var taken := {}
+	var taken := extra_taken.duplicate()
 	for fighter in _all_combatants():
 		if is_instance_valid(fighter):
 			taken[fighter.cell] = true

@@ -161,12 +161,13 @@ flowchart TB
     subgraph world["World: levels/world.tscn"]
       TC["TileController<br/>owns the world GridModel"]
       GR["GridRenderer<br/>batched tiles with a shared surface atlas, torches and sky"]
+      WGO["GridOverlay<br/>F9 debug aggro and join range overlay"]
       DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
       UM["UnitMover<br/>bounded exploration walks after hero selection"]
-      PFW["PartyFollow<br/>followers trail Hero and reset after in-dungeon combat"]
-      WE["WorldEntities<br/>spawn placement, dialogue and cell-aware line-of-sight encounters"]
+      PFW["PartyFollow<br/>followers trail Hero, close up via close_up_cells() for in-place fights, and reset after combat"]
+      WE["WorldEntities<br/>spawn placement, dialogue, line-of-sight encounters, alert marks and round joiners"]
       GUIDE["EncounterGuidance<br/>tutorial checklist, first-fight arrows and floor-exit marker"]
       DL["DungeonLoader / WFCProcessor<br/>generates floors and spaces optional recruits by walking distance"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
@@ -174,7 +175,7 @@ flowchart TB
     end
 
     subgraph fight["Combat: combat/combat.tscn"]
-      CM["CombatManager<br/>turns, budgets, animation pacing, win/lose"]
+      CM["CombatManager<br/>turns, budgets, round_started / join(), animation pacing, win/lose"]
       TQ["TurnQueue"]
       CQ["CommandQueue<br/>Move / Ability / Wait"]
       AIP["AIPort → ai_controller"]
@@ -215,7 +216,11 @@ flowchart TB
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
   WE -->|"places recruits and markers, swaps bodies during combat"| CHS
+  WE -->|"shows aggro_range and join_range in EXPLORATION"| WGO
   MAIN -->|"begin_in_place_combat() and end_in_place_combat()"| WE
+  CM -->|"round_started"| MAIN
+  MAIN -->|"pull_round_joiners() on round 2+"| WE
+  MAIN -->|"join() mid-fight hostiles"| CM
   WE -->|"updates tutorial, first-fight trail and floor-exit guidance"| GUIDE
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
@@ -224,6 +229,7 @@ flowchart TB
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
   IN -->|"confirm_pressed on the title screen"| MEN
+  IN -->|"aggro_overlay_toggle_requested"| WE
   IN -->|"day_night_preview_requested"| DNC
   DNC -->|"updates sun angle and ambient light"| WL
   DNC -->|"updates arena light, disabled for in-dungeon combat"| CL
@@ -250,7 +256,10 @@ flowchart TB
   CUR -->|"EventBus.cell_clicked(cell, info)"| WE["WorldEntities"]
   WE -->|"request_talk(npc_id)"| DR["DialogueRunner"]
   UM -->|"step_taken(unit, cell)"| WE
-  WE -->|"find_group() on a hero step"| AGGRO["AggroQuery"]
+  IN -->|"aggro_overlay_toggle_requested"| WE
+  WE -->|"shows aggro_range and join_range in EXPLORATION"| WGO["World GridOverlay"]
+  WE -->|"find_group() / find_joiners() for aggro and round joiners"| AGGRO["AggroQuery"]
+  WE -->|"close_up_cells() before in-place combat"| PFW2["PartyFollow"]
   WE -->|"start_boss_encounter(payload)"| GM["GameManager"]
   WE -->|"encounter_started with party, enemy and blocker cells"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
@@ -268,7 +277,10 @@ flowchart TB
   HIT --> CVS
   EB --> CA["CombatAnimator<br/>step tweens, attack anims"]
   CA -->|"play(walk / attack / idle), face()"| CVS["CharacterVisuals"]
-  CM -->|"turn_started<br/>combat_state_changed"| EB
+  CM -->|"turn_started<br/>combat_state_changed<br/>fighters_joined"| EB
+  CM -->|"round_started"| MAIN["Main"]
+  MAIN -->|"pull_round_joiners()"| WE
+  MAIN -->|"join()"| CM
   EB --> HUD
   EB --> CV
   HUD -->|"ability_armed_changed"| CV
@@ -309,7 +321,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `a86eefd` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `1444ea0` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -400,7 +412,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
 [`AGENTS.md`](AGENTS.md) for the area split.
 
 - [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd):
-  mouse, keyboard, and gamepad intents, named locks, and d-pad cell cursor stepping
+  mouse, keyboard, and gamepad intents, named locks, dev-key signals (`F6`-`F9`), and d-pad
+  cell cursor stepping
 - [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd): click a
   unit, click a cell, and it walks there
 - [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd): orthographic
@@ -459,8 +472,11 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
   and connects world clicks and movement to dialogue and combat. Selecting Estragon unlocks
   tutorial movement. Players can talk to or recruit allies at their own pace.
-  Line-of-sight encounters use the dungeon grid, camera and lights. On victory the party
-  regroups at the hero’s last combat cell.
+  Line-of-sight encounters close trailing allies up via `PartyFollow.close_up_cells()`, run
+  on the dungeon grid with its camera and lights, flash `"!"` alert marks over pulled or
+  round-2+ joining enemies (`CombatManager.round_started` / `join()`), and expose an `F9`
+  aggro/join range overlay on `World/GridOverlay`. On victory the party regroups at the
+  hero’s last combat cell.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 

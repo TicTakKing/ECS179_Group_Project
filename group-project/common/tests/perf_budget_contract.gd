@@ -23,7 +23,8 @@ const TARGET_FPS: int = 60
 const FRAME_BUDGET_MS: float = 16.67
 const MAX_GRID_RENDERER_SURFACES: int = 1
 const MAX_GRID_OVERLAY_SURFACES: int = 1
-const MAX_WORLD_SCENE_NODES: int = 33
+# Includes World/GridOverlay added for #191 Part 1 (up from 33).
+const MAX_WORLD_SCENE_NODES: int = 34
 const MAX_COMBAT_SCENE_NODES: int = 33
 # One fixture batch for each of the two grids that can be resident together, plus the
 # generated floor's markers. Measured at 260 in COMBAT on BENCHMARK_SEED, which is the

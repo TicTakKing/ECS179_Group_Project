@@ -51,6 +51,8 @@ func _ready() -> void:
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)
+	if combat != null and combat.has_signal(&"round_started"):
+		combat.round_started.connect(_on_combat_round_started)
 	_apply_state(GameManager.current_state)
 	print(
 		"[Main] boot OK | state=%s | party=%s"
@@ -77,6 +79,14 @@ func _on_encounter_started(encounter_data: Dictionary) -> void:
 		_world_entities.begin_in_place_combat()
 	if combat.has_method("start_battle"):
 		combat.start_battle(encounter_data)
+
+
+func _on_combat_round_started(_round_number: int) -> void:
+	if not _encounter_in_place or _world_entities == null or combat == null or not combat.in_place:
+		return
+	var join_entries: Array = _world_entities.pull_round_joiners(combat.fighter_cells())
+	if not join_entries.is_empty():
+		combat.join(join_entries)
 
 
 func _on_combat_ended(won: bool) -> void:
