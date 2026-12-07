@@ -39,11 +39,6 @@ theme/custom="res://ui/theme/game_theme.tres"
 
 [importer_defaults]
 
-; Every pixel-art texture in the project, set once rather than per file. A single sheet
-; imported with filtering on, or reimported VRAM-compressed once it reaches a 3D scene,
-; visibly smears against everything else -- which already happened to the 150 old-prison
-; sheets and had to be patched by hand. `detect_3d/compress_to=0` is the part that is not
-; the Godot default and the part that bites.
 texture={
 "compress/mode": 0,
 "compress/normal_map": 0,
@@ -51,8 +46,6 @@ texture={
 "mipmaps/generate": false,
 "process/fix_alpha_border": true
 }
-; A pixel font has exactly one correct size and whole multiples of it. Antialiasing,
-; hinting and subpixel positioning each put it between pixels; MSDF rebuilds it as curves.
 font_data_dynamic={
 "antialiasing": 0,
 "generate_mipmaps": false,

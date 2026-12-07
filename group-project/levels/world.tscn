@@ -1,36 +1,41 @@
 [gd_scene format=3 uid="uid://b018wjslgodn2"]
 
 [ext_resource type="Script" uid="uid://dq3ax5lpps1ei" path="res://levels/camera_rig.gd" id="1_camera"]
-[ext_resource type="Script" path="res://levels/grid/grid_renderer.gd" id="2_grid"]
-[ext_resource type="Script" path="res://levels/grid/tile_controller.gd" id="5_tiles"]
-[ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
-[ext_resource type="Script" path="res://levels/unit_mover.gd" id="7_mover"]
-[ext_resource type="Script" path="res://levels/party_follow.gd" id="8_follow"]
-[ext_resource type="Script" path="res://entities/exploration_character.gd" id="3_exploration_character"]
+[ext_resource type="Script" uid="uid://ca1pnuh50g3hc" path="res://levels/grid/grid_renderer.gd" id="2_grid"]
+[ext_resource type="Script" uid="uid://cfqhet62c10yt" path="res://entities/exploration_character.gd" id="3_exploration_character"]
+[ext_resource type="Script" uid="uid://dby8gmudp6uol" path="res://levels/grid/tile_controller.gd" id="5_tiles"]
+[ext_resource type="Script" uid="uid://oln0if4u5lx8" path="res://levels/grid/cell_cursor.gd" id="6_cursor"]
+[ext_resource type="Script" uid="uid://i8vqqqryccdk" path="res://levels/unit_mover.gd" id="7_mover"]
+[ext_resource type="Script" uid="uid://dj3bdglten5ox" path="res://levels/party_follow.gd" id="8_follow"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
-[ext_resource type="Script" path="res://levels/world_entities.gd" id="10_entities"]
-[ext_resource type="Script" path="res://levels/dungeon/dungeon_loader.gd" id="11_dungeon"]
-[ext_resource type="Script" path="res://levels/dungeon/wfc_processor.gd" id="12_wfc"]
-[ext_resource type="Image" path="res://levels/dungeon/generation_template.exr" id="13_template"]
-[ext_resource type="Image" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
-[ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="15_backdrop"]
+[ext_resource type="Script" uid="uid://3xmxi72vbovc" path="res://levels/world_entities.gd" id="10_entities"]
+[ext_resource type="Script" uid="uid://byjcy0apourf4" path="res://levels/dungeon/dungeon_loader.gd" id="11_dungeon"]
+[ext_resource type="Script" uid="uid://xu6e2iapi54n" path="res://levels/dungeon/wfc_processor.gd" id="12_wfc"]
+[ext_resource type="Image" uid="uid://mo5163d6cbpb" path="res://levels/dungeon/generation_template.exr" id="13_template"]
+[ext_resource type="Image" uid="uid://c341q2tcyuj7o" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
+[ext_resource type="Shader" uid="uid://c6d3ubkc6vj7a" path="res://levels/grid/dungeon_backdrop.gdshader" id="15_backdrop"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
+render_priority = 0
+shader = ExtResource("15_backdrop")
+shader_parameter/day_horizon = Color(0.96, 0.7, 0.7, 1)
+shader_parameter/day_blue = Color(0.26, 0.56, 0.84, 1)
+shader_parameter/twilight_orange = Color(0.99, 0.49, 0.28, 1)
+shader_parameter/twilight_pink = Color(0.85, 0.41, 0.62, 1)
+shader_parameter/twilight_blue = Color(0.2, 0.27, 0.58, 1)
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_backdrop"]
 size = Vector2(1, 1)
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
-shader = ExtResource("15_backdrop")
-
 [node name="World" type="Node3D" unique_id=653338918]
 
-[node name="WorldLighting" type="WorldEnvironment" parent="." unique_id=3198472600]
+[node name="WorldLighting" type="WorldEnvironment" parent="." unique_id=-1096494696]
 environment = ExtResource("9_environment")
 
-[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472601]
-rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=-1096494695]
+transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 0, 0)
 shadow_enabled = true
 shadow_bias = 0.03
-shadow_normal_bias = 2.0
 directional_shadow_mode = 0
 directional_shadow_max_distance = 64.0
 
@@ -42,10 +47,10 @@ script = ExtResource("1_camera")
 [node name="GridRenderer" type="MeshInstance3D" parent="." unique_id=1900100201]
 script = ExtResource("2_grid")
 
-[node name="DungeonBackdrop" type="MeshInstance3D" parent="GridRenderer"]
+[node name="DungeonBackdrop" type="MeshInstance3D" parent="GridRenderer" unique_id=1035800780]
+material_override = SubResource("ShaderMaterial_backdrop")
 cast_shadow = 0
 mesh = SubResource("PlaneMesh_backdrop")
-material_override = SubResource("ShaderMaterial_backdrop")
 
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
 
@@ -65,17 +70,17 @@ art = 4
 animation = &"idle_left"
 cell = Vector2i(14, 4)
 
-[node name="TileController" type="Node" parent="." node_paths=PackedStringArray("renderer", "characters") unique_id=137734500]
+[node name="TileController" type="Node" parent="." unique_id=137734500 node_paths=PackedStringArray("renderer", "characters")]
 script = ExtResource("5_tiles")
 renderer = NodePath("../GridRenderer")
 characters = NodePath("../Characters")
 
-[node name="CellCursor" type="Node" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734501]
+[node name="CellCursor" type="Node" parent="." unique_id=137734501 node_paths=PackedStringArray("tile_controller")]
 script = ExtResource("6_cursor")
 tile_controller = NodePath("../TileController")
 active_state = 1
 
-[node name="WorldEntities" type="Node" parent="." node_paths=PackedStringArray("tiles", "hero", "placeholder_follower", "placeholder_enemy", "mover", "party_follow")]
+[node name="WorldEntities" type="Node" parent="." unique_id=322142581 node_paths=PackedStringArray("tiles", "hero", "placeholder_follower", "placeholder_enemy", "mover", "party_follow")]
 script = ExtResource("10_entities")
 tiles = NodePath("../TileController")
 hero = NodePath("../Characters/Hero")
@@ -84,24 +89,23 @@ placeholder_enemy = NodePath("../Characters/Enemy")
 mover = NodePath("../UnitMover")
 party_follow = NodePath("../PartyFollow")
 
-[node name="UnitMover" type="Node3D" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734502]
+[node name="UnitMover" type="Node3D" parent="." unique_id=137734502 node_paths=PackedStringArray("tile_controller")]
 script = ExtResource("7_mover")
 seconds_per_step = 0.15
 tile_controller = NodePath("../TileController")
 
-[node name="PartyFollow" type="Node" parent="." node_paths=PackedStringArray("mover", "leader", "followers")]
+[node name="PartyFollow" type="Node" parent="." unique_id=2026331290 node_paths=PackedStringArray("mover", "leader", "followers")]
 script = ExtResource("8_follow")
 mover = NodePath("../UnitMover")
 leader = NodePath("../Characters/Hero")
 followers = [NodePath("../Characters/Follower")]
 
-[node name="DungeonLoader" type="Node" parent="."]
+[node name="DungeonLoader" type="Node" parent="." unique_id=758278720]
 script = ExtResource("11_dungeon")
 template = ExtResource("13_template")
 color_palette = ExtResource("14_palette")
-feature_seed = 6
-map_width = 48
-map_height = 48
+map_width = 34
+map_height = 34
 
-[node name="WFCProcessor" type="Node" parent="DungeonLoader"]
+[node name="WFCProcessor" type="Node" parent="DungeonLoader" unique_id=1870677138]
 script = ExtResource("12_wfc")

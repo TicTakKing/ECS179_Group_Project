@@ -85,6 +85,8 @@ func _on_state_changed(state: int) -> void:
 
 func _apply_lighting() -> void:
 	var phase := elapsed / CYCLE_SECONDS
+	# mess with the phase to give a briefer daylight period
+	phase -= cos(phase * TAU) / TAU
 	var sun_height := sin(phase * TAU)
 	var daylight := 0.5 + 0.5 * sun_height
 	var color_position := phase * 4.0
