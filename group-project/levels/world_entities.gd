@@ -34,6 +34,8 @@ var _last_ally_availability: Dictionary[Vector2i, bool] = {}
 var _tutorial_selected := false
 var _tutorial_complete := false
 var _tutorial_available := false
+var _tutorial_rotated := false
+var _tutorial_zoomed := false
 
 
 func _ready() -> void:
@@ -56,6 +58,10 @@ func _ready() -> void:
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.party_changed.connect(_update_tutorial)
 	mover.selection_changed.connect(_on_selection_changed)
+	var rig := get_parent().get_node_or_null(^"CameraRig") as CameraRig
+	if rig != null:
+		rig.yaw_landed.connect(_on_tutorial_rotation)
+		rig.zoom_changed.connect(_on_tutorial_zoom)
 	# Placement runs before PartyFollow resets on a new grid. For a walking step,
 	# let it begin the followers' same-step movement before an encounter takes over.
 	_connect_step_listener.call_deferred()
@@ -82,6 +88,25 @@ func _update_tutorial() -> void:
 		_tutorial_complete = true
 	mover.tutorial_movement_locked = _tutorial_available and not _tutorial_complete
 	_guidance_dirty = true
+
+
+func _on_tutorial_rotation(_yaw: int) -> void:
+	if GameManager.is_state(GameManager.State.EXPLORATION) and not _tutorial_rotated:
+		_tutorial_rotated = true
+		_guidance_dirty = true
+
+
+func _on_tutorial_zoom(_zoom: float) -> void:
+	if GameManager.is_state(GameManager.State.EXPLORATION) and not _tutorial_zoomed:
+		_tutorial_zoomed = true
+		_guidance_dirty = true
+
+
+func _tutorial_checklist() -> Array[bool]:
+	if not _tutorial_available or _intro_fight_started:
+		return []
+	return [_tutorial_selected, _party_has(&"rook"), _party_has(&"mira"),
+		_party_has(&"vella"), _tutorial_rotated, _tutorial_zoomed]
 
 
 func _check_tutorial_availability() -> void:
@@ -188,13 +213,9 @@ func _ally_availability() -> Dictionary[Vector2i, bool]:
 func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 	var hero_selected := mover.selected() == hero
 	var all_recruited := TUTORIAL_ALLIES.all(_party_has)
+	var checklist := _tutorial_checklist()
 	if mover.tutorial_movement_locked:
-		var steps := PackedStringArray()
-		if not _tutorial_selected:
-			steps.append("Select %s (You)." % PartyManager.HERO.display_name)
-		if not all_recruited:
-			steps.append("Talk to nearby adventurers.\nRecruit Rook, Mira, and Vella to move.")
-		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps))
+		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "", checklist)
 		return
 	if not hero_selected or not all_recruited:
 		var steps := PackedStringArray()
@@ -202,7 +223,7 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 			steps.append("Select %s (You) to follow the trail." % PartyManager.HERO.display_name)
 		if not all_recruited and not _npcs.is_empty():
 			steps.append("Talk to nearby adventurers.\nInvite all three to join to reveal the trail.")
-		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps))
+		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps), checklist)
 		return
 	var passable_allies: Dictionary[Vector2i, bool] = {}
 	for cell in ally_availability:
@@ -237,7 +258,7 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 		if best_route.is_empty():
 			best_route = Pathfinder.find_path(hero.cell, _exit_cell, {}, passable_allies)
 		best_name = "Exit to Floor 2"
-	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending)
+	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending, "", checklist)
 
 
 func _install_preview() -> void:

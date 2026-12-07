@@ -7,6 +7,8 @@ const GOLD := Color("#f6cf79")
 const SHADOW := Color("#212033")
 const TRAIL_SHADER := preload("res://common/shaders/grid_overlay.gdshader")
 const LIFT := GridOverlay.LIFT
+const CHECKLIST_ICON_SIZE := 14.0
+const CHECKLIST_GAP := 4.0
 
 var route: Array[Vector2i] = []
 var _panel: Panel
@@ -17,6 +19,11 @@ var _exit_label: Label
 var _ground: MeshInstance3D
 var _characters: Node3D
 var _party_hud: PartyHud
+var _check_labels: Array[Label] = []
+var _check_icons: Array[TextureRect] = []
+var _checklist: Array[bool] = []
+var _done_icon := AtlasTexture.new()
+var _waiting_icon := AtlasTexture.new()
 
 
 func _ready() -> void:
@@ -40,6 +47,32 @@ func _ready() -> void:
 	_instructions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_panel.add_child(_instructions)
+	_done_icon.atlas = TurnOrderBar.SHEET
+	_done_icon.region = TurnOrderBar.DONE_REGION
+	_waiting_icon.atlas = TurnOrderBar.SHEET
+	_waiting_icon.region = TurnOrderBar.WAITING_REGION
+	var steps := [
+		"Select %s (You)." % PartyManager.HERO.display_name,
+		"Talk to Rook and recruit him.",
+		"Talk to Mira and recruit her.",
+		"Talk to Vella and recruit her.",
+		"Press Q or E to rotate.",
+		"Scroll to zoom.",
+	]
+	for step in steps:
+		var icon := TextureRect.new()
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.size = Vector2.ONE * CHECKLIST_ICON_SIZE
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel.add_child(icon)
+		_check_icons.append(icon)
+		var label := Label.new()
+		label.text = step
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel.add_child(label)
+		_check_labels.append(label)
 	_exit_label = Label.new()
 	_exit_label.text = "Exit to Floor 2"
 	_exit_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -51,20 +84,25 @@ func _ready() -> void:
 
 func update_route(
 	path: Array[Vector2i], target_name: String, exit_cell := Vector2i(-1, -1),
-	loading := false, setup_hint := "",
+	loading := false, setup_hint := "", checklist: Array[bool] = [],
 ) -> void:
 	var ground_changed := route != path or _exit_cell != exit_cell
 	route = path
 	_exit_cell = exit_cell
 	if ground_changed:
 		_rebuild_ground()
-	_panel.visible = loading or not setup_hint.is_empty() or not route.is_empty() or _exit_cell.x >= 0
+	var visible_checklist: Array[bool] = [] if loading else checklist
+	if visible_checklist != _checklist:
+		_checklist = visible_checklist.duplicate()
+		_instruction_width = 0.0
+	_panel.visible = (loading or not setup_hint.is_empty() or not route.is_empty()
+		or _exit_cell.x >= 0 or not _checklist.is_empty())
 	visible = _panel.visible
 	var instructions := ""
 	var hero_name: String = PartyManager.HERO.display_name
 	if loading:
 		instructions = "Generating Floor 2..."
-	elif route.is_empty() and _exit_cell.x >= 0 and setup_hint.is_empty():
+	elif route.is_empty() and _exit_cell.x >= 0 and setup_hint.is_empty() and _checklist.is_empty():
 		instructions = "Move %s onto Exit to Floor 2." % hero_name
 	elif target_name == "Exit to Floor 2":
 		instructions = "Follow the arrows with %s.\nStep onto Exit to Floor 2." % hero_name
@@ -72,7 +110,7 @@ func update_route(
 		instructions = "Follow the arrows with %s.\nStep onto %s to fight." % [hero_name, target_name]
 	if not setup_hint.is_empty() and not loading:
 		instructions = setup_hint if instructions.is_empty() else setup_hint + "\n" + instructions
-	if _panel.visible and not loading:
+	if _panel.visible and not loading and _checklist.is_empty():
 		instructions += "\nPress Q or E to rotate the camera."
 		instructions += "\nScroll to zoom in or out."
 	_size_instructions(instructions)
@@ -138,16 +176,42 @@ func _size_instructions(text: String) -> void:
 	_instruction_width = width
 	# Set a definite line width before breaking the text. A wrapping Label in a
 	# PanelContainer can size itself from a zero-width first layout pass.
-	_instructions.position = style.get_offset()
+	var offset := style.get_offset()
+	var y := offset.y
+	for i in range(_check_labels.size()):
+		var show_step := i < _checklist.size()
+		var icon := _check_icons[i]
+		var label := _check_labels[i]
+		icon.visible = show_step
+		label.visible = show_step
+		if not show_step:
+			continue
+		icon.texture = _done_icon if _checklist[i] else _waiting_icon
+		var indent := CHECKLIST_ICON_SIZE + CHECKLIST_GAP
+		label.position = Vector2(offset.x + indent, y)
+		label.size.x = maxf(1.0, width - indent)
+		label.size.y = _text_height(label)
+		icon.position = Vector2(offset.x, y + maxf(0.0, (_line_height(label) - CHECKLIST_ICON_SIZE) * 0.5))
+		y += maxf(CHECKLIST_ICON_SIZE, label.size.y)
+	if not _checklist.is_empty() and not text.is_empty():
+		y += CHECKLIST_GAP
+	_instructions.position = Vector2(offset.x, y)
 	_instructions.size.x = width
 	_instructions.text = text
-	var font := _instructions.get_theme_font(&"font")
-	var font_size := _instructions.get_theme_font_size(&"font_size")
-	var lines := _instructions.get_line_count()
-	var line_spacing := _instructions.get_theme_constant(&"line_spacing")
-	var height := lines * font.get_height(font_size) + maxi(0, lines - 1) * line_spacing
-	_instructions.size = Vector2(width, ceilf(height))
-	_panel.size = _instructions.size + padding
+	_instructions.visible = not text.is_empty()
+	_instructions.size = Vector2(width, _text_height(_instructions))
+	var footer_height := _instructions.size.y if _instructions.visible else 0.0
+	_panel.size = Vector2(width + padding.x, y - offset.y + footer_height + padding.y)
+
+
+func _line_height(label: Label) -> float:
+	return label.get_theme_font(&"font").get_height(label.get_theme_font_size(&"font_size"))
+
+
+func _text_height(label: Label) -> float:
+	var lines := label.get_line_count()
+	return ceilf(lines * _line_height(label)
+		+ maxi(0, lines - 1) * label.get_theme_constant(&"line_spacing"))
 
 
 func _update_ground_visibility() -> void:

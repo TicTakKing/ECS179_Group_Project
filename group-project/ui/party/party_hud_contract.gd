@@ -318,9 +318,15 @@ func _check_narrow_guidance() -> void:
 	var label: Label = guidance._instructions
 	var panel: Panel = guidance._panel
 	var client := Rect2(Vector2.ZERO, Vector2(viewport.size))
-	_expect(label.get_line_count() > 2 and label.get_visible_line_count() == label.get_line_count()
-		and client.encloses(panel.get_global_rect()),
-		"narrow startup keeps visible tutorial text and its panel inside the viewport")
+	var visible_rows := 0
+	var all_rows_fit := true
+	for row: Label in guidance._check_labels:
+		if row.is_visible_in_tree():
+			visible_rows += 1
+			all_rows_fit = (all_rows_fit and row.get_visible_line_count() == row.get_line_count()
+				and panel.get_global_rect().encloses(row.get_global_rect()))
+	_expect(visible_rows == 6 and all_rows_fit and client.encloses(panel.get_global_rect()),
+		"narrow startup keeps all tutorial checklist rows inside the panel and viewport")
 	var starting_height := panel.size.y
 	var route: Array[Vector2i] = [Vector2i.ZERO, Vector2i.RIGHT]
 	guidance.update_route(route, "Fight")

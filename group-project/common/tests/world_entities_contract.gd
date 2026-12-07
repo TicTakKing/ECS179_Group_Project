@@ -35,17 +35,33 @@ func run() -> void:
 	await get_tree().process_frame
 	var guidance := world_entities.get_node(^"EncounterGuidance")
 	var hero_name := PartyManager.HERO.display_name
-	_expect(guidance.visible and guidance._instructions.text.contains("Talk to nearby adventurers.")
-		and guidance._instructions.text.contains("Select %s" % hero_name)
+	var unchecked: Array[bool] = [false, false, false, false, false, false]
+	_expect(guidance.visible and guidance._checklist == unchecked
+		and guidance._check_labels[0].text.contains("Select %s" % hero_name)
 		and guidance.route.is_empty(),
 		"the opening objective shows both prerequisites and hides the route")
-	_expect(guidance._instructions.text.contains("Press Q or E to rotate the camera."),
-		"the opening objective teaches the camera rotation keys")
+	_expect(guidance._check_labels[4].text.contains("Q or E")
+		and guidance._check_icons[0].texture.region == TurnOrderBar.WAITING_REGION,
+		"the opening checklist teaches rotation and uses the waiting icon from combat art")
 	_click(input, hero.cell)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(mover.selected() == hero and guidance.route.is_empty(),
 		"selecting the hero without all three recruits keeps the trail hidden")
+	_expect(guidance._checklist[0] and guidance._check_icons[0].texture.region == TurnOrderBar.DONE_REGION,
+		"selecting the hero checks off the task with the existing artwork")
+	var rig := world.get_node("CameraRig") as CameraRig
+	var original_yaw := rig.yaw_steps
+	var original_zoom := rig.zoom
+	input.camera_zoom_requested.emit(-1)
+	input.camera_rotate_requested.emit(1)
+	await rig.yaw_landed
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(guidance._checklist[4] and guidance._checklist[5] and mover.tutorial_movement_locked,
+		"actual camera rotation and zoom complete optional tasks without unlocking movement")
+	rig.yaw_steps = original_yaw
+	rig.zoom = original_zoom
 	var start_cell := hero.cell
 	var locked_destination := start_cell + Vector2i.DOWN
 	_expect(tiles.model.is_walkable(locked_destination), "the movement-lock fixture can normally be entered")
@@ -91,12 +107,25 @@ func run() -> void:
 	dialogue.choose_recruit()
 	_expect(PartyManager.members.size() == 2, "recruitment adds Rook to the party")
 	_expect(party_follow.followers.size() == 2, "recruited Rook follows the hero")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(guidance._checklist[1] and not guidance._checklist[2] and not guidance._checklist[3],
+		"recruiting Rook checks off only his row")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "recruited Rook no longer triggers dialogue")
 	_click(input, Vector2i(13, 6))
 	dialogue.choose_recruit()
 	_expect(party_follow.followers.size() == 3, "recruited Mira follows the hero")
 	_check_class_art(party_follow.followers[-1], "healer")
+	# Complete the visible checklist on the opening floor without adding an extra
+	# follower body to the narrow authored fixture that follows.
+	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(guidance._checklist.size() == 6 and guidance._checklist.all(func(done: bool) -> bool: return done),
+		"the completed checklist remains visible next to the first fight instructions")
+	PartyManager.members.pop_back()
+	EventBus.party_changed.emit()
 
 	var partial := DungeonData.new()
 	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
