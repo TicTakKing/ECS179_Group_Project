@@ -273,6 +273,7 @@ static func update_occluder_texture(existing: ImageTexture, grid: GridModel) -> 
 static func default_torches_for(grid: GridModel) -> Dictionary:
 	var pos_radius: Array[Vector4] = []
 	var color_energy: Array[Vector4] = []
+	var mount_directions: Array[Vector2i] = []
 	if grid == null or not grid.rect.has_area():
 		return _pack_torches(pos_radius, color_energy)
 
@@ -295,7 +296,7 @@ static func default_torches_for(grid: GridModel) -> Dictionary:
 					floor_center.z - float(dir.y) * (IsoMetrics.CELL * 0.25)
 				)
 				var score: int = 2 if dir == Vector2i(0, 1) else 1
-				candidates.append({"pos": mount, "score": score})
+				candidates.append({"pos": mount, "score": score, "direction": dir})
 
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a["score"]) > int(b["score"])
@@ -310,6 +311,7 @@ static func default_torches_for(grid: GridModel) -> Dictionary:
 			chosen.append(pos)
 			pos_radius.append(Vector4(pos.x, pos.y, pos.z, DEFAULT_TORCH_RADIUS))
 			color_energy.append(Vector4(linear_color.r, linear_color.g, linear_color.b, DEFAULT_TORCH_ENERGY))
+			mount_directions.append(item["direction"])
 
 	if chosen.is_empty():
 		var r: Rect2i = grid.rect
@@ -331,8 +333,11 @@ static func default_torches_for(grid: GridModel) -> Dictionary:
 				chosen.append(pos)
 				pos_radius.append(Vector4(pos.x, pos.y, pos.z, DEFAULT_COMBAT_RADIUS))
 				color_energy.append(Vector4(linear_color.r, linear_color.g, linear_color.b, DEFAULT_COMBAT_ENERGY))
+				mount_directions.append(Vector2i.ZERO)
 
-	return _pack_torches(pos_radius, color_energy)
+	var packed := _pack_torches(pos_radius, color_energy)
+	packed["mount_directions"] = mount_directions
+	return packed
 
 
 static func _is_spaced_apart(candidate: Vector3, existing: Array[Vector3], min_dist: float) -> bool:

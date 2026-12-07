@@ -2,7 +2,7 @@
 ## 1) `export_presets.cfg` excludes test suites (`tests/*`, `*/tests/*`) and markdown docs
 ##    (`*.md`), and none of those excluded files are runtime dependencies of `main.tscn`,
 ##    `world.tscn`, or `combat.tscn`.
-## 2) `GridRenderer` and `GridOverlay` stay single-mesh (`MeshInstance3D` with 0 children and
+## 2) Terrain, torch fixtures, and overlays are batched (each `MeshInstance3D` has
 ##    <= 1 surface) rather than spawning per-cell nodes, and scene node counts stay within
 ##    budget.
 ## 3) Logan's runtime view/movement scripts do not call `load()`, `ResourceLoader.load()`,
@@ -23,9 +23,10 @@ const TARGET_FPS: int = 60
 const FRAME_BUDGET_MS: float = 16.67
 const MAX_GRID_RENDERER_SURFACES: int = 1
 const MAX_GRID_OVERLAY_SURFACES: int = 1
-const MAX_WORLD_SCENE_NODES: int = 32
-const MAX_COMBAT_SCENE_NODES: int = 32
-const MAX_LIVE_NODE_COUNT: int = 250
+const MAX_WORLD_SCENE_NODES: int = 33
+const MAX_COMBAT_SCENE_NODES: int = 33
+# One fixture batch for each of the two grids that can be resident together.
+const MAX_LIVE_NODE_COUNT: int = 252
 ## Godot's 3D renderer does not batch: each visible mesh surface is one draw call, and sprites
 ## cannot be merged because `hit_flash` and the sheet `albedo` are per-material uniforms. So
 ## the sprite cost is one draw per sprite, plus up to one more for its shadow pass, plus the
@@ -264,8 +265,10 @@ func _check_single_mesh_and_scene_budgets() -> void:
 		_expect(renderer != null, "world.tscn has GridRenderer (MeshInstance3D)")
 		if renderer != null:
 			_expect(
-				renderer.get_child_count() == 0,
-				"world GridRenderer has 0 child nodes (single mesh, not per-cell)"
+				renderer.get_child_count() == 2
+				and renderer.get_node_or_null(^"DungeonBackdrop") is MeshInstance3D
+				and _is_fixture_batch(renderer),
+				"world GridRenderer has only its backdrop and one torch batch"
 			)
 			_expect(renderer.mesh != null, "world GridRenderer built a mesh")
 			if renderer.mesh != null:
@@ -329,8 +332,8 @@ func _check_single_mesh_and_scene_budgets() -> void:
 			overlay.rebuild()
 
 			_expect(
-				renderer.get_child_count() == 0,
-				"combat GridRenderer has 0 child nodes"
+				renderer.get_child_count() == 1 and _is_fixture_batch(renderer),
+				"combat GridRenderer has only one torch batch"
 			)
 			_expect(renderer.mesh != null, "combat GridRenderer built a mesh")
 			if renderer.mesh != null:
@@ -357,6 +360,12 @@ func _check_single_mesh_and_scene_budgets() -> void:
 
 	if Pathfinder.get_grid() != saved_grid:
 		EventBus.grid_ready.emit(saved_grid)
+
+
+func _is_fixture_batch(renderer: GridRenderer) -> bool:
+	var fixtures := renderer.get_node_or_null(^"TorchFixtures") as MeshInstance3D
+	return fixtures != null and fixtures.get_child_count() == 0 \
+		and (fixtures.mesh == null or fixtures.mesh.get_surface_count() == 1)
 
 
 func _count_subtree_nodes(root: Node) -> int:

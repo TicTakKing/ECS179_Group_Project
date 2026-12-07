@@ -42,6 +42,7 @@ var model: GridModel:
 var _rebuild_queued: bool = false
 var _occluder_tex: ImageTexture = null
 var _torches: Dictionary = {}
+var _torch_fixtures: MeshInstance3D
 
 
 func _enter_tree() -> void:
@@ -93,6 +94,8 @@ func _refresh_lighting_uniforms(rebuild_grid_data: bool) -> void:
 	if mat == null:
 		return
 	if model == null:
+		if _torch_fixtures != null:
+			_torch_fixtures.mesh = null
 		ShaderLighting.apply_uniforms(
 			mat,
 			_occluder_tex,
@@ -104,10 +107,16 @@ func _refresh_lighting_uniforms(rebuild_grid_data: bool) -> void:
 		return
 	if rebuild_grid_data or _torches.is_empty():
 		_occluder_tex = ShaderLighting.update_occluder_texture(_occluder_tex, model)
-		_torches = ShaderLighting.default_torches_for(model)
+		var torches := ShaderLighting.default_torches_for(model)
+		if _torches != torches or _torch_fixtures == null:
+			_rebuild_torch_fixtures(torches)
+		_torches = torches
 	if model == ShaderLighting.active_grid() and ShaderLighting.has_custom_torches():
+		# Overrides are light probes without authored fixture positions.
+		_torch_fixtures.hide()
 		ShaderLighting.apply_to(mat)
 		return
+	_torch_fixtures.visible = _torch_fixtures.mesh != null
 	ShaderLighting.apply_uniforms(
 		mat,
 		_occluder_tex,
@@ -116,6 +125,15 @@ func _refresh_lighting_uniforms(rebuild_grid_data: bool) -> void:
 		ShaderLighting.get_march_quality(),
 		ShaderLighting.get_fog_torch_boost()
 	)
+
+
+func _rebuild_torch_fixtures(torches: Dictionary) -> void:
+	if _torch_fixtures == null:
+		_torch_fixtures = MeshInstance3D.new()
+		_torch_fixtures.name = &"TorchFixtures"
+		_torch_fixtures.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_torch_fixtures)
+	_torch_fixtures.mesh = TorchFixture.build_batch(torches)
 
 
 ## Many cells often change at once (a door row opening, a whole map swapping in), so one

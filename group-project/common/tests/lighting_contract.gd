@@ -298,6 +298,14 @@ func _check_scene_wiring() -> void:
 		int(world_mat.get_shader_parameter(&"torch_count")) > 0,
 		"world GridRenderer receives non-zero torch_count"
 	)
+	_check_fixture_batch(world_renderer, world_mat)
+	var world_fixtures := world_renderer.get_node(^"TorchFixtures") as MeshInstance3D
+	var batch_mesh := world_fixtures.mesh
+	world_renderer.rebuild()
+	_expect(
+		world_renderer.get_node(^"TorchFixtures") == world_fixtures and world_fixtures.mesh == batch_mesh,
+		"an unchanged grid rebuild reuses its fixture batch and mesh"
+	)
 	_expect(
 		probe_mat != null and probe_mat.get_shader_parameter(&"occluder_tex") is ImageTexture
 		and int(probe_mat.get_shader_parameter(&"torch_count")) > 0,
@@ -321,6 +329,7 @@ func _check_scene_wiring() -> void:
 	await get_tree().process_frame
 
 	var combat_mat := combat_renderer.material_override as ShaderMaterial
+	_check_fixture_batch(combat_renderer, combat_mat)
 	var combat_tex := combat_mat.get_shader_parameter(&"occluder_tex") as ImageTexture if combat_mat != null else null
 	var world_tex_after := world_mat.get_shader_parameter(&"occluder_tex") as ImageTexture
 	_expect(
@@ -347,6 +356,7 @@ func _check_scene_wiring() -> void:
 	var had_wall := tiles.model.terrain_at(probe_cell) == TileType.Id.WALL
 	ShaderLighting.set_grid(tiles.model)
 	ShaderLighting.set_torches([Vector4(1.0, 0.85, 1.0, 5.0)], [Vector4(1.0, 0.5, 0.2, 1.0)])
+	_expect(not world_fixtures.visible, "temporary custom lights hide authored fixtures")
 	tiles.model.set_terrain(probe_cell, TileType.Id.FLOOR if had_wall else TileType.Id.WALL)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -356,6 +366,8 @@ func _check_scene_wiring() -> void:
 		"GridModel.cell_changed updates active occluder_tex even while custom torches are set"
 	)
 	ShaderLighting.clear_custom_torches()
+	_expect(world_fixtures.visible, "clearing custom lights restores authored fixtures")
+	_check_fixture_batch(world_renderer, world_mat)
 	var after_clear_tex := (world_mat.get_shader_parameter(&"occluder_tex") as ImageTexture).get_image()
 	_expect(
 		roundi(after_clear_tex.get_pixel(probe_cell.x, probe_cell.y).r * 255.0) == (0 if had_wall else 255),
@@ -576,6 +588,27 @@ func _check_multi_light_clamp() -> void:
 
 	vp.queue_free()
 	await get_tree().process_frame
+
+
+func _check_fixture_batch(renderer: GridRenderer, mat: ShaderMaterial) -> void:
+	var fixtures := renderer.get_node_or_null(^"TorchFixtures") as MeshInstance3D
+	_expect(fixtures != null and fixtures.mesh != null and fixtures.mesh.get_surface_count() == 1,
+		"GridRenderer uses one batched surface for all torch fixtures")
+	if fixtures == null or fixtures.mesh == null:
+		return
+	var geometry := fixtures.mesh.surface_get_arrays(0)
+	var positions: PackedVector3Array = geometry[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = geometry[Mesh.ARRAY_COLOR]
+	var lights: Array[Vector4] = mat.get_shader_parameter(&"torch_pos_radius")
+	for i in int(mat.get_shader_parameter(&"torch_count")):
+		var light := lights[i]
+		var source := Vector3(light.x, light.y, light.z)
+		var found := false
+		for j in positions.size():
+			if colors[j].a > 0.9 and positions[j].distance_to(source) < 0.23:
+				found = true
+				break
+		_expect(found, "shader light %d has an emissive 3D flame at its source" % i)
 
 
 func _check_torch_wall_occlusion() -> void:
