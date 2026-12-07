@@ -91,7 +91,10 @@ func update_route(
 	_exit_cell = exit_cell
 	if ground_changed:
 		_rebuild_ground()
-	var visible_checklist: Array[bool] = [] if loading else checklist
+	# Typed on both paths, since an untyped [] from a ternary fails the Array[bool] assignment
+	var visible_checklist: Array[bool] = []
+	if not loading:
+		visible_checklist = checklist
 	if visible_checklist != _checklist:
 		_checklist = visible_checklist.duplicate()
 		_instruction_width = 0.0

@@ -109,6 +109,11 @@ func run() -> void:
 	_expect(world_entities._npcs.has(Vector2i(11, 6)) and world_entities._met.has(&"rook")
 		and guidance._checklist[1] and not guidance._checklist[2],
 		"meeting Rook checks his row whatever was chosen, and an unfinished fight keeps him on the map")
+	# Loading the next floor hides the checklist, which once stopped the update partway with an untyped empty list
+	var no_route: Array[Vector2i] = []
+	var checked: Array[bool] = [true, false]
+	guidance.update_route(no_route, "", Vector2i(1, 1), true, "", checked)
+	_expect(guidance._checklist.is_empty() and guidance.visible, "a floor that is loading hides the checklist cleanly")
 	# The counts below start from the first fight after the tutorial
 	_fights.clear()
 	_click(input, Vector2i(11, 6))
