@@ -342,6 +342,21 @@ character art. The CraftPix licence files point to the publisher's terms at
   project. The font carries the same CraftPix licence line:
   [`fonts/LICENSE.txt`](group-project/ui/assets/fonts/LICENSE.txt)
 
+## External music
+
+One track per game state in [`group-project/audio/music/`](group-project/audio/music/),
+cut into seamless loops and levelled to the same loudness. Which section of which song each
+file is, and every license, is in
+[`audio/music/CREDITS.md`](group-project/audio/music/CREDITS.md).
+
+- Music by AdhesiveWombat (<https://soundcloud.com/adhesivewombat>): title screen ("Just a
+  Bit of Skyrim"), exploration ("Perception"), victory ("Kelp"). Free for non-commercial
+  games with credit.
+- "Underclocked" (fights) and "A Night Of Dizzy Spells" (boss) by Eric Skiff, from
+  *Resistor Anthems*, CC BY 3.0 (<https://ericskiff.com/music/>).
+- "Game Over - Diamond Dust" by NBJDLukasAbsolute, CC0
+  (<https://opengameart.org/content/game-over-diamond-dust>).
+
 ## Generative AI
 
 Parts of this project were written with an AI coding assistant. The submission guide asks
