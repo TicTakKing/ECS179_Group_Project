@@ -796,8 +796,8 @@ System Interrelations owns how the systems connect: [#48](https://github.com/Tic
 <!-- ROSTER: settled 2026-12-05 from `git shortlog -sne --all`. Six people, six sections,
      and every one of them now has commits of their own: Logan Hillyer, Coen King (who
      commits under two identities -- TicTakKing's noreply address for web merges and
-     coenking3134@gmail.com locally), vijitdua, Dominic (authoring as "Dominic A"
-     <dominic.aks01@gmail.com>; DommyMM is the account the Kanban board uses),
+     a personal address locally), vijitdua, Dominic (authoring as "Dominic A";
+     DommyMM is the account the Kanban board uses),
      alxmiller0145 and mogarducdavis. The last two were the ones in doubt and are no
      longer: Alex has 14 commits on origin/Alex going back to 2026-10-26, Macie 10 on
      origin/Macie.
