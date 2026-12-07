@@ -1030,6 +1030,9 @@ func _check_autoplay() -> void:
 		return
 	var button := _hud.get_node("Autoplay") as Button
 	_expect(button.is_visible_in_tree() and button.text == "Auto: off", "a new fight starts with manual party turns")
+	var bar_panel := _hud.get_node("TurnOrder") as Control
+	_expect(button.get_global_rect().position.y >= bar_panel.get_global_rect().end.y,
+		"the Auto button sits below the turn order bar, so a full bar never runs under it")
 	var ai_turns: Array[Character] = []
 	var stop_on_ai_turn := func(actor: Character) -> void:
 		if actor.is_player_side and _combat.auto_play_party:
