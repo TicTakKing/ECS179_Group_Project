@@ -21,8 +21,11 @@ func _ready() -> void:
 	var dawn_ambient := world_environment.environment.ambient_light_color
 	var dawn_fog := world_environment.environment.fog_light_color
 	var can_read_shader_globals := DisplayServer.get_name() != "headless"
-	_expect(ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_height"),
-		"the sky backdrop receives a shared sun height")
+	_expect(ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_height")
+		and ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_direction")
+		and ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_light")
+		and ProjectSettings.has_setting("shader_globals/dungeon_sky_ambient"),
+		"the sky backdrop receives the shared phase, key light and ambient tint")
 	await get_tree().process_frame
 	_expect(is_zero_approx(cycle.elapsed), "title screen holds the dawn phase")
 	_expect(GameManager.change_state(GameManager.State.EXPLORATION), "run enters exploration")
@@ -40,6 +43,7 @@ func _ready() -> void:
 		"noon moves the sun and changes color temperature")
 	if can_read_shader_globals:
 		_expect(is_equal_approx(_sky_sun_height(), 1.0), "noon sets the backdrop to full daylight")
+		_check_sky_light(world_light, world_environment.environment)
 	_expect(GameManager.change_state(GameManager.State.COMBAT), "exploration enters combat")
 	_expect(is_equal_approx(cycle.elapsed, 60.0), "combat starts at the same phase")
 	cycle._process(120.0)
@@ -62,6 +66,7 @@ func _ready() -> void:
 		"projected actors and spatial materials share fog parameters")
 	if can_read_shader_globals:
 		_expect(is_equal_approx(_sky_sun_height(), -1.0), "midnight sets the backdrop to its star field")
+		_check_sky_light(world_light, world_environment.environment)
 		var tint := night_fog.srgb_to_linear()
 		var night_haze: Variant = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
 		_expect(night_haze is Vector4 and night_haze.is_equal_approx(
@@ -114,6 +119,20 @@ func _ready() -> void:
 
 func _sky_sun_height() -> float:
 	return float(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SKY_SUN_HEIGHT_PARAMETER))
+
+
+func _check_sky_light(light: DirectionalLight3D, environment: Environment) -> void:
+	var direction: Vector3 = RenderingServer.global_shader_parameter_get(
+		CYCLE_SCRIPT.SKY_SUN_DIRECTION_PARAMETER)
+	var key: Vector4 = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SKY_SUN_LIGHT_PARAMETER)
+	var ambient: Vector3 = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SKY_AMBIENT_PARAMETER)
+	var linear_key := light.light_color.srgb_to_linear()
+	var linear_ambient := environment.ambient_light_color.srgb_to_linear()
+	_expect(direction.is_equal_approx(light.global_basis.z.normalized()),
+		"the sky glow points toward the same directional light source")
+	_expect(key.is_equal_approx(Vector4(linear_key.r, linear_key.g, linear_key.b, light.light_energy))
+		and ambient.is_equal_approx(Vector3(linear_ambient.r, linear_ambient.g, linear_ambient.b)),
+		"the backdrop uses the same key and ambient colors as the dungeon")
 
 
 func _check_fog_range(main: Node) -> void:

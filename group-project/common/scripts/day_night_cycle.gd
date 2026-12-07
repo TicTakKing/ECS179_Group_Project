@@ -7,6 +7,9 @@ const LIGHT_UPDATE_SECONDS := 0.15
 const FOG_COLOR_PARAMETER := &"dungeon_fog_color"
 const FOG_RANGE_PARAMETER := &"dungeon_fog_range"
 const SKY_SUN_HEIGHT_PARAMETER := &"dungeon_sky_sun_height"
+const SKY_SUN_DIRECTION_PARAMETER := &"dungeon_sky_sun_direction"
+const SKY_SUN_LIGHT_PARAMETER := &"dungeon_sky_sun_light"
+const SKY_AMBIENT_PARAMETER := &"dungeon_sky_ambient"
 
 # RGB temperatures apply with the Compatibility renderer's default (nonphysical) lights.
 const LIGHT_COLORS := [
@@ -49,6 +52,9 @@ func _exit_tree() -> void:
 		RenderingServer.global_shader_parameter_set(FOG_COLOR_PARAMETER, Vector4.ZERO)
 		RenderingServer.global_shader_parameter_set(FOG_RANGE_PARAMETER, Vector2(0.0, 1.0))
 		RenderingServer.global_shader_parameter_set(SKY_SUN_HEIGHT_PARAMETER, 0.0)
+		RenderingServer.global_shader_parameter_set(SKY_SUN_DIRECTION_PARAMETER, Vector3.UP)
+		RenderingServer.global_shader_parameter_set(SKY_SUN_LIGHT_PARAMETER, Vector4.ZERO)
+		RenderingServer.global_shader_parameter_set(SKY_AMBIENT_PARAMETER, Vector3.ONE)
 		_fog_owner = null
 
 
@@ -96,6 +102,15 @@ func _apply_lighting() -> void:
 		TWILIGHT_FOG, twilight * twilight)
 	if _fog_owner == self:
 		RenderingServer.global_shader_parameter_set(SKY_SUN_HEIGHT_PARAMETER, sun_height)
+		# Directional lights emit along -Z, so +Z points toward the source.
+		RenderingServer.global_shader_parameter_set(
+			SKY_SUN_DIRECTION_PARAMETER, world_light.global_basis.z.normalized())
+		var sun_color := world_light.light_color.srgb_to_linear()
+		RenderingServer.global_shader_parameter_set(SKY_SUN_LIGHT_PARAMETER,
+			Vector4(sun_color.r, sun_color.g, sun_color.b, world_light.light_energy))
+		var ambient_color := _environment.ambient_light_color.srgb_to_linear()
+		RenderingServer.global_shader_parameter_set(SKY_AMBIENT_PARAMETER,
+			Vector3(ambient_color.r, ambient_color.g, ambient_color.b))
 		var haze := _environment.fog_light_color.srgb_to_linear()
 		var amount := far_fog_opacity if _environment.fog_enabled else 0.0
 		RenderingServer.global_shader_parameter_set(
