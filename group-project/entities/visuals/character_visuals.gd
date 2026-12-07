@@ -24,7 +24,12 @@ const PHASE_STEPS: int = 64
 
 ## Defaults to idle_down
 var state: StringName = &"idle"
+## The way the character faces on the grid, named as it reads with the camera unturned.
+## The clip played is the row that shows this direction through the current camera, so
+## a fighter keeps facing its target when the view turns (#203).
 var facing: StringName = &"down"
+## The sheet row actually playing: `facing` turned through the camera.
+var _shown_facing: StringName = &"down"
 var _character: Character
 
 var _last_hp: int = -1
@@ -43,9 +48,10 @@ func play(new_state: StringName, new_facing: StringName = facing) -> void:
 	facing = new_facing
 	if not is_node_ready():
 		return # _ready() plays whatever was asked for before the scene was in the tree.
-	var wanted := find(state, facing)
+	_shown_facing = shown_facing()
+	var wanted := find(state, _shown_facing)
 	if wanted.is_empty():
-		wanted = anim_name(state, facing)
+		wanted = anim_name(state, _shown_facing)
 		push_warning("%s has no animation '%s'" % [owner_name(), wanted])
 		# Anyone awaiting this one-shot must not hang. Deferred, because the caller
 		# starts awaiting only after play() returns.
@@ -67,13 +73,39 @@ func face(direction: Vector2i) -> void:
 	play(state, FACING.get(direction, facing))
 
 
+## The sheet row that shows `facing` through the camera drawing this character.
+func shown_facing() -> StringName:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	return IsoMetrics.screen_facing(facing, camera)
+
+
+func _process(_delta: float) -> void:
+	# A camera turn changes which row shows the same facing. Only looping poses follow it:
+	# a one-shot keeps the row it started in, because `play_and_wait` is waiting on that
+	# clip's name, and the idle it falls back to picks up the new row.
+	if state in ONE_SHOTS or state == &"death":
+		return
+	var turned := shown_facing()
+	if turned == _shown_facing:
+		return
+	var wanted := find(state, turned)
+	if wanted.is_empty():
+		return
+	var position_s := player.current_animation_position if player.is_playing() else 0.0
+	_shown_facing = turned
+	var animation := player.get_animation(wanted)
+	_apply_sheet(animation)
+	player.play(wanted)
+	player.seek(fmod(position_s, maxf(animation.length, 0.001)), true)
+
+
 ## For combat: plays a one-shot and returns when that animation ends.
 ## `await visuals.play_and_wait(&"attack")`
 func play_and_wait(new_state: StringName) -> void:
 	play(new_state)
-	var wanted := find(new_state, facing)
+	var wanted := find(new_state, _shown_facing)
 	if wanted.is_empty():
-		wanted = anim_name(new_state, facing)
+		wanted = anim_name(new_state, _shown_facing)
 	while true:
 		var finished: StringName = await animation_finished
 		if finished == wanted:

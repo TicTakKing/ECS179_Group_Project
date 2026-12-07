@@ -39,6 +39,10 @@ static var _frames_by_art: Dictionary[Art, SpriteFrames] = {}
 
 @export var art: Art = Art.ARCHER
 @export var artwork_scale: float = 1.0
+## The pose and the way the unit faces on the grid, named as they read with the camera
+## unturned: `walk_down` is a walk toward +y. The sprite plays whichever row of the sheet
+## shows that direction through the current camera, so after a quarter turn a `walk_down`
+## unit plays `walk_right` and still looks like it is walking toward +y (#203).
 @export var animation: StringName = &"idle_down":
 	set(value):
 		animation = value
@@ -60,6 +64,8 @@ var frames: SpriteFrames:
 		return _frames_by_art[art]
 
 var _sprite: AnimatedSprite2D
+## The clip actually on the sprite: `animation` turned through the camera.
+var _shown: StringName = &""
 var _measurable_art := false
 var _terrain: TileController
 var _occlusion: ShaderMaterial
@@ -112,6 +118,9 @@ func _update_projection() -> void:
 	var pixel_scale := viewport_size.x / (camera.size * IsoMetrics.PX_PER_UNIT)
 	_sprite.position = foot.round()
 	_sprite.scale = Vector2.ONE * pixel_scale * artwork_scale
+	# A camera turn changes which row shows the unit's facing, standing still included.
+	if not _measurable_art and _shown_clip(camera) != _shown:
+		_turn_row(camera)
 	var camera_transform := camera.get_camera_transform()
 	_occlusion.set_shader_parameter(&"fog_depth",
 		camera_transform.basis.z.normalized().dot(camera_transform.origin - global_position))
@@ -148,13 +157,43 @@ func _update_occlusion(camera: Camera3D, foot: Vector2, pixel_scale: float) -> v
 
 
 func _play() -> void:
-	if not _sprite.sprite_frames.has_animation(animation):
+	var clip := _shown_clip(_camera())
+	if not _sprite.sprite_frames.has_animation(clip):
 		return
-	_sprite.play(animation)
-	var frame_count := _sprite.sprite_frames.get_frame_count(animation)
+	_sprite.play(clip)
+	_shown = clip
+	var frame_count := _sprite.sprite_frames.get_frame_count(clip)
 	if frame_count > 1:
 		var phase := absi((cell.x * 73856093) ^ (cell.y * 19349663))
 		_sprite.set_frame_and_progress(phase % frame_count, 0.0)
+
+
+## Swaps to the row the camera now shows, at the same point in the cycle, so a turn reads
+## as the view moving rather than the unit restarting its animation.
+func _turn_row(camera: Camera3D) -> void:
+	var clip := _shown_clip(camera)
+	if not _sprite.sprite_frames.has_animation(clip):
+		return
+	var frame := _sprite.frame
+	var progress := _sprite.frame_progress
+	_sprite.play(clip)
+	_shown = clip
+	_sprite.set_frame_and_progress(frame % _sprite.sprite_frames.get_frame_count(clip), progress)
+
+
+## `animation` with its grid facing turned into the sheet row `camera` sees it as.
+func _shown_clip(camera: Camera3D) -> StringName:
+	var pose_and_facing := String(animation)
+	var split := pose_and_facing.rfind("_")
+	if split < 0:
+		return animation
+	var facing := StringName(pose_and_facing.substr(split + 1))
+	return StringName(pose_and_facing.substr(0, split + 1)
+		+ String(IsoMetrics.screen_facing(facing, camera)))
+
+
+func _camera() -> Camera3D:
+	return get_viewport().get_camera_3d() if is_inside_tree() else null
 
 
 func use_measurable_art() -> void:

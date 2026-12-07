@@ -84,6 +84,11 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
   tile pitch, 32px sprite bounds, and 32px riser walls (`common/tests/camera_contract.tscn`
   — `--headless` checks the rig and skips frame readback cleanly; run without `--headless`
   to check rendered pixels).
+- [x] Facing follows the camera (#203): at each of the four yaw steps, an exploration unit
+  walking each grid direction plays the sheet row for the way that walk points on screen, a
+  unit standing still swaps rows as the view turns, and a combat `CharacterVisuals` does the
+  same. The expected row is read off the camera projection, not off
+  `IsoMetrics.screen_direction`. Covered by `common/tests/camera_contract.tscn` (headless).
 - [ ] `world.tscn` draws the real art cleanly by eye: cobble floor, cut-stone tops over
   brick risers, and three archers standing on their cells playing their idle cycles. Needs
   a window (`godot --path . common/tests/camera_contract.tscn` swaps placeholder art back
