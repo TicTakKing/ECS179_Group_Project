@@ -374,7 +374,7 @@ func _test_dialogue_files() -> void:
 	runner.choose(1)
 	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: leave ends the talk without recruiting")
 
-	runner.request_talk(&"slime")
+	runner.request_talk(&"vella")
 	_check(runner.current_line()["text"].begins_with("Another one lost"), "an NPC without a file uses dialogue/default.json")
 	runner.choose_recruit()
 	party.reset()
