@@ -30,6 +30,16 @@ signal camera_rotate_requested(steps: int)
 signal camera_zoom_requested(steps: int)
 signal day_night_preview_requested()
 
+## Developer keys. Both exist because a public build must not expose what they reach, and
+## neither is bound to a gamepad: a player with a pad in their hands cannot press them by
+## accident, and `input_contract` checks that no d-pad button collides with the cursor.
+##
+## F7 flips `zoom_out_locked`; the rig listens and holds player zoom-out at the default
+## framing while it is on (#199). F8 is the only way to hand the party's turns to the AI now
+## that the HUD has no button for it (#200).
+signal zoom_out_lock_changed(is_locked: bool)
+signal party_autoplay_toggle_requested()
+
 ## Screen-space movement intent, x right and y down, already deadzoned. Emitted only when
 ## it changes, including the change back to zero. The listener maps it into world space --
 ## this cannot do that itself without knowing the camera's yaw, which is the rig's business.
@@ -85,6 +95,12 @@ const FOLLOW_LOCK := &"party_follow"
 @export var pick_plane_height: float = 0.0
 
 var context: Context = Context.NONE
+
+## Whether player-driven zoom-out is pinned to the camera's default framing. On during
+## normal play, so the player cannot see past the intended frame or out of the dungeon;
+## F7 turns it off for a developer and on again. Set through `toggle_zoom_out_lock` rather
+## than assigned, so the rigs hear about it.
+var zoom_out_locked: bool = true
 
 ## Reason -> how many holders currently hold it. Counted rather than a set, so two
 ## overlapping holders that pick the same reason do not unlock each other.
@@ -154,6 +170,13 @@ func release(reason: StringName) -> void:
 
 func is_locked() -> bool:
 	return not _locks.is_empty()
+
+
+## Flips the zoom-out lock and tells the rigs. Public so a test can reach it without
+## synthesising an F7 press.
+func toggle_zoom_out_lock() -> void:
+	zoom_out_locked = not zoom_out_locked
+	zoom_out_lock_changed.emit(zoom_out_locked)
 
 
 ## Every lock currently held, for debugging a stuck input state.
@@ -305,6 +328,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		if context == Context.EXPLORATION or context == Context.COMBAT:
 			day_night_preview_requested.emit()
 			get_viewport().set_input_as_handled()
+		return
+
+	# Both developer keys sit above the lock check and outside the context gate, for the same
+	# reason `pause` does: a key whose whole job is to get a developer out of the state the
+	# build is in is no use if the build's own state can swallow it.
+	if event.is_action_pressed(&"zoom_out_unlock"):
+		toggle_zoom_out_lock()
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed(&"party_autoplay_toggle"):
+		party_autoplay_toggle_requested.emit()
+		get_viewport().set_input_as_handled()
 		return
 
 	if event.is_action_pressed(&"camera_rotate_left") or event.is_action_pressed(&"camera_rotate_right"):

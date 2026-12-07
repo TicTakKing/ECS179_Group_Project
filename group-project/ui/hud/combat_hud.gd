@@ -42,7 +42,13 @@ signal ability_armed_changed(ability: AbilityData)
 @onready var _ability_bar: AbilityBar = $Actions/Bar
 @onready var _hover_panel: PanelContainer = $HoverInfo
 @onready var _hover_label: Label = $HoverInfo/Label
-@onready var _autoplay: Button = $Autoplay
+
+## What autoplay would say if anything displayed it. There is no control for it any more:
+## handing the party to the AI is a developer action on F8, not something a player at a
+## public demo can reach (#200). Kept as text rather than dropped so the state is still
+## reportable -- `autoplay_status()` is what the HUD contract reads, and it is the obvious
+## thing to bind a debug overlay to if one ever wants it back on screen.
+var _autoplay_status: String = "Auto: off"
 
 var _combat: Node = null
 var _input: InputController = null
@@ -70,6 +76,8 @@ func _ready() -> void:
 		_input.cell_selected.connect(_on_cell_selected)
 		_input.cancel_pressed.connect(_on_cancel)
 		_input.input_device_changed.connect(_on_input_device_changed)
+		if drive_player_turns:
+			_input.party_autoplay_toggle_requested.connect(_toggle_autoplay)
 	EventBus.turn_started.connect(_on_turn_started)
 	EventBus.combat_state_changed.connect(_on_combat_state_changed)
 	EventBus.combat_ended.connect(_on_combat_ended)
@@ -81,8 +89,6 @@ func _ready() -> void:
 		EventBus.connect(&"ability_used", _on_ability_used)
 	_ability_bar.ability_armed.connect(_on_ability_armed)
 	_ability_bar.end_turn_pressed.connect(end_turn)
-	_autoplay.visible = drive_player_turns and _combat != null
-	_autoplay.pressed.connect(_toggle_autoplay)
 	_refresh_autoplay()
 
 
@@ -408,26 +414,36 @@ func end_turn() -> void:
 	_on_combat_state_changed()
 
 
+## Where autoplay stands: "Auto: off", "Auto: on", or "Auto: stopping" while a turn the AI
+## already owns plays out before control comes back.
+func autoplay_status() -> String:
+	return _autoplay_status
+
+
+## F8, through `InputController.party_autoplay_toggle_requested`. Unchanged otherwise: it
+## still goes through `CombatManager.request_party_autoplay`, which is what decides when the
+## handover actually happens.
 func _toggle_autoplay() -> void:
 	var combat := _live_combat()
-	if combat == null or not GameManager.is_state(GameManager.State.COMBAT):
+	if not drive_player_turns or combat == null or not GameManager.is_state(GameManager.State.COMBAT):
 		return
 	if _input != null and _input.is_locked():
 		return
 	_ability_bar.disarm()
 	combat.request_party_autoplay(not combat.party_autoplay_requested())
+	_refresh_autoplay()
 
 
 func _refresh_autoplay() -> void:
 	var combat := _live_combat()
-	if not _autoplay.visible or combat == null:
+	if not drive_player_turns or combat == null:
 		return
 	if combat.party_autoplay_requested():
-		_autoplay.text = "Auto: on"
+		_autoplay_status = "Auto: on"
 	elif combat.auto_play_party:
-		_autoplay.text = "Auto: stopping"
+		_autoplay_status = "Auto: stopping"
 	else:
-		_autoplay.text = "Auto: off"
+		_autoplay_status = "Auto: off"
 
 
 func _on_cell_hovered(cell: Vector2i, info: Dictionary) -> void:
