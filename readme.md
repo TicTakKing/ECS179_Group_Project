@@ -640,9 +640,10 @@ Taking an action, and the response:
 Game logic. I built the game's spine and its combat rules: the `GameManager` state machine
 with one table of allowed transitions, the `EventBus` signal hub, `PartyManager`, the
 `CombatManager` turn loop, `TurnQueue`, and the command objects every action goes through
-([#18](https://github.com/TicTakKing/ECS179_Group_Project/pull/18), [#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30)). Combat follows the team's 11/10 Combat Rules:
-initiative is d20 + DEX, and each turn has one action, one bonus action and a movement budget
-you can split around acting.
+([#18](https://github.com/TicTakKing/ECS179_Group_Project/pull/18), [#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30)). Combat follows the rules the team agreed on
+in our 11/10 meeting. Turn order is decided by a dice roll plus each fighter's dexterity. On
+your turn you get one attack, one extra quick move like drinking a potion, and a set number
+of steps you can take before and after attacking.
 
 ### Sub-Role
 
