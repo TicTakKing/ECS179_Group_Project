@@ -29,3 +29,10 @@ A file is a set of sections. It starts at `"start"`.
 - `goto`: jump to another section.
 - A choice or step can have both `do` and `goto`.
 - When the section runs out, the talk ends and you're back to exploring.
+
+## Editing in the editor
+
+Enable **Project Settings > Plugins > Dialogue Editor**, then open the **Dialogue** tab at the top.
+Pick a character, add Say / Ask / Choice / Do rows, and drag a Choice or Do port onto another section
+to jump there (drag onto empty space to make a new section). **Check** lists problems; **Save** (or Ctrl+S)
+writes this same JSON format. The editor adds an `"_editor"` key with node positions; the game ignores it.
