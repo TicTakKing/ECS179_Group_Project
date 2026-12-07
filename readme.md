@@ -66,7 +66,8 @@ their combat sprite comes from the same character definition used for recruitmen
 The title screen stays visible while the dungeon loader runs WFC in the background.
 The loader shifts wrapped edge regions into an irregular footprint, opens marked doorways
 between regions, and connects remaining edge fragments. Start opens the dungeon once its
-regular encounters and a boss cell at the farthest walking distance from the start.
+floor and encounters are ready. Each map carries two to four regular encounters and a boss
+cell at the farthest walking distance from the start.
 Restart clears the old dungeon and chooses a different seed. The authored floor is
 available if generation fails.
 
@@ -180,11 +181,12 @@ flowchart TB
       BF["Battlefield<br/>owns terrain-only GridModel and wall cover"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
       CV["CombatView<br/>camera, movement and attack highlights, side labels"]
+      CGR["GridRenderer<br/>battlefield tiles, torches, and a DungeonBackdrop child for sky past the board edge"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
       HF["HitFeedback<br/>flash, hitstop, floating numbers"]
       CA["CombatAnimator<br/>queues fighter movement and attacks"]
-      CVS["CharacterVisuals<br/>projected artwork and directional cast shadows, replaced at boss phases"]
+      CVS["CharacterVisuals<br/>projected artwork lit by the same sun and torches as exploration, directional cast shadows, replaced at boss phases"]
       DICE["DiceLayer / DiceOverlay<br/>shows the player roll before impact"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
@@ -223,6 +225,8 @@ flowchart TB
   IN -->|"day_night_preview_requested"| DNC
   DNC -->|"updates sun angle and ambient light"| WL
   DNC -->|"updates sun angle and ambient light"| CL
+  DNC -->|"sky, sun and torch globals reach the combat sprite shader"| CVS
+  DNC -->|"the DungeonBackdrop reads the same sky globals"| CGR
   MEN -->|"opens the first occupied stat card on pause"| STATS
 ```
 
@@ -301,7 +305,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `88038a9` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `9d8cf52` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -414,6 +418,13 @@ Input handling, camera setup, character movement, graphics, and performance. See
   and [`group-project/levels/grid/grid_renderer.gd`](group-project/levels/grid/grid_renderer.gd):
   shaped `N.L` and `LIGHT_COLOR` diffuse accumulation, procedural sprite normals and rim
   light, floor specular, warm dungeon environment, and R8 grid-raymarched shader torches
+- [`group-project/entities/visuals/combat_sprite.gdshader`](group-project/entities/visuals/combat_sprite.gdshader),
+  [`group-project/entities/visuals/isosprite3d.gd`](group-project/entities/visuals/isosprite3d.gd),
+  and [`group-project/levels/grid/dungeon_backdrop.gdshader`](group-project/levels/grid/dungeon_backdrop.gdshader):
+  combat fighters take the same sun, ambient, and raymarched torch light as exploration.
+  `IsoSprite3D` reconstructs a world position for each canvas texel from the camera basis
+  and `px_per_unit`, so a canvas-item shader can sample a 3D light rig, and the combat
+  `GridRenderer` carries a `DungeonBackdrop` plane so sky shows past the board edge
 - [`group-project/entities/character.gd`](group-project/entities/character.gd): `IsoMetrics`
   cell placement and `step_to()` / `walk_path()`
 - [`group-project/export_presets.cfg`](group-project/export_presets.cfg) and

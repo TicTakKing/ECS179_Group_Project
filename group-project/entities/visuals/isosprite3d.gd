@@ -22,6 +22,12 @@ var artwork: Sprite2D
 var _shadow: ActorShadow
 
 
+func _enter_tree() -> void:
+	ShaderLighting.subscribe(_on_lighting_changed)
+	if artwork != null and artwork.material is ShaderMaterial:
+		ShaderLighting.apply_to(artwork.material as ShaderMaterial)
+
+
 func _ready() -> void:
 	_shadow = ActorShadow.new()
 	add_child(_shadow)
@@ -33,14 +39,25 @@ func _ready() -> void:
 	artwork.centered = false
 	var flash_material := ShaderMaterial.new()
 	flash_material.shader = FLASH_SHADER
+	flash_material.set_shader_parameter(&"px_per_unit", IsoMetrics.PX_PER_UNIT)
 	artwork.material = flash_material
 	add_child(artwork)
+	ShaderLighting.apply_to(flash_material)
 	visibility_changed.connect(_update_artwork)
 	_update_artwork()
 
 
+func _exit_tree() -> void:
+	ShaderLighting.unsubscribe(_on_lighting_changed)
+
+
 func _process(_delta: float) -> void:
 	_update_artwork()
+
+
+func _on_lighting_changed() -> void:
+	if artwork != null and artwork.material is ShaderMaterial:
+		ShaderLighting.apply_to(artwork.material as ShaderMaterial)
 
 
 func _update_artwork() -> void:
@@ -72,8 +89,16 @@ func _update_artwork() -> void:
 	artwork.position = foot.round()
 	artwork.scale = Vector2.ONE * viewport_size.x / (camera.size * IsoMetrics.PX_PER_UNIT)
 	var camera_transform := camera.get_camera_transform()
-	(artwork.material as ShaderMaterial).set_shader_parameter(&"fog_depth",
-		camera_transform.basis.z.normalized().dot(camera_transform.origin - global_position))
+	var view_dir := camera_transform.basis.z.normalized()
+	var cam_right_xz := Vector2(camera_transform.basis.x.x, camera_transform.basis.x.z)
+	var world_right := Vector3(cam_right_xz.x, 0.0, cam_right_xz.y).normalized() \
+			if cam_right_xz.length_squared() > 0.0001 else Vector3.RIGHT
+	var mat := artwork.material as ShaderMaterial
+	mat.set_shader_parameter(&"fog_depth", view_dir.dot(camera_transform.origin - global_position))
+	mat.set_shader_parameter(&"sprite_origin", global_position)
+	mat.set_shader_parameter(&"world_right", world_right)
+	mat.set_shader_parameter(&"view_dir", view_dir)
+	mat.set_shader_parameter(&"body_size_px", Vector2(body.size))
 	artwork.z_index = clampi(roundi(foot.y) - roundi(viewport_size.y), -4096, -1)
 
 

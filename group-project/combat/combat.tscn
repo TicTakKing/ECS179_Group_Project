@@ -11,6 +11,13 @@
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
 [ext_resource type="Script" path="res://combat/combat_animator.gd" id="10_combat_animator"]
 [ext_resource type="Script" path="res://ui/dice/dice_overlay.gd" id="11_dice_overlay"]
+[ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="12_backdrop"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_backdrop"]
+size = Vector2(1, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
+shader = ExtResource("12_backdrop")
 
 [node name="Combat" type="Node3D" node_paths=PackedStringArray("animator")]
 script = ExtResource("1_combat")
@@ -35,6 +42,11 @@ script = ExtResource("2_camera")
 
 [node name="GridRenderer" type="MeshInstance3D" parent="." unique_id=1900100211]
 script = ExtResource("3_grid")
+
+[node name="DungeonBackdrop" type="MeshInstance3D" parent="GridRenderer" unique_id=1900100213]
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_backdrop")
+material_override = SubResource("ShaderMaterial_backdrop")
 
 [node name="GridOverlay" type="MeshInstance3D" parent="." unique_id=1900100212]
 script = ExtResource("7_overlay")

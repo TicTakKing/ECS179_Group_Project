@@ -77,6 +77,7 @@ func _ready() -> void:
 	await _check_teleport_snaps_instantly()
 	await _check_pause_and_terrain_preservation()
 	await _check_the_turn_mark_is_lit()
+	await _check_combat_lighting_parity()
 	if DisplayServer.get_name() == "headless":
 		print("-- the rendered frame: skipped, there is no window to draw into")
 	else:
@@ -1125,6 +1126,235 @@ func _other_fighter(actor: Character) -> Character:
 		if fighter != actor and not fighter.is_knocked_out():
 			return fighter
 	return null
+
+
+func _check_combat_lighting_parity() -> void:
+	print("-- combat lighting parity (backdrop, sunlight, environment, and IsoSprite3D)")
+	var world_lighting := _world.get_node_or_null(^"WorldLighting") as WorldEnvironment
+	var combat_lighting := _combat.get_node_or_null(^"CombatLighting") as WorldEnvironment
+	_expect(
+		combat_lighting != null and world_lighting != null
+		and combat_lighting.environment != null
+		and combat_lighting.environment == world_lighting.environment,
+		"Combat/CombatLighting shares the active DayNightCycle Environment with WorldLighting"
+	)
+	if combat_lighting != null and combat_lighting.environment != null:
+		_expect(
+			combat_lighting.environment.fog_enabled
+			and is_zero_approx(combat_lighting.environment.fog_density),
+			"combat environment keeps shader depth fog enabled without distance fog"
+		)
+
+	var world_sun := _world.get_node_or_null(^"SunLight") as DirectionalLight3D
+	var combat_sun := _combat.get_node_or_null(^"SunLight") as DirectionalLight3D
+	_expect(
+		combat_sun != null and world_sun != null
+		and combat_sun.shadow_enabled and combat_sun.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL
+		and combat_sun.rotation_degrees.is_equal_approx(world_sun.rotation_degrees)
+		and combat_sun.light_color.is_equal_approx(world_sun.light_color)
+		and is_equal_approx(combat_sun.light_energy, world_sun.light_energy),
+		"Combat/SunLight matches World/SunLight orientation, color, energy, and shadow setup"
+	)
+
+	var renderer := _combat.get_node_or_null(^"GridRenderer") as GridRenderer
+	var backdrop := renderer.get_node_or_null(^"DungeonBackdrop") as MeshInstance3D if renderer != null else null
+	var backdrop_mat := backdrop.material_override as ShaderMaterial if backdrop != null else null
+	_expect(
+		backdrop != null and backdrop.visible
+		and backdrop.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and backdrop.position.y < -IsoMetrics.CELL
+		and backdrop_mat != null and backdrop_mat.shader != null
+		and backdrop_mat.shader.resource_path.ends_with("dungeon_backdrop.gdshader"),
+		"Combat/GridRenderer/DungeonBackdrop renders the skybox behind board edges without casting shadows"
+	)
+
+	var r_mat := renderer.material_override as ShaderMaterial if renderer != null else null
+	var r_tex := r_mat.get_shader_parameter(&"occluder_tex") as ImageTexture if r_mat != null else null
+	_expect(
+		r_mat != null and r_tex != null and Vector2i(r_tex.get_size()) == _battlefield.model.rect.size
+		and int(r_mat.get_shader_parameter(&"torch_count")) > 0,
+		"Combat/GridRenderer receives active occluder_tex and torches"
+	)
+
+	var animator := _combat.get_node_or_null(^"CombatAnimator") as CombatAnimator
+	var anim_deadline := Time.get_ticks_msec() + 2000
+	while animator != null and animator.is_playing() and Time.get_ticks_msec() < anim_deadline:
+		await get_tree().process_frame
+	await get_tree().process_frame
+
+	var actor := _combat.current_actor as Character
+	var sprite := actor.visuals.sprite if actor != null and actor.visuals != null else null
+	var sprite_mat := sprite.artwork.material as ShaderMaterial if sprite != null and sprite.artwork != null else null
+	_expect(sprite_mat != null, "combatant IsoSprite3D has a ShaderMaterial")
+	if sprite_mat != null:
+		var expected_rect := Vector4(
+			float(_battlefield.model.rect.position.x) * IsoMetrics.CELL,
+			float(_battlefield.model.rect.position.y) * IsoMetrics.CELL,
+			float(_battlefield.model.rect.size.x) * IsoMetrics.CELL,
+			float(_battlefield.model.rect.size.y) * IsoMetrics.CELL
+		)
+		_expect(
+			int(sprite_mat.get_shader_parameter(&"torch_count")) == ShaderLighting.get_torch_count()
+			and int(sprite_mat.get_shader_parameter(&"torch_count")) > 0
+			and sprite_mat.get_shader_parameter(&"occluder_tex") == ShaderLighting.get_occluder_texture()
+			and (sprite_mat.get_shader_parameter(&"grid_rect") as Vector4).is_equal_approx(expected_rect),
+			"IsoSprite3D material tracks active ShaderLighting torches, occluder_tex, and grid_rect"
+		)
+		_expect(
+			(sprite_mat.get_shader_parameter(&"sprite_origin") as Vector3).is_equal_approx(sprite.global_position)
+			and is_equal_approx(float(sprite_mat.get_shader_parameter(&"px_per_unit")), IsoMetrics.PX_PER_UNIT)
+			and (sprite_mat.get_shader_parameter(&"body_size_px") as Vector2).is_equal_approx(Vector2(sprite.footprint_px())),
+			"IsoSprite3D pushes world-space origin, px_per_unit, and body_size_px to combat_sprite.gdshader"
+		)
+		var saved_quality := ShaderLighting.get_march_quality()
+		var test_quality := 1 if saved_quality != 1 else 2
+		ShaderLighting.set_march_quality(test_quality)
+		_expect(
+			int(sprite_mat.get_shader_parameter(&"march_quality")) == test_quality,
+			"IsoSprite3D subscribes to ShaderLighting updates (march_quality -> %d)" % test_quality
+		)
+		ShaderLighting.set_march_quality(saved_quality)
+
+	if DisplayServer.get_name() == "headless":
+		print("-- IsoSprite3D rendered lighting checks: skipped (headless)")
+	else:
+		await _check_iso_sprite_rendered_lighting()
+
+
+func _check_iso_sprite_rendered_lighting() -> void:
+	var day_night := _main.get_node_or_null(^"DayNightCycle") as DayNightCycle
+	var saved_dn_mode := day_night.process_mode if day_night != null else Node.PROCESS_MODE_INHERIT
+	if day_night != null:
+		day_night.process_mode = Node.PROCESS_MODE_DISABLED
+
+	var saved_grid := ShaderLighting.active_grid()
+	var saved_quality := ShaderLighting.get_march_quality()
+
+	var vp := SubViewport.new()
+	vp.size = Vector2i(128, 128)
+	vp.own_world_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	var world := World3D.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	world.environment = env
+	vp.world_3d = world
+	add_child(vp)
+
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.keep_aspect = Camera3D.KEEP_WIDTH
+	cam.size = 3.0
+	cam.near = 0.05
+	cam.far = 100.0
+	cam.position = Vector3(1.5, 10.0, 11.5)
+	cam.rotation = Vector3(deg_to_rad(-45.0), 0.0, 0.0)
+	vp.add_child(cam)
+
+	# 32x32 card with a 4px transparent margin so ALPHA == 0 can be verified inside the quad.
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	for y: int in range(4, 28):
+		for x: int in range(4, 28):
+			img.set_pixel(x, y, Color(0.6, 0.6, 0.6, 1.0))
+	var sprite_tex := ImageTexture.create_from_image(img)
+
+	var iso := IsoSprite3D.new()
+	iso.position = Vector3(1.5, 0.0, 1.5)
+	iso.texture = sprite_tex
+	iso.hframes = 1
+	iso.vframes = 1
+	iso.body_px = Rect2i()
+	vp.add_child(iso)
+
+	var probe_grid := GridModel.new(Rect2i(0, 0, 4, 3), TileType.Id.FLOOR)
+	probe_grid.set_terrain(Vector2i(2, 1), TileType.Id.WALL)
+	ShaderLighting.set_grid(probe_grid)
+	ShaderLighting.set_torches([], [])
+	ShaderLighting.set_march_quality(2)
+
+	# 1) Directional sun color & procedural normal shaping (+X sun lights +X side brighter).
+	var iso_mat := iso.artwork.material as ShaderMaterial
+	iso_mat.set_shader_parameter(&"shape", 1.0)
+	iso_mat.set_shader_parameter(&"rim_strength", 0.0)
+	RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_HEIGHT_PARAMETER, 0.5)
+	RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_DIRECTION_PARAMETER, Vector3(1.0, 0.0, 0.0))
+	RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_LIGHT_PARAMETER, Vector4(1.0, 1.0, 1.0, 1.0))
+	RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_AMBIENT_PARAMETER, Vector3.ZERO)
+	await _settle_frame()
+	var side_img := vp.get_texture().get_image()
+	var left_px := side_img.get_pixel(50, 44)
+	var right_px := side_img.get_pixel(78, 44)
+	_expect(
+		right_px.r > left_px.r + 0.06,
+		"IsoSprite3D procedural normal makes +X side brighter (%.3f) than -X side (%.3f)" % [right_px.r, left_px.r]
+	)
+	iso_mat.set_shader_parameter(&"shape", 0.55)
+	iso_mat.set_shader_parameter(&"rim_strength", 0.14)
+
+	# Blue directional sun tints the combat sprite blue.
+	RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_DIRECTION_PARAMETER, Vector3(0.0, 0.34, 0.94))
+	RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_LIGHT_PARAMETER, Vector4(0.2, 0.3, 1.0, 1.0))
+	await _settle_frame()
+	var blue_px := vp.get_texture().get_image().get_pixel(64, 44)
+	_expect(
+		blue_px.b > blue_px.r + 0.15,
+		"IsoSprite3D responds to dungeon_sky_sun_light color (%s)" % blue_px
+	)
+
+	# 2) Warm torch lighting with wall occlusion (march_quality=2 vs 0).
+	RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_LIGHT_PARAMETER, Vector4.ZERO)
+	var occluded_torch := IsoMetrics.cell_to_world(Vector2i(3, 1)) + Vector3(0.0, 0.85, 0.0)
+	ShaderLighting.set_torches(
+		[Vector4(occluded_torch.x, occluded_torch.y, occluded_torch.z, 5.0)],
+		[Vector4(1.0, 0.45, 0.1, 1.5)]
+	)
+	ShaderLighting.set_march_quality(2)
+	await _settle_frame()
+	var blocked_px := vp.get_texture().get_image().get_pixel(64, 44)
+
+	ShaderLighting.set_march_quality(0)
+	await _settle_frame()
+	var unblocked_px := vp.get_texture().get_image().get_pixel(64, 44)
+	_expect(
+		unblocked_px.r > 0.25 and unblocked_px.r > unblocked_px.b + 0.15
+		and blocked_px.r < unblocked_px.r - 0.15,
+		"IsoSprite3D receives warm torch light (%.3f) and occludes behind walls (%.3f)"
+		% [unblocked_px.r, blocked_px.r]
+	)
+
+	# 3) hit_flash overrides torch/sun shading cleanly while keeping ALPHA == 0 transparent.
+	iso_mat.set_shader_parameter(&"flash_color", Color(0.2, 1.0, 0.3))
+	iso_mat.set_shader_parameter(&"hit_flash", 1.0)
+	await _settle_frame()
+	var flash_img := vp.get_texture().get_image()
+	var flash_px := flash_img.get_pixel(64, 44)
+	var transparent_px := flash_img.get_pixel(45, 25)
+	_expect(
+		flash_px.g > 0.85 and flash_px.r < 0.35,
+		"IsoSprite3D hit_flash overrides lighting with flash_color (%s)" % flash_px
+	)
+	_expect(
+		transparent_px.r < 0.02 and transparent_px.g < 0.02 and transparent_px.b < 0.02,
+		"IsoSprite3D transparent texels (ALPHA == 0) stay transparent during hit_flash (%s)" % transparent_px
+	)
+
+	vp.queue_free()
+	await get_tree().process_frame
+
+	ShaderLighting.set_march_quality(saved_quality)
+	ShaderLighting.set_grid(saved_grid)
+	if day_night != null:
+		day_night.process_mode = saved_dn_mode
+		day_night._apply_lighting()
+	else:
+		RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_HEIGHT_PARAMETER, 0.0)
+		RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_DIRECTION_PARAMETER, Vector3.UP)
+		RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_SUN_LIGHT_PARAMETER, Vector4.ZERO)
+		RenderingServer.global_shader_parameter_set(DayNightCycle.SKY_AMBIENT_PARAMETER, Vector3.ONE)
 
 
 # -- the frame -----------------------------------------------------------------------------

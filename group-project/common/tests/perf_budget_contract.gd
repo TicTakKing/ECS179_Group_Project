@@ -335,8 +335,10 @@ func _check_single_mesh_and_scene_budgets() -> void:
 			overlay.rebuild()
 
 			_expect(
-				renderer.get_child_count() == 1 and _is_fixture_batch(renderer),
-				"combat GridRenderer has only one torch batch"
+				renderer.get_child_count() == 2
+				and renderer.get_node_or_null(^"DungeonBackdrop") is MeshInstance3D
+				and _is_fixture_batch(renderer),
+				"combat GridRenderer has only its backdrop and one torch batch"
 			)
 			_expect(renderer.mesh != null, "combat GridRenderer built a mesh")
 			if renderer.mesh != null:
