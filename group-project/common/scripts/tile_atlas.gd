@@ -26,9 +26,9 @@ const WALL_SHEET: String = "res://common/assets/environment/old_prison/wall_2_3_
 ## one is an interior tile of its block, with no autotile edge on any side, so the two
 ## variants sit next to each other without a seam.
 const GROUND: Array[Vector2i] = [Vector2i(17, 2), Vector2i(18, 3)]  ## Cobble floor.
-const RAISED: Array[Vector2i] = [Vector2i(28, 33), Vector2i(30, 33)]  ## Cut stone blocks,
-                                                                      ## bigger than the
-                                                                      ## floor's cobbles.
+## Straight brick spans. The adjacent art contains arch fragments that repeat as dark
+## diagonal cutouts when copied onto wall tops.
+const RAISED: Array[Vector2i] = [Vector2i(29, 33), Vector2i(35, 33)]
 const WALL: Array[Vector2i] = [Vector2i(0, 10), Vector2i(1, 10)]  ## Brick courses, which
                                                                   ## tile left to right.
 
@@ -51,11 +51,9 @@ static func top_row(terrain: int) -> int:
 	return TOP_ROW.get(terrain, ROW_GROUND)
 
 
-## Which variant column a cell draws. A checkerboard, as the placeholder floor always was:
-## `FakeArt`'s two ground variants are told apart by colour, and the camera contract finds
-## cell edges by that alternation, so neighbouring cells must never share a variant. Any
-## richer pick (random, autotiled on `GridModel` neighbours) belongs here and keeps that
-## rule for the measurable art.
+## Which variant column a cell draws. Alternates in a checkerboard across the floor so
+## neighbouring tiles break up repetition; any richer pick (random, autotiled on `GridModel`
+## neighbours) belongs here.
 static func variant(cell: Vector2i) -> int:
 	return posmod(cell.x + cell.y, COLUMNS)
 
@@ -69,6 +67,7 @@ static func uv_rect(row: int, column: int) -> Rect2:
 ## Built once and handed out again after: decoding the 2080x2208 terrain sheet to pick six
 ## 32px tiles off it is not work to repeat every time a grid rebuilds.
 static var _atlas: ImageTexture = null
+static var _surface_atlas: ImageTexture = null
 
 
 static func build() -> ImageTexture:
@@ -92,7 +91,55 @@ static func build() -> ImageTexture:
 				Rect2i(cells[column] * px, Vector2i(px, px)),
 				Vector2i(column * px, row * px))
 	_atlas = ImageTexture.create_from_image(atlas)
+	_surface_atlas = ImageTexture.create_from_image(_surface_data(atlas))
 	return _atlas
+
+
+## RGB contains a tangent-space normal and A contains roughness. Both are linear data.
+static func build_surface() -> ImageTexture:
+	build()
+	return _surface_atlas
+
+
+static func _surface_data(atlas: Image) -> Image:
+	var surface := Image.create(atlas.get_width(), atlas.get_height(), false, Image.FORMAT_RGBA8)
+	var px := IsoMetrics.TILE_PX
+	for y in range(0, atlas.get_height(), px):
+		for x in range(0, atlas.get_width(), px):
+			_bake_tile(atlas, surface, Vector2i(x, y), px)
+	return surface
+
+
+static func _bake_tile(atlas: Image, surface: Image, origin: Vector2i, px: int) -> void:
+	var luma := PackedFloat32Array()
+	luma.resize(px * px)
+	var low := 1.0
+	var high := 0.0
+	for y in px:
+		for x in px:
+			var value := atlas.get_pixelv(origin + Vector2i(x, y)).get_luminance()
+			luma[y * px + x] = value
+			low = minf(low, value)
+			high = maxf(high, value)
+	# The blue-gray source has a narrow luminance range. Keep its mortar relief legible
+	# without dividing by tiny differences in near-flat tiles or making steep ridges.
+	var contrast := maxf(high - low, 0.18)
+	for y in px:
+		var above := maxi(y - 1, 0)
+		var below := mini(y + 1, px - 1)
+		for x in px:
+			var before := maxi(x - 1, 0)
+			var after := mini(x + 1, px - 1)
+			var dx := (luma[y * px + after] - luma[y * px + before]) / float(after - before)
+			var dy := (luma[below * px + x] - luma[above * px + x]) / float(below - above)
+			var slope := (Vector2(dx, dy) * (0.95 / contrast)).limit_length(0.6)
+			var normal := Vector3(-slope.x, -slope.y, 1.0).normalized()
+			var value := luma[y * px + x]
+			var relative_luma := (value - low) / contrast
+			var roughness := clampf(0.9 - 0.18 * value - 0.16 * relative_luma
+					+ 0.07 * slope.length(), 0.55, 0.95)
+			surface.set_pixelv(origin + Vector2i(x, y), Color(
+				normal.x * 0.5 + 0.5, normal.y * 0.5 + 0.5, normal.z * 0.5 + 0.5, roughness))
 
 
 static func _sheet(path: String) -> Image:

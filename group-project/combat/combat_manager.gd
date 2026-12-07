@@ -8,20 +8,52 @@ const AIPortScript := preload("res://combat/ai_port.gd")
 const MoveCommandScript := preload("res://combat/commands/move_command.gd")
 const AbilityCommandScript := preload("res://combat/commands/ability_command.gd")
 const TURN_DELAY_SEC := 0.2
+## Longest a turn waits on its animations, so one that never finishes can't hold the fight
+const ANIMATION_WAIT_CAP_SEC := 6.0
+## Steps from the calling enemy an add may land, so adds arrive beside it rather than across the field
+const ADD_REACH := 3
 
 signal _player_turn_ended
 
-## Until combat UI exists, party members auto-act like enemies. Combat UI sets this false.
+## For the combat UI's initiative bar icons (Macie: done / in progress / not started).
+enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
+
+## Standalone combat can run both sides. The live HUD starts each battle in manual mode.
 @export var auto_play_party: bool = true
+## Plays out each turn's walks and swings before the next turn starts, off for checks that only want the outcome
+@export var pace_to_animations: bool = true
+## Shows the moves and abilities, null leaves turns unpaced
+@export var animator: CombatAnimator
 
 ## Whose turn it is (null between turns). UI reads this.
 var current_actor: Character
+## True while this fight stands on the dungeon grid at the fighters' own cells (#186), false
+## for an arena fight on the fixed rows. Read off the payload at the top of `start_battle`;
+## `CombatView` reads it to decide whether to take a board.
+var in_place: bool = false
+## Cells no fighter may be placed on or called onto: the NPCs and the idle hostiles standing
+## around an in-place fight. Empty for the arena.
+var blocked_cells: Dictionary[Vector2i, bool] = {}
 var _party: Array[Character] = []
 var _enemies: Array[Character] = []
 var _queue = TurnQueueScript.new()
 var _running: bool = false
+var _manual_turn_waiting := false
+var _manual_mode_requested := false
 ## Bumped per battle so a stale loop from an aborted battle can't keep running.
 var _battle_id: int = 0
+## Which round the fight is on, starting at 1.
+var round_number: int = 0
+var _done_this_round: Dictionary[Character, bool] = {}
+var _last_position: int = -1
+## Where the current fighter stood before each move this turn, for undo. Cleared once they act.
+var _move_history: Array[Dictionary] = []
+## Adds waiting on an enemy's HP, by that enemy: at (fraction of its max HP) and enemies (entries to spawn)
+var _pending_adds: Dictionary[Character, Dictionary] = {}
+## Forms waiting on an enemy's HP, by that enemy: each a below (fraction of max HP) and stats to take, highest first
+var _pending_forms: Dictionary[Character, Array] = {}
+## The party's own cells for an in-place fight, aligned with `PartyManager.members`. Empty otherwise.
+var _party_cells: Array[Vector2i] = []
 
 
 func _ready() -> void:
@@ -33,6 +65,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		push_warning("CombatManager: battle already running")
 		return
 
+	_adopt_placement(encounter_data)
 	PartyManager.take_snapshot()
 	_clear_fighters()
 	_spawn_party()
@@ -40,7 +73,11 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	for actor in _all_combatants():
 		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
 	_queue.reset(_all_combatants())
+	round_number = 1
+	_done_this_round.clear()
+	_last_position = -1
 	_running = true
+	_manual_mode_requested = false
 	_battle_id += 1
 	var battle := _battle_id
 	var is_boss := bool(encounter_data.get("is_boss", false))
@@ -62,43 +99,248 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			_finish(false, is_boss)
 			return
 
+		_track_round(actor)
+		if _manual_mode_requested:
+			auto_play_party = false
+			_manual_mode_requested = false
 		current_actor = actor
+		_move_history.clear()
 		actor.start_turn()
 		actor.tick_status_effects()
 		if not actor.is_knocked_out():
+			var manual_turn := actor.is_player_side and not auto_play_party
+			_manual_turn_waiting = manual_turn
 			EventBus.turn_started.emit(actor)
-			if actor.is_player_side and not auto_play_party:
-				await _player_turn_ended
+			EventBus.combat_state_changed.emit()
+			if manual_turn:
+				if _manual_turn_waiting:
+					await _player_turn_ended
 			else:
 				_take_turn(actor)
+				# Played out while it's still this fighter's turn, so the turn mark stays on it until it's done
+				await _animations_played(battle)
+		if not _running or battle != _battle_id:
+			return
+		_done_this_round[actor] = true
 		current_actor = null
+		# The next turn waits for this one to finish playing, or its damage would show before the swings ahead of it
+		# A player's turn is closed by then, so nothing more can be clicked while the last of it plays
+		await _animations_played(battle)
+		if not _running or battle != _battle_id:
+			return
+		# Between turns, so adds never arrive in the middle of someone's move
+		_call_adds()
+		# After the adds, which judge the threshold on the HP the blow left, before a new form's rounding moves it
+		_take_forms()
+		EventBus.combat_state_changed.emit()
 		# process_always=false: the timer freezes while the game is paused.
 		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
+
+
+## Waits until the animator has shown everything queued, the cap and leaving the battle both ending the wait early
+func _animations_played(battle: int) -> void:
+	if not pace_to_animations:
+		return
+	var waited := 0.0
+	while is_instance_valid(animator) and (animator.is_playing() or animator.pending_count() > 0):
+		if battle != _battle_id or waited >= ANIMATION_WAIT_CAP_SEC:
+			return
+		await get_tree().process_frame
+		# Time paused doesn't count, since the animations hold still with the game
+		if not get_tree().paused:
+			waited += get_process_delta_time()
 
 
 ## Player turn API (combat UI). Each returns false and spends nothing if the move/ability isn't allowed.
 ## Other living fighters block the route and the destination, the same rule AIPort uses.
 func move_current(cell: Vector2i) -> bool:
-	return _run_player_command(MoveCommandScript.new(current_actor, cell, _cells_of_others(current_actor)))
+	if not _is_player_turn():
+		return false
+	var actor := current_actor
+	var before := {"cell": actor.cell, "moves_left": actor.moves_left}
+	if not _run_player_command(MoveCommandScript.new(actor, cell, _cells_of_others(actor))):
+		return false
+	if current_actor == actor and _is_player_turn():
+		# Only with nothing left, since walking a full move up to an enemy still leaves the attack
+		if actor.moves_left == 0 and not actor.has_action and not actor.has_bonus_action:
+			# Close manual input now. The turn loop drains the move animation before it advances.
+			end_turn()
+		else:
+			_move_history.append(before)
+	return true
 
 
 func use_ability(ability: AbilityData, target: Character) -> bool:
-	return _run_player_command(AbilityCommandScript.new(current_actor, target, ability))
+	if not _run_player_command(AbilityCommandScript.new(current_actor, target, ability)):
+		return false
+	_move_history.clear()  # moves before an action are locked in
+	return true
+
+
+func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
+	if not can_target_cell(ability, cell):
+		return false
+	var command := AbilityCommandScript.new(current_actor, null, ability, cell, _candidates(ability))
+	if not _run_player_command(command):
+		return false
+	_move_history.clear()
+	return true
+
+
+func can_target_cell(ability: AbilityData, cell: Vector2i) -> bool:
+	return _is_player_turn() and ability != null and current_actor.can_pay(ability.cost) \
+		and current_actor.data.can_use(ability) and ability.can_aim_at_cell(current_actor.cell, cell, Pathfinder)
+
+
+## Puts the current fighter back where they were before their last move, refunding the steps.
+## Only moves since their last ability can be undone.
+func undo_move() -> bool:
+	if not can_undo_move():
+		return false
+	var before: Dictionary = _move_history.pop_back()
+	current_actor.cell = before["cell"]
+	current_actor.moves_left = before["moves_left"]
+	EventBus.combat_state_changed.emit()
+	return true
+
+
+func can_undo_move() -> bool:
+	return _is_player_turn() and not _move_history.is_empty()
+
+
+# -- queries for the combat UI -------------------------------------------------------------
+
+## Living fighters in turn order.
+func turn_order() -> Array[Character]:
+	return _queue.order()
+
+
+## Every living fighter's cell, the party's first then the enemies', in spawn order. The
+## bodies of the knocked out are left out: nobody is standing there any more.
+func fighter_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for fighter in _all_combatants():
+		if is_instance_valid(fighter) and not fighter.is_knocked_out():
+			cells.append(fighter.cell)
+	return cells
+
+
+## Where actor sits in the full turn order, knocked-out fighters included, or -1
+func turn_position(actor: Character) -> int:
+	return _queue.position_of(actor)
+
+
+func turn_status(actor: Character) -> TurnStatus:
+	if actor == current_actor:
+		return TurnStatus.IN_PROGRESS
+	return TurnStatus.DONE if _done_this_round.has(actor) else TurnStatus.NOT_STARTED
+
+
+## Cells the current fighter can move to this turn, mapped to the steps each costs.
+## Other fighters block the way and can't be stood on. Empty outside a turn.
+func reachable_cells() -> Dictionary[Vector2i, int]:
+	var cells: Dictionary[Vector2i, int] = {}
+	if current_actor == null:
+		return cells
+	var others := _cells_of_others(current_actor)
+	cells = Pathfinder.reachable(current_actor.cell, current_actor.moves_left, others)
+	cells.erase(current_actor.cell)
+	return cells
+
+
+## Who the current fighter could use ability on right now (range, cost and uses all checked).
+func targets_for(ability: AbilityData) -> Array[Character]:
+	var out: Array[Character] = []
+	if current_actor == null or ability == null:
+		return out
+	for target in _candidates(ability):
+		if AbilityCommandScript.new(current_actor, target, ability).can_execute():
+			out.append(target)
+	return out
+
+
+## Why ability can't be used right now, for greying out its button and the tooltip. "" when it can.
+func why_not(ability: AbilityData) -> String:
+	if current_actor == null:
+		return "Not your turn"
+	if not current_actor.can_pay(ability.cost):
+		match ability.cost:
+			AbilityData.Cost.ACTION:
+				return "No action left"
+			AbilityData.Cost.BONUS_ACTION:
+				return "No bonus action left"
+			_:
+				return "Needs your action and bonus action"
+	if not current_actor.data.can_use(ability):
+		return "No uses left"
+	if ability.target == AbilityData.Target.CELL:
+		for y in range(-ability.max_range, ability.max_range + 1):
+			for x in range(-ability.max_range, ability.max_range + 1):
+				if ability.can_aim_at_cell(current_actor.cell, current_actor.cell + Vector2i(x, y), Pathfinder):
+					return ""
+		return "No cell in range"
+	if targets_for(ability).is_empty():
+		return "No target in range"
+	return ""
+
+
+func _candidates(ability: AbilityData) -> Array[Character]:
+	var own: Array[Character] = _party if current_actor.is_player_side else _enemies
+	var other: Array[Character] = _enemies if current_actor.is_player_side else _party
+	match ability.target:
+		AbilityData.Target.SELF:
+			return [current_actor] as Array[Character]
+		AbilityData.Target.ALLY:
+			return own
+		AbilityData.Target.ENEMY, AbilityData.Target.CELL:
+			return other
+	return _all_combatants()
+
+
+## A fighter earlier in the order than the last one means the order wrapped: a new round.
+func _track_round(actor: Character) -> void:
+	var position: int = _queue.position_of(actor)
+	if position <= _last_position:
+		round_number += 1
+		_done_this_round.clear()
+	_last_position = position
 
 
 func end_turn() -> void:
 	if _is_player_turn():
+		_release_manual_turn()
+
+
+func request_party_autoplay(enabled: bool) -> void:
+	if not _running or not GameManager.is_state(GameManager.State.COMBAT):
+		return
+	_manual_mode_requested = not enabled and auto_play_party
+	if enabled:
+		auto_play_party = true
+		# Finish the current manual turn. The AI starts at the next turn boundary.
+		_release_manual_turn()
+	EventBus.combat_state_changed.emit()
+
+
+func party_autoplay_requested() -> bool:
+	return auto_play_party and not _manual_mode_requested
+
+
+func _release_manual_turn() -> void:
+	if _manual_turn_waiting:
+		_manual_turn_waiting = false
 		_player_turn_ended.emit()
 
 
 func _is_player_turn() -> bool:
-	return _running and current_actor != null and current_actor.is_player_side and not auto_play_party
+	return _running and _manual_turn_waiting and current_actor != null and not auto_play_party
 
 
 func _run_player_command(command) -> bool:
 	if not _is_player_turn() or not command.can_execute():
 		return false
 	command.execute()
+	EventBus.combat_state_changed.emit()
 	if _living_count(_enemies) == 0:
 		end_turn()
 	return true
@@ -116,7 +358,7 @@ func _on_state_changed(new_state: int) -> void:
 	# PAUSE keeps the fight alive; it resumes on unpause.
 	if new_state not in [GameManager.State.COMBAT, GameManager.State.PAUSE] and _running:
 		_running = false
-		_player_turn_ended.emit()  # release a loop waiting on the player
+		_release_manual_turn()
 		_clear_fighters()
 
 
@@ -142,12 +384,46 @@ func _finish(won: bool, was_boss: bool = false) -> void:
 
 
 
+## Reads the fight's cells off the payload, before anything is spawned. A payload with no
+## cells leaves all of this as it is at boot -- not in place, nothing blocked, no party cells
+## -- which is what keeps the arena fights bit-for-bit what they were.
+func _adopt_placement(encounter_data: Dictionary) -> void:
+	in_place = EncounterData.payload_in_place(encounter_data)
+	blocked_cells = {}
+	_party_cells = []
+	for cell: Vector2i in encounter_data.get("blocked_cells", []) as Array:
+		blocked_cells[cell] = true
+	for cell: Vector2i in encounter_data.get("party_cells", []) as Array:
+		_party_cells.append(cell)
+
+
+## Where party member `index` starts: its own dungeon cell in an in-place fight, the arena's
+## row 0 otherwise. A member the payload has no cell for falls back on its own, so a short
+## list costs one fighter its place rather than the whole fight.
+func _party_cell(index: int) -> Vector2i:
+	if in_place and index < _party_cells.size():
+		return _party_cells[index]
+	return Vector2i(index, 0)
+
+
+## Where enemy `index` starts: the cell its payload entry was pinned to, a free cell by the
+## party for an in-place entry that carries none, or the arena's row 3.
+func _enemy_cell(spec: Dictionary, index: int) -> Vector2i:
+	if in_place:
+		if spec.has("cell"):
+			return spec["cell"]
+		var near: Variant = _free_cell_near(_party_cell(0))
+		if near != null:
+			return near
+	return Vector2i(index, 3)
+
+
 func _spawn_party() -> void:
 	var col := 0
 	for member in PartyManager.members:
 		var actor := CHARACTER_SCENE.instantiate() as Character
 		add_child(actor)
-		actor.setup(member, Vector2i(col, 0), true)
+		actor.setup(member, _party_cell(col), true)
 		_party.append(actor)
 		col += 1
 
@@ -156,16 +432,130 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 	var specs: Array = encounter_data.get("enemies", EncounterData.slime_default().enemies)
 	var col := 0
 	for spec in specs:
-		var data := PartyMemberData.new(
-			spec.get("id", &"enemy"),
-			spec.get("name", "Enemy"),
-			spec.get("stats", EncounterData.SLIME),
-		)
-		var actor := CHARACTER_SCENE.instantiate() as Character
-		add_child(actor)
-		actor.setup(data, Vector2i(col, 3), false)
-		_enemies.append(actor)
+		var actor := _spawn_enemy(spec, _enemy_cell(spec, col))
+		if spec.has("adds"):
+			_pending_adds[actor] = {
+				"at": float(spec.get("adds_at", 0.5)),
+				"enemies": spec["adds"],
+				"backup": spec.get("backup", []),
+			}
+		if spec.has("phases"):
+			var forms: Array = spec["phases"].duplicate()
+			forms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["below"] > b["below"])
+			_pending_forms[actor] = forms
 		col += 1
+
+
+func _spawn_enemy(spec: Dictionary, cell: Vector2i) -> Character:
+	var actor := CHARACTER_SCENE.instantiate() as Character
+	add_child(actor)
+	actor.setup(_member_from_spec(spec), cell, false)
+	_enemies.append(actor)
+	return actor
+
+
+## Spawns the adds of any enemy now at or under its threshold, once each, on the free cells nearest it
+## A knocked out enemy calls nothing, so a boss dropped from full in one blow brings no adds
+func _call_adds() -> void:
+	for caller in _pending_adds.keys():
+		var call: Dictionary = _pending_adds[caller]
+		if not is_instance_valid(caller) or caller.is_knocked_out():
+			_pending_adds.erase(caller)
+			continue
+		if caller.data.hp > caller.data.max_hp * call["at"]:
+			continue
+		_pending_adds.erase(caller)
+		var specs: Array = []
+		var left_behind := 0
+		for spec: Dictionary in call["enemies"]:
+			if spec.get("unless_recruited", false):
+				if _recruited(spec):
+					continue
+				left_behind += 1
+			specs.append(spec)
+		# With every NPC recruited, the boss calls generic backup instead, so a full party still has a fight
+		if left_behind == 0:
+			specs.append_array(call["backup"])
+		var joined: Array[Character] = []
+		for spec: Dictionary in specs:
+			var cell: Variant = _free_cell_near(caller.cell)
+			if cell == null:
+				break
+			var add := _spawn_enemy(spec, cell)
+			add.initiative = randi_range(1, 20) + add.data.stats.dexterity
+			# Positions after the slot shift by one, so the round tracker's last position moves with them
+			if _queue.add(add) <= _last_position:
+				_last_position += 1
+			joined.append(add)
+		if not joined.is_empty():
+			print("[Combat] %s calls %d adds" % [caller.name, joined.size()])
+			EventBus.fighters_joined.emit(joined)
+
+
+## Moves any enemy whose HP has dropped past a phase threshold into that phase's form, once per threshold
+## A blow past several thresholds at once goes straight to the deepest, so each change plays once
+func _take_forms() -> void:
+	for caller in _pending_forms.keys():
+		if not is_instance_valid(caller) or caller.is_knocked_out():
+			_pending_forms.erase(caller)
+			continue
+		var forms: Array = _pending_forms[caller]
+		var share: float = float(caller.data.hp) / caller.data.max_hp
+		var reached: Variant = null
+		while not forms.is_empty() and share <= forms[0]["below"]:
+			reached = forms.pop_front()
+		if forms.is_empty():
+			_pending_forms.erase(caller)
+		if reached == null:
+			continue
+		caller.take_form(reached["stats"])
+		print("[Combat] %s takes %s" % [caller.name, reached["stats"].display_name])
+		EventBus.form_changed.emit(caller, reached["stats"])
+
+
+## Whether the party already has the character an enemy entry names, for adds that only join if they weren't recruited
+func _recruited(spec: Dictionary) -> bool:
+	var character: CharacterDefinition = spec.get("character")
+	if character == null:
+		return false
+	for member in PartyManager.members:
+		if member.id == character.id:
+			return true
+	return false
+
+
+## Nearest walkable cell to center that no fighter stands or lies on, within ADD_REACH steps, null if none
+## `blocked_cells` counts as taken too, so an in-place fight never calls an add onto an NPC
+## or onto a hostile that stayed out of it
+func _free_cell_near(center: Vector2i) -> Variant:
+	# Every fighter's cell, knocked out or not, since a downed body still lies where it fell
+	var taken := {}
+	for fighter in _all_combatants():
+		if is_instance_valid(fighter):
+			taken[fighter.cell] = true
+	for blocked: Vector2i in blocked_cells:
+		taken[blocked] = true
+	for distance in range(1, ADD_REACH + 1):
+		for dx in range(-distance, distance + 1):
+			var dy := distance - absi(dx)
+			for cell: Vector2i in [center + Vector2i(dx, dy), center + Vector2i(dx, -dy)]:
+				if not taken.has(cell) and Pathfinder.is_walkable(cell):
+					return cell
+	return null
+
+
+## An enemy entry is either {"character": CharacterDefinition} or the older {"id", "name", "stats"}.
+func _member_from_spec(spec: Dictionary) -> PartyMemberData:
+	var character: CharacterDefinition = spec.get("character")
+	if character != null:
+		var member := character.create_member()
+		member.id = spec.get("id", character.id)
+		return member
+	return PartyMemberData.new(
+		spec.get("id", &"enemy"),
+		spec.get("name", "Enemy"),
+		spec.get("stats", EncounterData.SLIME),
+	)
 
 
 func _all_combatants() -> Array[Character]:
@@ -189,3 +579,5 @@ func _clear_fighters() -> void:
 			actor.queue_free()
 	_party.clear()
 	_enemies.clear()
+	_pending_adds.clear()
+	_pending_forms.clear()

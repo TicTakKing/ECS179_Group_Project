@@ -1,6 +1,14 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://ui/menus.gd" id="1_menus"]
+[ext_resource type="Script" path="res://ui/pause/party_panel.gd" id="2_party"]
+[ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="3_sky_shader"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_sky"]
+size = Vector2(1, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("3_sky_shader")
 
 [node name="Menus" type="Control"]
 layout_mode = 3
@@ -12,8 +20,56 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_menus")
 
-[node name="PauseMenu" type="PanelContainer" parent="."]
+[node name="MainMenu" type="Control" parent="."]
 visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Sky" type="SubViewportContainer" parent="MainMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="SkyViewport" type="SubViewport" parent="MainMenu/Sky"]
+own_world_3d = true
+handle_input_locally = false
+size = Vector2i(640, 480)
+render_target_update_mode = 3
+
+[node name="SkyCamera" type="Camera3D" parent="MainMenu/Sky/SkyViewport"]
+transform = Transform3D(1, 0, 0, 0, 0.70710677, 0.70710677, 0, -0.70710677, 0.70710677, 0, 22.627417, 22.627417)
+projection = 1
+keep_aspect = 0
+current = true
+size = 20.0
+near = 0.05
+far = 128.0
+
+[node name="SkyPlane" type="MeshInstance3D" parent="MainMenu/Sky/SkyViewport"]
+scale = Vector3(60, 1, 60)
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_sky")
+material_override = SubResource("ShaderMaterial_sky")
+
+[node name="Backdrop" type="ColorRect" parent="MainMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Box" type="PanelContainer" parent="MainMenu"]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -23,21 +79,74 @@ anchor_bottom = 0.5
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="PauseMenu"]
+[node name="VBox" type="VBoxContainer" parent="MainMenu/Box"]
 layout_mode = 2
 
-[node name="Title" type="Label" parent="PauseMenu/VBox"]
+[node name="Title" type="Label" parent="MainMenu/Box/VBox"]
 layout_mode = 2
-text = "Paused"
+theme_type_variation = &"TitleLabel"
+text = "Group Project"
 horizontal_alignment = 1
 
-[node name="Resume" type="Button" parent="PauseMenu/VBox"]
+[node name="Start" type="Button" parent="MainMenu/Box/VBox"]
+layout_mode = 2
+text = "Start"
+
+[node name="PauseMenu" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="PauseMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.133333, 0.12549, 0.203922, 0.5)
+
+[node name="Buttons" type="HBoxContainer" parent="PauseMenu"]
+layout_mode = 0
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 320.0
+offset_bottom = 40.0
+theme_override_constants/separation = 8
+
+[node name="Resume" type="Button" parent="PauseMenu/Buttons"]
 layout_mode = 2
 text = "Resume"
 
-[node name="Restart" type="Button" parent="PauseMenu/VBox"]
+[node name="Restart" type="Button" parent="PauseMenu/Buttons"]
 layout_mode = 2
 text = "Restart Game"
+
+[node name="Title" type="Label" parent="PauseMenu"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 146.0
+offset_bottom = 174.0
+grow_horizontal = 2
+theme_type_variation = &"TitleLabel"
+text = "Game Paused"
+horizontal_alignment = 1
+
+[node name="PartyPanel" type="Control" parent="PauseMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_party")
 
 [node name="GameOverMenu" type="PanelContainer" parent="."]
 visible = false
@@ -52,9 +161,11 @@ grow_vertical = 2
 
 [node name="VBox" type="VBoxContainer" parent="GameOverMenu"]
 layout_mode = 2
+theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="GameOverMenu/VBox"]
 layout_mode = 2
+theme_type_variation = &"TitleLabel"
 text = "Game Over"
 horizontal_alignment = 1
 
@@ -79,9 +190,11 @@ grow_vertical = 2
 
 [node name="VBox" type="VBoxContainer" parent="VictoryMenu"]
 layout_mode = 2
+theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="VictoryMenu/VBox"]
 layout_mode = 2
+theme_type_variation = &"TitleLabel"
 text = "Victory!"
 horizontal_alignment = 1
 

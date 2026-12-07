@@ -1,0 +1,20 @@
+{
+  "start": [
+    {"say": "Easy. Lower that sword, I'm not one of the things down here."},
+    {"ask": "I'll cover you from range. Ask the others nearby to join before you follow the gold trail to the first fight.", "choices": [
+      {"label": "Yeah, join me", "goto": "join"},
+      {"label": "Who are you?", "goto": "about"}
+    ]}
+  ],
+  "about": [
+    {"say": "Name's Rook. Came down for the treasure, stayed because the stairs keep moving."},
+    {"ask": "So, am I in?", "choices": [
+      {"label": "Yeah, join me", "goto": "join"},
+      {"label": "I don't need you", "do": "fight"}
+    ]}
+  ],
+  "join": [
+    {"say": "Good. Stay out of my line of fire."},
+    {"do": "recruit"}
+  ]
+}

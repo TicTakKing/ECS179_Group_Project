@@ -38,21 +38,50 @@ func get_grid() -> GridModel:
 
 ## Route from `from` to `to`, both ends included, or an empty array when there is none.
 ##
-## Other occupants block the way, and so does every cell keyed in `blocked`. Neither
+## Other occupants block the way unless their cells are in `passable_occupants`, and so
+## does every cell keyed in `blocked`. Neither
 ## blocks the two ends: the mover stands on `from`, and `to` may be someone to walk up to
 ## and attack. Whether ending on an occupied cell is allowed is the caller's rule.
-func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool] = {}) -> Array[Vector2i]:
+func find_path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool] = {},
+		passable_occupants: Dictionary[Vector2i, bool] = {}, max_steps: int = -1) -> Array[Vector2i]:
+	if max_steps >= 0 and distance(from, to) > max_steps:
+		return [] as Array[Vector2i]
 	if from == to:
 		return [from] as Array[Vector2i]
 	if not _has_grid():
 		return _straight_path(from, to)
 	if not _grid.in_bounds(from) or not _grid.in_bounds(to):
 		return [] as Array[Vector2i]
-	return _path_grid().path(from, to, _blockers(from, to, blocked))
+	return _path_grid().path(from, to, _blockers(from, to, blocked, passable_occupants), max_steps)
+
+
+## Every cell reachable from `from` within `max_steps`, mapped to its step count, `from` included at 0.
+## Occupants and `blocked` can't be entered or passed through. This is the combat UI's move highlight.
+func reachable(from: Vector2i, max_steps: int, blocked: Dictionary[Vector2i, bool] = {}) -> Dictionary[Vector2i, int]:
+	var stops: Dictionary[Vector2i, bool] = blocked.duplicate()
+	if _has_grid():
+		for cell: Vector2i in _grid.occupied_cells():
+			stops[cell] = true
+		stops.erase(from)
+		return _path_grid().reachable(from, max_steps, stops)
+	# Open floor: every cell within range is walkable.
+	var cells: Array[Vector2i] = []
+	for dy: int in range(-max_steps, max_steps + 1):
+		for dx: int in range(-max_steps, max_steps + 1):
+			if absi(dx) + absi(dy) <= max_steps:
+				cells.append(from + Vector2i(dx, dy))
+	stops.erase(from)
+	return PathGrid.new(cells).reachable(from, max_steps, stops)
 
 
 func is_walkable(cell: Vector2i) -> bool:
 	return not _has_grid() or _grid.is_walkable(cell)
+
+
+## Whether walls leave the line between two cells open, the sight rule for abilities that need a clear line
+## Always open with no grid, like the open-floor fallback
+func has_clear_line(from: Vector2i, to: Vector2i) -> bool:
+	return not _has_grid() or _path_grid().has_clear_line(from, to)
 
 
 func distance(a: Vector2i, b: Vector2i) -> int:
@@ -76,10 +105,12 @@ func _path_grid() -> PathGrid:
 
 
 ## `blocked` plus every occupied cell, leaving both ends open.
-func _blockers(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, bool]:
+func _blockers(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool],
+		passable_occupants: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, bool]:
 	var out: Dictionary[Vector2i, bool] = blocked.duplicate()
 	for cell: Vector2i in _grid.occupied_cells():
-		out[cell] = true
+		if not passable_occupants.has(cell):
+			out[cell] = true
 	out.erase(from)
 	out.erase(to)
 	return out

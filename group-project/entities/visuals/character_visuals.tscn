@@ -1,0 +1,13 @@
+[gd_scene format=3 uid="uid://clle4fnog7nqd"]
+
+[ext_resource type="Script" uid="uid://cbfor8lt7uaax" path="res://entities/visuals/character_visuals.gd" id="1_1g317"]
+[ext_resource type="Script" uid="uid://dcy642utuwiwa" path="res://entities/visuals/isosprite3d.gd" id="2_1g317"]
+
+[node name="CharacterVisuals" type="Node3D" unique_id=1160024994]
+script = ExtResource("1_1g317")
+
+[node name="IsoSprite3D" type="Node3D" parent="." unique_id=98734552]
+script = ExtResource("2_1g317")
+metadata/_custom_type_script = "uid://dcy642utuwiwa"
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=994865117]

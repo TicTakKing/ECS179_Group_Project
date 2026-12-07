@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://common/tests/world_routes_contract.gd" id="1_contract"]
+
+[node name="WorldRoutesContract" type="Node"]
+script = ExtResource("1_contract")

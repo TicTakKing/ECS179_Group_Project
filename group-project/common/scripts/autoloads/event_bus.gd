@@ -8,8 +8,14 @@ func _ready() -> void:
 signal state_changed(new_state: int)
 signal encounter_started(encounter_data: Dictionary)
 signal combat_ended(won: bool)
+## Combat: fighters joining a fight already under way, such as a boss's adds, already in the turn order
+signal fighters_joined(fighters: Array)
+## Combat: actor took another class sheet mid-fight, such as the changeling boss's next form, keeping its share of HP
+signal form_changed(actor: Node, form: Resource)
 signal dialogue_started(npc_id: StringName)
 signal dialogue_finished(outcome: StringName)
+## A dialogue line to show: { speaker, text, choices: Array[String], portrait }. The dialogue box listens.
+signal dialogue_line(line: Dictionary)
 signal party_changed()
 
 ## UI / flow hooks (Macie UI + your managers).
@@ -20,6 +26,20 @@ signal boss_encounter_started(encounter_data: Dictionary)
 signal action_chosen(actor_id: StringName, command_description: String)
 ## Combat: a fighter (Character) starts its turn. UI: highlight it; if is_player_side, show actions.
 signal turn_started(actor: Node)
+## Combat: anything the combat UI shows changed (a move, an ability, an undo, a turn ending). Re-read CombatManager.
+signal combat_state_changed()
+## Combat: actor walked path, path[0] being the cell it left, so presentation can replay each step
+signal fighter_moved(actor: Node, path: Array[Vector2i])
+## Before an ability mutates HP. The combat animator can schedule the visible reaction at impact.
+signal ability_resolving(actor: Node, target: Node)
+## The actual roll, once per cast, including a multi-target or empty-cell cast.
+signal ability_rolled(actor: Node, ability: Resource, roll: Roll)
+## Combat: actor used ability on target, amount being the damage after armor or the HP actually healed
+signal ability_used(actor: Node, target: Node, ability: Resource, amount: int)
+## One cast, with impact entries of { target, amount } for affected fighters.
+signal ability_area_used(actor: Node, cell: Vector2i, ability: Resource, impacts: Array)
+## After ability_used or ability_area_used listeners finish. Presentation can close its HP snapshot.
+signal ability_resolved(actor: Node, target: Node)
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)

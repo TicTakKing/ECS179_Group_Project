@@ -1,17 +1,41 @@
 extends Control
-## Pause / Game Over / Victory menus. Shows the panel for the current state.
-## Placeholder look; restyle with Macie's assets in the editor (ui/menus.tscn).
+## Main menu / Pause / Game Over / Victory menus. Shows the panel for the current state.
+## Styled from Macie's combat UI sheet (buttons, panels) and the Craftpix Gothic font.
 
+const COMBAT_SHEET := preload("res://ui/assets/combat_sheet.png")
+const FONT := preload("res://ui/assets/fonts/simplified_gothic.otf")
+## 48x48 button states and the dark box on ui/assets/combat_sheet.png.
+const BUTTON_NORMAL := Rect2(144, 48, 48, 48)
+const BUTTON_HOVER := Rect2(208, 48, 48, 48)
+const BUTTON_PRESSED := Rect2(272, 48, 48, 48)
+const PANEL_BOX := Rect2(32, 48, 48, 48)
+## Rounded corners stay intact; only the middle stretches.
+const NINE_MARGIN := 8
+const MAIN_MENU_SCRIM_ALPHA := 0.24
+
+@onready var _main_menu: Control = $MainMenu
+@onready var _sky_viewport: SubViewport = $MainMenu/Sky/SkyViewport
+@onready var _sky_camera: Camera3D = $MainMenu/Sky/SkyViewport/SkyCamera
 @onready var _pause: Control = $PauseMenu
+@onready var _pause_party: PartyPanel = $PauseMenu/PartyPanel
 @onready var _game_over: Control = $GameOverMenu
 @onready var _victory: Control = $VictoryMenu
+@onready var _start_button: Button = $MainMenu/Box/VBox/Start
+
+var _input: InputController = null
+var _dungeon_loader: DungeonLoader
+var _start_pending := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	theme = _build_theme()
+	_dress_main_menu()
+	_link_focus_rings()
 	EventBus.state_changed.connect(_show_for)
-	$PauseMenu/VBox/Resume.pressed.connect(GameManager.resume_from_pause)
-	$PauseMenu/VBox/Restart.pressed.connect(GameManager.restart_game)
+	_start_button.pressed.connect(_start_game)
+	$PauseMenu/Buttons/Resume.pressed.connect(GameManager.resume_from_pause)
+	$PauseMenu/Buttons/Restart.pressed.connect(GameManager.restart_game)
 	$GameOverMenu/VBox/Retry.pressed.connect(func(): get_tree().current_scene.request_retry())
 	$GameOverMenu/VBox/Restart.pressed.connect(GameManager.restart_game)
 	$VictoryMenu/VBox/PlayAgain.pressed.connect(GameManager.restart_game)
@@ -19,19 +43,252 @@ func _ready() -> void:
 
 
 func _show_for(state: int) -> void:
+	_main_menu.visible = state == GameManager.State.MAIN_MENU
 	_pause.visible = state == GameManager.State.PAUSE
 	_game_over.visible = state == GameManager.State.GAME_OVER
 	_victory.visible = state == GameManager.State.VICTORY
+	if _sky_viewport != null:
+		_sky_viewport.render_target_update_mode = (
+			SubViewport.UPDATE_ALWAYS if _main_menu.visible else SubViewport.UPDATE_DISABLED
+		)
+	if _pause.visible:
+		_link_ring(_panel_buttons(_pause), false)
+	_sync_focus()
 
 
-## Esc toggles pause where the state machine allows it.
-func _unhandled_input(event: InputEvent) -> void:
-	if not event.is_action_pressed("ui_cancel"):
+## The animated sky viewport renders behind the main menu, so its backdrop is a subtle
+## translucent scrim instead of an opaque fill. The title is read off the project name
+## rather than typed into the scene, because the game has no agreed title yet and this way
+## there is only one place to change it when it gets one.
+func _dress_main_menu() -> void:
+	($MainMenu/Backdrop as ColorRect).color = Color(UiDesign.INK, MAIN_MENU_SCRIM_ALPHA)
+	if _sky_camera != null:
+		var pitch := deg_to_rad(IsoMetrics.PITCH_DEG)
+		_sky_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		_sky_camera.keep_aspect = Camera3D.KEEP_WIDTH
+		_sky_camera.size = IsoMetrics.ORTHO_WIDTH
+		_sky_camera.near = 0.05
+		_sky_camera.far = CameraRig.BOOM_LENGTH * 4.0
+		_sky_camera.rotation = Vector3(-pitch, 0.0, 0.0)
+		_sky_camera.position = Vector3(0.0, sin(pitch), cos(pitch)) * CameraRig.BOOM_LENGTH
+	var title := String(ProjectSettings.get_setting("application/config/name", ""))
+	if not title.is_empty():
+		($MainMenu/Box/VBox/Title as Label).text = title
+
+
+## The one transition MAIN_MENU allows.
+func _start_game() -> void:
+	if _start_pending or not GameManager.is_state(GameManager.State.MAIN_MENU):
 		return
+	if _dungeon_loader != null and _dungeon_loader.is_generating:
+		_start_pending = true
+		_start_button.text = "Loading..."
+		_start_button.disabled = true
+		await _dungeon_loader.generation_finished
+		_start_button.text = "Start"
+		_start_button.disabled = false
+		_start_pending = false
+		if not GameManager.is_state(GameManager.State.MAIN_MENU):
+			return
+	GameManager.change_state(GameManager.State.EXPLORATION)
+
+
+func bind_dungeon_loader(loader: DungeonLoader) -> void:
+	_dungeon_loader = loader
+
+
+## Esc toggles pause where the state machine allows it, and the pad's B button closes an
+## open menu. Both arrive as intents from `InputController`, which is the only thing in the
+## project that reads raw input: the same press has to be refusable by a lock and by the
+## state machine wherever it comes from, and a second reader here would ignore both.
+##
+## Called by `Main`, which owns the controller.
+func bind_input(input: InputController) -> void:
+	if _input != null and _input != input:
+		if _input.pause_pressed.is_connected(_on_pause_pressed):
+			_input.pause_pressed.disconnect(_on_pause_pressed)
+		if _input.cancel_pressed.is_connected(_on_cancel_pressed):
+			_input.cancel_pressed.disconnect(_on_cancel_pressed)
+		if _input.confirm_pressed.is_connected(_start_game):
+			_input.confirm_pressed.disconnect(_start_game)
+		if _input.navigate_requested.is_connected(_on_navigate_requested):
+			_input.navigate_requested.disconnect(_on_navigate_requested)
+		if _input.input_device_changed.is_connected(_on_input_device_changed):
+			_input.input_device_changed.disconnect(_on_input_device_changed)
+	_input = input
+	if input == null:
+		return
+	if not input.pause_pressed.is_connected(_on_pause_pressed):
+		input.pause_pressed.connect(_on_pause_pressed)
+	if not input.cancel_pressed.is_connected(_on_cancel_pressed):
+		input.cancel_pressed.connect(_on_cancel_pressed)
+	# A focused button handles its own press. Unhandled confirm starts without focus.
+	if not input.confirm_pressed.is_connected(_start_game):
+		input.confirm_pressed.connect(_start_game)
+	if not input.navigate_requested.is_connected(_on_navigate_requested):
+		input.navigate_requested.connect(_on_navigate_requested)
+	if not input.input_device_changed.is_connected(_on_input_device_changed):
+		input.input_device_changed.connect(_on_input_device_changed)
+	_sync_focus()
+
+
+## Whether PAUSE is reachable at all has already been asked of `GameManager` before this
+## fires, so there is nothing left to check on the way in but which way the toggle goes.
+func _on_pause_pressed() -> void:
 	if GameManager.is_state(GameManager.State.PAUSE):
 		GameManager.resume_from_pause()
 	elif GameManager.can_change_to(GameManager.State.PAUSE):
 		GameManager.request_pause()
-	else:
+
+
+## Cancel only ever backs out of the pause screen. Escape never reaches it -- the
+## controller reads Escape as `pause` first -- so this is the pad and the right mouse
+## button, and the other three menus are states with no way back.
+func _on_cancel_pressed() -> void:
+	if GameManager.is_state(GameManager.State.PAUSE):
+		GameManager.resume_from_pause()
+
+
+func _on_input_device_changed(using_pad: bool) -> void:
+	if not using_pad:
+		_release_keyboard()
+
+
+func _on_navigate_requested(step: Vector2i) -> void:
+	var panel := _active_panel()
+	if panel == null:
 		return
-	get_viewport().set_input_as_handled()
+	var buttons := _panel_buttons(panel)
+	if buttons.is_empty():
+		return
+	var holder := _keyboard_holder() as Button
+	if holder == null or not buttons.has(holder):
+		_focus_primary()
+		return
+	var delta := step.x if step.x != 0 else step.y
+	if delta == 0:
+		return
+	var current := buttons.find(holder)
+	var next := (current + delta + buttons.size()) % buttons.size()
+	buttons[next].grab_focus()
+
+
+func _active_panel() -> Control:
+	if _main_menu.visible:
+		return _main_menu
+	if _pause.visible:
+		return _pause
+	if _game_over.visible:
+		return _game_over
+	if _victory.visible:
+		return _victory
+	return null
+
+
+func _panel_buttons(panel: Control) -> Array[Button]:
+	if panel == _main_menu:
+		return [$MainMenu/Box/VBox/Start as Button]
+	if panel == _pause:
+		var buttons: Array[Button] = [
+			$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button,
+		]
+		buttons.append_array(_pause_party.slot_buttons())
+		return buttons
+	if panel == _game_over:
+		return [$GameOverMenu/VBox/Retry as Button, $GameOverMenu/VBox/Restart as Button]
+	if panel == _victory:
+		return [$VictoryMenu/VBox/PlayAgain as Button]
+	return []
+
+
+func _sync_focus() -> void:
+	if _active_panel() != null and _pad_driving():
+		_focus_primary()
+	else:
+		_release_keyboard()
+
+
+func _focus_primary() -> void:
+	if not is_inside_tree():
+		return
+	var panel := _active_panel()
+	if panel == null or not panel.is_visible_in_tree():
+		return
+	var buttons := _panel_buttons(panel)
+	for button in buttons:
+		if not button.disabled:
+			button.grab_focus()
+			return
+
+
+func _release_keyboard() -> void:
+	var holder := _keyboard_holder()
+	if holder != null:
+		holder.release_focus()
+
+
+func _keyboard_holder() -> Control:
+	if not is_inside_tree():
+		return null
+	var holder := get_viewport().gui_get_focus_owner()
+	return holder if holder != null and is_ancestor_of(holder) else null
+
+
+func _pad_driving() -> bool:
+	return _input != null and _input.is_pad_driving()
+
+
+func _link_focus_rings() -> void:
+	_link_ring([$MainMenu/Box/VBox/Start as Button], true)
+	_link_ring([$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button], false)
+	_link_ring([$GameOverMenu/VBox/Retry as Button, $GameOverMenu/VBox/Restart as Button], true)
+	_link_ring([$VictoryMenu/VBox/PlayAgain as Button], true)
+
+
+func _link_ring(buttons: Array[Button], vertical: bool) -> void:
+	for i in buttons.size():
+		var previous := buttons[(i - 1 + buttons.size()) % buttons.size()]
+		var next := buttons[(i + 1) % buttons.size()]
+		buttons[i].focus_mode = Control.FOCUS_ALL
+		buttons[i].focus_previous = buttons[i].get_path_to(previous)
+		buttons[i].focus_next = buttons[i].get_path_to(next)
+		if vertical:
+			buttons[i].focus_neighbor_top = buttons[i].get_path_to(previous)
+			buttons[i].focus_neighbor_bottom = buttons[i].get_path_to(next)
+		else:
+			buttons[i].focus_neighbor_left = buttons[i].get_path_to(previous)
+			buttons[i].focus_neighbor_right = buttons[i].get_path_to(next)
+
+
+func _build_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font = FONT
+	t.default_font_size = 16
+	t.set_color(&"font_color", &"Label", Color.WHITE)
+	for state in [&"font_color", &"font_hover_color", &"font_pressed_color"]:
+		t.set_color(state, &"Button", Color.WHITE)
+	t.set_color(&"font_focus_color", &"Button", UiDesign.ACCENT)
+	t.set_stylebox(&"normal", &"Button", _box(BUTTON_NORMAL, 10))
+	t.set_stylebox(&"hover", &"Button", _box(BUTTON_HOVER, 10))
+	t.set_stylebox(&"pressed", &"Button", _box(BUTTON_PRESSED, 10))
+	t.set_stylebox(&"focus", &"Button", StyleBoxEmpty.new())
+	t.set_stylebox(&"panel", &"PanelContainer", _box(PANEL_BOX, 16))
+	# So a new panel spaces its rows from the theme instead of from a per-control
+	# override. The older panels still carry their own separation, which wins where set.
+	t.set_constant(&"separation", &"VBoxContainer", UiDesign.PAD * 2)
+	t.set_type_variation(&"TitleLabel", &"Label")
+	t.set_font_size(&"font_size", &"TitleLabel", 24)
+	return t
+
+
+func _box(region: Rect2, padding: int) -> StyleBoxTexture:
+	var atlas := AtlasTexture.new()
+	atlas.atlas = COMBAT_SHEET
+	atlas.region = region
+	var box := StyleBoxTexture.new()
+	box.texture = atlas
+	box.set_texture_margin_all(NINE_MARGIN)
+	box.set_content_margin_all(padding)
+	box.content_margin_top = padding / 2.0
+	box.content_margin_bottom = padding / 2.0
+	return box

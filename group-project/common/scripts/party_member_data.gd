@@ -6,6 +6,10 @@ extends RefCounted
 var id: StringName
 var display_name: String
 var stats: CharacterStats
+## Face for the pause menu and dialogue box, from the CharacterDefinition. Null = no art yet.
+var portrait: Texture2D
+## Character visuals (ie. all animations) from character_definition.gd
+var visual: PackedScene
 var hp: int
 var max_hp: int:
 	get:
@@ -56,6 +60,20 @@ func spend_use(ability: AbilityData) -> void:
 		uses_left[ability] = maxi(0, uses_left[ability] - 1)
 
 
+## Swaps to another class sheet mid-fight, keeping the same share of HP, rounded up so a standing fighter stays standing
+## Limited abilities the new sheet brings start with its uses, and ones already tracked keep what's left
+func take_form(form: CharacterStats) -> void:
+	if form == null or form == stats:
+		return
+	var share := float(hp) / max_hp
+	var standing := hp > 0
+	stats = form
+	hp = clampi(ceili(share * max_hp), 1 if standing else 0, max_hp)
+	for ability: AbilityData in form.uses:
+		if not uses_left.has(ability):
+			uses_left[ability] = form.uses[ability]
+
+
 ## Back to the archetype's per-dungeon uses
 func refill_uses() -> void:
 	uses_left.assign(stats.uses)
@@ -64,6 +82,8 @@ func refill_uses() -> void:
 ## Copy for battle snapshots, carrying HP and uses so a retry restores both
 func duplicate_data() -> PartyMemberData:
 	var copy := PartyMemberData.new(id, display_name, stats)
+	copy.portrait = portrait
+	copy.visual = visual
 	copy.hp = hp
 	copy.uses_left.assign(uses_left)
 	return copy

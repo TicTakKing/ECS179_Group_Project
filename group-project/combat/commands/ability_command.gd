@@ -5,56 +5,111 @@ extends "res://combat/commands/combat_command.gd"
 var actor: Character
 var target: Character
 var ability: AbilityData
+var cell_target: Variant
+var fighters: Array[Character]
 var rng := RandomNumberGenerator.new()
 ## Last roll made by execute, null before it runs
 var roll: Roll
 
 
-func _init(p_actor: Character, p_target: Character, p_ability: AbilityData) -> void:
+func _init(
+	p_actor: Character,
+	p_target: Character,
+	p_ability: AbilityData,
+	p_cell: Variant = null,
+	p_fighters: Array[Character] = [],
+) -> void:
 	actor = p_actor
 	target = p_target
 	ability = p_ability
+	cell_target = p_cell
+	fighters = p_fighters
 	rng.randomize()
 
 
 func can_execute() -> bool:
-	return (
-		actor != null
-		and target != null
-		and ability != null
-		and is_instance_valid(actor)
-		and is_instance_valid(target)
-		and not actor.is_knocked_out()
-		and not target.is_knocked_out()
-		and actor.can_pay(ability.cost)
-		and actor.data.can_use(ability)
-		and ability.in_range(actor.cell, target.cell)
-	)
+	if not is_instance_valid(actor) or ability == null or actor.is_knocked_out():
+		return false
+	if not actor.can_pay(ability.cost) or not actor.data.can_use(ability):
+		return false
+	if ability.target == AbilityData.Target.CELL:
+		var center: Variant = _aim_cell()
+		return center is Vector2i and ability.can_aim_at_cell(actor.cell, center, Pathfinder)
+	return is_instance_valid(target) and not target.is_knocked_out() \
+		and ability.reaches(actor.cell, target.cell, Pathfinder)
 
 
 func execute() -> void:
 	if not can_execute():
 		return
-	var before := target.data.hp
+	var center: Variant = _aim_cell()
+	var affected: Array[Character] = [target]
+	if ability.target == AbilityData.Target.CELL:
+		affected = _area_targets(center)
 	roll = ability.roll(actor.data.stats, rng)
-	# Armor shrinks hits, never heals
-	var amount: int
-	if ability.effect == AbilityData.Effect.HEAL:
-		target.heal(roll.total)
-		# Heals cap at max HP, so report what actually came back rather than the raw roll
-		amount = target.data.hp - before
-	else:
-		amount = target.take_hit(roll.total)
+	EventBus.ability_rolled.emit(actor, ability, roll)
+	var impacts: Array[Dictionary] = []
+	for fighter in affected:
+		EventBus.ability_resolving.emit(actor, fighter)
+		impacts.append({"target": fighter, "amount": _apply_to(fighter)})
 	actor.pay(ability.cost)
 	actor.data.spend_use(ability)
 	if ability.status:
-		target.apply_status(ability.status)
+		for fighter in affected:
+			fighter.apply_status(ability.status)
+	EventBus.action_chosen.emit(actor.data.id, describe())
+	if ability.target == AbilityData.Target.CELL:
+		EventBus.ability_area_used.emit(actor, center, ability, impacts)
+	else:
+		EventBus.ability_used.emit(actor, target, ability, impacts[0]["amount"])
+	for fighter in affected:
+		EventBus.ability_resolved.emit(actor, fighter)
+
+
+func _aim_cell() -> Variant:
+	if cell_target is Vector2i:
+		return cell_target
+	if is_instance_valid(target) and not target.is_knocked_out():
+		return target.cell
+	return null
+
+
+func _area_targets(center: Vector2i) -> Array[Character]:
+	var grid := Pathfinder.get_grid()
+	var cells: Array[Vector2i] = [] if grid == null else grid.cells_in_area(
+		center, ability.area_radius, GridModel.AreaShape.SQUARE
+	)
+	var candidates := fighters
+	if candidates.is_empty() and is_instance_valid(target):
+		candidates = [target]
+	var out: Array[Character] = []
+	# Combat units are kept out of the terrain grid's occupancy registry.
+	for fighter in candidates:
+		if not is_instance_valid(fighter) or fighter.is_knocked_out() \
+				or fighter.is_player_side == actor.is_player_side:
+			continue
+		var offset := (fighter.cell - center).abs()
+		if cells.has(fighter.cell) or (grid == null and maxi(offset.x, offset.y) <= ability.area_radius):
+			out.append(fighter)
+	return out
+
+
+func _apply_to(fighter: Character) -> int:
+	var before := fighter.data.hp
+	# Armor shrinks hits, never heals
+	var amount: int
+	if ability.effect == AbilityData.Effect.HEAL:
+		fighter.heal(roll.total)
+		# Heals cap at max HP, so report what actually came back rather than the raw roll
+		amount = fighter.data.hp - before
+	else:
+		amount = fighter.take_hit(roll.total)
 	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
 	print(
 		"[Command] ABILITY %s uses %s on %s, rolled %d for %d (hp %d→%d)"
-		% [actor.name, ability_name, target.name, roll.total, amount, before, target.data.hp]
+		% [actor.name, ability_name, fighter.name, roll.total, amount, before, fighter.data.hp]
 	)
-	EventBus.action_chosen.emit(actor.data.id, describe())
+	return amount
 
 
 func describe() -> String:

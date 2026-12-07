@@ -14,15 +14,31 @@ extends Node
 @export var tile_controller: TileController
 ## Print each resolved click. A debugging aid until something on screen shows the cursor.
 @export var log_clicks: bool = true
+## When non-negative, only emit hover/click intents while `GameManager.current_state`
+## matches this `GameManager.State` value. Negative means active in any state.
+@export var active_state: int = -1
 
 var _hovering: bool = false
+
+
+func _ready() -> void:
+	EventBus.state_changed.connect(_on_state_changed)
 
 
 ## Called by `Main`, which owns both this world and the `InputController`.
 func bind_input(input: InputController) -> void:
 	input.cell_hovered.connect(_on_cell_hovered)
-	input.hover_cleared.connect(_clear_hover)
+	input.hover_cleared.connect(_on_hover_cleared)
 	input.cell_selected.connect(_on_cell_selected)
+
+
+func _is_active() -> bool:
+	return active_state < 0 or GameManager.current_state == active_state
+
+
+func _on_state_changed(_new_state: int) -> void:
+	if not _is_active():
+		_clear_hover()
 
 
 func _grid() -> GridModel:
@@ -30,12 +46,20 @@ func _grid() -> GridModel:
 
 
 func _on_cell_hovered(cell: Vector2i) -> void:
+	if not _is_active():
+		return
 	var grid := _grid()
 	if grid == null or not grid.in_bounds(cell):
 		_clear_hover()
 		return
 	_hovering = true
 	EventBus.cell_hovered.emit(cell, grid.describe(cell))
+
+
+func _on_hover_cleared() -> void:
+	if not _is_active():
+		return
+	_clear_hover()
 
 
 func _clear_hover() -> void:
@@ -46,6 +70,8 @@ func _clear_hover() -> void:
 
 
 func _on_cell_selected(cell: Vector2i) -> void:
+	if not _is_active():
+		return
 	var grid := _grid()
 	if grid == null or not grid.in_bounds(cell):
 		return

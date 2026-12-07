@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Resource" path="res://combat/abilities/hex.tres" id="2_hex"]
+[ext_resource type="Resource" path="res://combat/abilities/mend.tres" id="3_mend"]
+[ext_resource type="Resource" path="res://combat/ai/profiles/support.tres" id="4_profile"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="5_stats"]
+
+[resource]
+script = ExtResource("5_stats")
+display_name = "Shaman"
+base_hp = 8
+intelligence = 1
+move_range = 3
+armor = 1
+abilities = Array[ExtResource("1_ability")]([ExtResource("2_hex"), ExtResource("3_mend")])
+uses = Dictionary[ExtResource("1_ability"), int]({
+ExtResource("3_mend"): 2
+})
+ai_profile = ExtResource("4_profile")

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="CharacterDefinition" format=3 uid="uid://bcr0uxyaf0stv"]
+
+[ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_def"]
+[ext_resource type="Texture2D" uid="uid://c7lrnmmml5u4y" path="res://common/assets/characters/archer/archer_portrait.png" id="1_hg4ys"]
+[ext_resource type="Resource" path="res://entities/stats/archer.tres" id="2_stats"]
+[ext_resource type="PackedScene" uid="uid://due4dx41xv1s3" path="res://entities/visuals/archer_visuals.tscn" id="3_frenv"]
+
+[resource]
+script = ExtResource("1_def")
+id = &"rook"
+display_name = "Rook"
+portrait = ExtResource("1_hg4ys")
+visual = ExtResource("3_frenv")
+stats = ExtResource("2_stats")

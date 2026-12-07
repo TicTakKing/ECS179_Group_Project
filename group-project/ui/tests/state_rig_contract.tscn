@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ui/tests/state_rig_contract.gd" id="1_state_rig_contract"]
+
+[node name="StateRigContract" type="Node"]
+script = ExtResource("1_state_rig_contract")

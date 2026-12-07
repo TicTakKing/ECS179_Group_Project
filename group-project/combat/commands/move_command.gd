@@ -26,10 +26,12 @@ func can_execute() -> bool:
 func execute() -> void:
 	if not can_execute():
 		return
-	var steps := _path().size() - 1
+	var path := _path()
+	var steps := path.size() - 1
 	actor.moves_left -= steps
 	actor.cell = to_cell
 	print("[Command] MOVE %s -> %s (%d steps, %d left)" % [actor.name, to_cell, steps, actor.moves_left])
+	EventBus.fighter_moved.emit(actor, path)
 
 
 func _path() -> Array[Vector2i]:

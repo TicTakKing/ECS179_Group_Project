@@ -7,18 +7,24 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Exploration / Logan | Game logic | `EventBus.encounter_started(dict)` |
 | DialogueRunner | Combat | fight outcome → `encounter_started` |
 | CombatManager | UI / Audio | `combat_ended(won)` |
+| Combat commands | UI / VFX / Audio | `EventBus.fighter_moved(actor, path)` after each move, `ability_used(actor, target, ability, amount)` after each ability, for walks, hits and damage numbers |
+| AbilityCommand | CombatAnimator | `ability_resolving(actor, target)` opens a presentation HP snapshot before the command applies its effects. `ability_resolved(actor, target)` closes it after `ability_used` or `ability_area_used` listeners finish. |
+| AbilityCommand | Combat presentation | `ability_rolled(actor, ability, roll)` emits once per cast. `ability_area_used(actor, cell, ability, impacts)` gives the animator one cast with all of its impacts. |
 | GameManager | Everyone | `state_changed`, `TRANSITIONS` |
 | PartyManager | Combat / UI | `party_changed`, snapshot APIs |
 | Pathfinder | MoveCommand / AI | `find_path`, `is_walkable`, `distance` — wraps `PathGrid` over the world `GridModel` |
-| AIPort | Dominic #13 | map `AIAction` → `CommandQueue`; stub walks the `Pathfinder` route, with other fighters' cells blocked |
+| AIPort | CombatManager | `build_turn(actor, foes, allies)` returns the turn's commands, planned by `AIController` (#13), with other fighters' cells blocked |
 | Alex procgen | GameManager | `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid |
 | GameManager | PartyManager | `dungeon_loaded` refills every member's per-dungeon ability uses |
 | TileController | Everyone | `EventBus.grid_ready(GridModel)` whenever the world grid is created or swapped |
 | CellCursor | Combat / exploration | `EventBus.cell_clicked(cell, info)`, `cell_hovered(cell, info)`, `cell_hover_cleared` |
 | Boss cell | GameManager | `start_boss_encounter()` |
+| Recruiting an NPC in the world (#50) | PartyFollow | `add_follower(unit)` puts the NPC's world body at the back of the line, `remove_follower(unit)` takes it out |
 | Macie UI | Main / DialogueRunner | `request_retry`, `choose_recruit` / `choose_fight`, pause |
 | Macie UI | `ui/menus.tscn` | pause / game over / victory menus already wired; restyle nodes, keep names |
-| Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `end_turn()`; set `auto_play_party = false` |
+| Logan combat UI | CombatManager | `EventBus.turn_started(actor)`, `current_actor`, `move_current(cell)`, `use_ability(ability, target)`, `use_ability_at(ability, cell)`, `end_turn()`; set `auto_play_party = false` |
+| CombatManager | UI / combat view | `EventBus.fighters_joined(fighters)` when fighters enter a fight under way, such as a boss's adds, already in `turn_order()` |
+| CombatManager | UI / combat view / visuals | `EventBus.form_changed(actor, form)` when a fighter takes another class sheet mid-fight, such as the boss's next form, for its change animation |
 | Audio #15 | AudioManager | drop files at `res://audio/music/<key>.ogg` / `res://audio/sfx/<key>.ogg` |
 | Anyone adding abilities | AbilityData / CharacterStats | new `.tres` in `combat/abilities/` (cost, dice, stat, range); add it to a preset in `entities/stats/` and set per-dungeon `uses` there |
 | InputController | Everyone | single owner of raw input — subscribe, never read `Input` or add `_input` |
@@ -28,6 +34,10 @@ Contracts other tracks should plug into. Prefer `EventBus` signals over hard nod
 | Anything that tweens | InputController | `lock(reason)` / `release(reason)` while a tween or transition owns the screen |
 
 Encounter dict keys: `id`, `enemies` (`id`, `name`, `stats` as a `CharacterStats` preset from `entities/stats/`), `is_boss`.
+An enemy entry can also carry `adds`, more enemy entries it calls once, at the end of the turn that drops it to `adds_at`
+(a fraction of its max HP, 0.5 when left out). An add with `unless_recruited` stays away if the party has that character.
+An enemy entry's `phases` are forms it takes as its HP falls, each `{"below": fraction, "stats": CharacterStats}`, keeping
+its share of HP, rounded up. A blow past several goes straight to the deepest. The boss's are in `EncounterData.boss_stub()`.
 
 Input actions are named in project settings — `move_*`, `confirm`, `cancel`, `pause`,
 `select`, `camera_rotate_*`, `camera_zoom_*`. Bind to the action, never to a keycode, and
@@ -49,6 +59,17 @@ call per frame. Do not expect an `AtlasTexture` to work anywhere else in 3D: bin
 a shader's `sampler2D` binds its whole sheet and silently drops the region, which is why
 `billboard_sprite.gdshader` takes the frame's window as a separate `region` uniform. Any
 other 3D shader that wants to draw one frame off a sheet needs the same treatment.
+
+Renderer: the project is `gl_compatibility`, on desktop and mobile both, and that is
+deliberate rather than left over — the submission needs a Web build on itch.io (#47), and
+WebGL2 is what that means. Anything a shader or an effect wants has to exist there. Available:
+glow, omni and spot shadows, depth and height fog, two reflection probes per mesh, and a
+simplified SSAO since 4.6. Not available on any renderer in WebGL2: volumetric fog,
+screen-space reflections, decals, SDFGI, VoxelGI, SSIL, PCSS soft shadows, compute shaders
+and ray tracing. So the lighting model shapes `N.L` in the shaders by hand rather than
+reaching for a global-illumination feature, and derives sprite normals from the UV and the
+billboard basis instead of sampling normal maps, of which the project has none. Check this
+list before planning an effect; switching to Forward+ would cost the Web build.
 
 Grid (`levels/grid/`): `GridModel` is the single source of truth for each cell's terrain
 (`TileType`: void / floor / wall) and who stands on it. Read it, never keep a copy.
@@ -83,3 +104,22 @@ off `tileset_terrain.png`, riser faces off `wall_2_3_tiles_tall.png`.
 Pixel art: set `detect_3d/compress_to=0` on any texture that will appear in the 3D world.
 Left at its default, Godot reimports it VRAM-compressed on first 3D use and the art comes
 out smeared.
+
+Text scenes (`.tscn` / `.tres`): never put a `#` comment in one. Godot's text parser does
+not treat `#` as a comment. A `#` line silently swallows whatever is on the line after it
+— a property, or a `[node]` header and everything under it — and nothing is printed: no
+error, no warning, and the scene still loads. Above a section header it fails louder, and
+differently: the parser reads the `#` as the start of a hex colour, so the load dies with
+`Invalid color code: #`.
+
+The quiet case is the one that cost us. `world.tscn`'s `SunLight` carried a comment
+explaining why its shadows use a single split, and the comment ate the
+`directional_shadow_mode = 0` under it, so the light loaded at the engine default of 2 and
+every shadow in the game rendered in the four-split PSSM mode the comment said had been
+rejected. A scene that loads clean and behaves wrong is the worst failure shape this
+project has hit, because nothing surfaces it. Moving the comment below the property it
+explains is not a fix: it then eats the next line, which is somebody else's property. So
+the rule is no `#` at all. Explain a scene in the `.gd` that owns it, which the editor
+forces anyway by stripping comments on save. `common/tests/scene_contract.tscn` scans
+every `.tscn` and `.tres` in the project for an unquoted `#`, standalone or trailing, and
+exits non-zero on one.

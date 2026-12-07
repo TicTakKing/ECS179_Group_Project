@@ -1,0 +1,17 @@
+[gd_scene format=3 uid="uid://cd3u7rlbsine8"]
+
+[ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_plnxj"]
+[ext_resource type="Texture2D" uid="uid://dsltgwsnw00vn" path="res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_idle.png" id="2_xmupk"]
+[ext_resource type="AnimationLibrary" uid="uid://8xevtc24836d" path="res://entities/visuals/animation_libraries/m_enemy_visuals.tres" id="3_qmkms"]
+
+[node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_plnxj")]
+
+[node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
+texture = ExtResource("2_xmupk")
+hframes = 12
+vframes = 4
+frame = 0
+body_px = Rect2i(16, 15, 32, 32)
+
+[node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
+libraries/m_enemy_visuals = ExtResource("3_qmkms")

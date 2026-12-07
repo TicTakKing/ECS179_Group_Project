@@ -6,7 +6,7 @@
 script = ExtResource("1_8n23n")
 id = &"fireball"
 display_name = "Fireball"
-cost = 1
+cost = 2
 target = 3
 max_range = 8
 needs_clear_line = true

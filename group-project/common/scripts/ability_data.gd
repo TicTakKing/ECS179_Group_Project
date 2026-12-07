@@ -10,7 +10,7 @@ enum Effect { DAMAGE, HEAL }
 @export var id: StringName = &""
 @export var display_name: String = ""
 @export var cost := Cost.ACTION
-## CELL aims at any tile in range, for area abilities that catch whoever stands near it
+## CELL aims at walkable terrain, for area abilities that catch enemies near it
 @export var target := Target.ENEMY
 @export var effect := Effect.DAMAGE
 ## Grid steps from the user, 0 to 0 for abilities used on yourself
@@ -44,3 +44,13 @@ func average(user: CharacterStats) -> float:
 func in_range(from: Vector2i, to: Vector2i) -> bool:
 	var steps := absi(from.x - to.x) + absi(from.y - to.y)
 	return steps >= min_range and steps <= max_range
+
+
+## Whether a use from one cell reaches the other, by range and by a clear line when it needs one
+## paths is the Pathfinder autoload or a PathGrid, passed in since --script runs compile this before autoloads exist
+func reaches(from: Vector2i, to: Vector2i, paths) -> bool:
+	return in_range(from, to) and (not needs_clear_line or paths.has_clear_line(from, to))
+
+
+func can_aim_at_cell(from: Vector2i, to: Vector2i, paths) -> bool:
+	return target == Target.CELL and paths.is_walkable(to) and reaches(from, to, paths)

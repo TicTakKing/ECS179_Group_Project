@@ -5,16 +5,47 @@ extends Node
 @onready var combat: Node = $Combat
 @onready var dialogue_runner: Node = $DialogueRunner
 @onready var input_controller: InputController = $InputController
+@onready var _world_rig := world.get_node_or_null(^"CameraRig") as CameraRig
+@onready var _world_tiles := world.get_node_or_null(^"TileController") as TileController
+@onready var _hero := world.get_node_or_null(^"Characters/Hero") as ExplorationCharacter
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}
+## Whether the fight now starting stands on the dungeon grid (#185), so `_apply_state` knows
+## whether to leave the world on screen. Decided before the state changes, because the state
+## change is what calls `_apply_state`.
+var _encounter_in_place: bool = false
 
 
 func _ready() -> void:
+	input_controller.day_night_preview_requested.connect($DayNightCycle.toggle_preview)
 	# Main owns both the world and the input, so it is the one place that joins them.
 	var cursor := world.get_node_or_null(^"CellCursor") as CellCursor
 	if cursor != null:
 		cursor.bind_input(input_controller)
+	# The mover reads its cells off `EventBus.cell_clicked` like everything else; the
+	# input controller is only so it can hold input still while a walk is tweening.
+	var mover := world.get_node_or_null(^"UnitMover") as UnitMover
+	if mover != null:
+		mover.bind_input(input_controller)
+	if _world_rig != null:
+		_world_rig.bind_input(input_controller)
+		# Main connects after WorldEntities, so the hero is already on the new floor.
+		EventBus.grid_ready.connect(_on_world_grid_ready)
+		_snap_world_camera()
+	var follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
+	if follow != null:
+		follow.bind_input(input_controller)
+	var dialogue_box := get_node_or_null(^"UI/DialogueBox") as DialogueBox
+	if dialogue_box != null:
+		dialogue_box.runner = dialogue_runner
+	# The menus take pause and cancel as intents instead of reading Escape themselves, so
+	# they need the controller the same way the world does. `has_method` rather than a cast
+	# because `ui/menus.gd` declares no `class_name`.
+	var menus := get_node_or_null(^"UI/Menus")
+	if menus != null and menus.has_method(&"bind_input"):
+		menus.bind_input(input_controller)
+		menus.bind_dungeon_loader(world.get_node_or_null(^"DungeonLoader") as DungeonLoader)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)
@@ -29,7 +60,11 @@ func _ready() -> void:
 
 
 func _on_encounter_started(encounter_data: Dictionary) -> void:
+	# `change_state` emits, so `_apply_state` runs inside it and has to know already.
+	var was_in_place := _encounter_in_place
+	_encounter_in_place = EncounterData.payload_in_place(encounter_data)
 	if not GameManager.change_state(GameManager.State.COMBAT):
+		_encounter_in_place = was_in_place
 		return
 	_last_encounter = encounter_data
 	if combat.has_method("start_battle"):
@@ -62,13 +97,34 @@ func _party_hp_summary() -> String:
 
 func _on_state_changed(new_state: int) -> void:
 	_apply_state(new_state)
+	if new_state == GameManager.State.EXPLORATION:
+		_snap_world_camera()
+
+
+func _on_world_grid_ready(grid: GridModel) -> void:
+	if _world_tiles != null and grid == _world_tiles.model:
+		_snap_world_camera()
+
+
+func _snap_world_camera() -> void:
+	if _world_rig == null or _world_tiles == null or _world_tiles.model == null:
+		return
+	_world_rig.bounds = _world_tiles.model.rect
+	_world_rig.follow(_hero, true)
 
 
 func _apply_state(state: int) -> void:
 	if state == GameManager.State.PAUSE:
 		return  # keep the current view under the pause menu
 	var in_combat := state == GameManager.State.COMBAT
-	_set_branch_active(world, not in_combat and state != GameManager.State.MAIN_MENU)
+	# A fight standing on the dungeon grid keeps the dungeon on screen and processing: it is
+	# the floor the fight is on. Everything under `World` that acts does so only in
+	# EXPLORATION, so nothing there moves while the fight runs. An arena fight hides the
+	# world as it always did.
+	var world_active := state != GameManager.State.MAIN_MENU and (not in_combat or _encounter_in_place)
+	_set_branch_active(world, world_active)
+	# Active either way. In place it contributes only its overlays, HUD, cursor, animator and
+	# dice -- what it draws there is `CombatView`'s to decide, not this branch's to switch off.
 	_set_branch_active(combat, in_combat)
 
 

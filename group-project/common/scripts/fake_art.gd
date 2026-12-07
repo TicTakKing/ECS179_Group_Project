@@ -1,7 +1,13 @@
 ## Placeholder artwork, generated at runtime so no stand-in art files end up in the
 ## repo (real assets are a teammate's job). Everything here is drawn on a 32x32 grid
-## to match `IsoMetrics.TILE_PX`, with 1px borders and magenta corner pixels so the
-## camera contract can be measured off a screenshot.
+## to match `IsoMetrics.TILE_PX`.
+##
+## What still reaches for it, now that the shipped packs are in: `character()` carries magenta
+## corner pixels bounding its artwork cell, which is how `common/tests/camera_contract.gd`
+## measures sprite bounds off a frame -- the archer has no such marks and sits in a padded
+## 64px frame. `tile_atlas()` draws a 1px lighter border on every cell, which
+## `common/tests/combat_view_contract.gd` still swaps in for its own frame check; the camera
+## contract no longer needs it and measures the real tileset as it ships.
 class_name FakeArt
 extends Object
 

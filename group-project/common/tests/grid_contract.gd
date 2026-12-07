@@ -12,12 +12,16 @@ var _failures: int = 0
 
 func _ready() -> void:
 	await get_tree().process_frame
+	GameManager.change_state(GameManager.State.EXPLORATION)
 	_check_model()
 	_check_areas()
 	await _check_occupants()
 	_check_dungeon_data()
 	_check_pathfinder()
+	_check_overlay()
 	await _check_world()
+	await _check_cursor_state_gate()
+	await _check_cursor_state_isolation()
 	Pathfinder.set_grid(null)
 	if _failures == 0:
 		print("grid contract: all checks passed")
@@ -153,6 +157,50 @@ func _check_pathfinder() -> void:
 			"terrain changes reach the pathfinder")
 
 
+func _check_overlay() -> void:
+	print("-- overlay")
+	var grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	grid.set_terrain(Vector2i(2, 2), TileType.Id.WALL)
+	var layers: Array[Dictionary] = [
+		{"cells": [Vector2i(0, 0), Vector2i(1, 0)] as Array[Vector2i], "color": Color.BLUE},
+		{"cells": [Vector2i(1, 0), Vector2i(2, 2)] as Array[Vector2i], "color": Color.RED},
+	]
+	var mesh := GridOverlay.build_mesh(grid, layers)
+	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_expect(vertices.size() == 4 * 6, "one quad per highlighted cell, a cell in two layers drawn twice")
+	var colors: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	_expect(colors[0] == Color.BLUE and colors[-1] == Color.RED, "layers draw in order, later on top")
+	var top := -INF
+	for v: Vector3 in vertices:
+		top = maxf(top, v.y)
+	_expect(is_equal_approx(top, IsoMetrics.CELL + GridOverlay.LIFT), "a wall's highlight sits on top of the wall")
+	_expect(GridOverlay.build_mesh(grid, [] as Array[Dictionary]) == null, "nothing highlighted, no mesh")
+
+	var overlay := GridOverlay.new()
+	add_child(overlay)
+	overlay.model = grid
+	# Higher priority must draw last even when added first.
+	overlay.show_cells(&"hover", [Vector2i(0, 0)] as Array[Vector2i], Color.RED, 30)
+	overlay.show_cells(&"reach", [Vector2i(0, 0)] as Array[Vector2i], Color.BLUE, 0)
+	overlay.rebuild()
+	var ordered_colors: PackedColorArray = overlay.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	_expect(
+		overlay.mesh != null
+		and overlay.has_layer(&"reach")
+		and overlay.layer_cells(&"reach") == ([Vector2i(0, 0)] as Array[Vector2i])
+		and ordered_colors[0] == Color.BLUE
+		and ordered_colors[-1] == Color.RED,
+		"priority keeps later layers on top regardless of call order"
+	)
+	overlay.clear(&"hover")
+	overlay.rebuild()
+	_expect(not overlay.has_layer(&"hover") and overlay.has_layer(&"reach"), "clear removes only the named layer")
+	overlay.clear_all()
+	overlay.rebuild()
+	_expect(overlay.mesh == null and not overlay.has_layer(&"reach"), "clear_all empties it")
+	overlay.queue_free()
+
+
 func _is_valid_route(grid: GridModel, path: Array[Vector2i], start: Vector2i, goal: Vector2i) -> bool:
 	if path.is_empty() or path[0] != start or path[-1] != goal:
 		return false
@@ -172,11 +220,18 @@ func _check_world() -> void:
 
 	var tiles: TileController = world.get_node("TileController")
 	var renderer: GridRenderer = world.get_node("GridRenderer")
-	var hero: Billboard = world.get_node("Characters/Hero")
+	var backdrop := renderer.get_node(^"DungeonBackdrop") as MeshInstance3D
+	var hero: ExplorationCharacter = world.get_node("Characters/Hero")
 	var grid := tiles.model
 	_expect(grid != null and grid.rect == Rect2i(Vector2i.ZERO, IsoMetrics.VIEW_TILES),
 			"the world starts on the one-screen placeholder layout")
 	_expect(renderer.mesh != null and renderer.mesh.get_surface_count() == 1, "the renderer built a floor mesh")
+	var sky_material := backdrop.material_override as ShaderMaterial
+	_expect(backdrop.visible and backdrop.position.y < -IsoMetrics.CELL
+			and backdrop.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			"the sky backdrop is separated from playable floor and does not cast shadows")
+	_expect(sky_material != null and sky_material.shader.resource_path.ends_with("dungeon_backdrop.gdshader"),
+			"the exploration backdrop uses the sky shader")
 	_expect(Pathfinder.get_grid() == grid, "grid_ready handed the grid to Pathfinder")
 	_expect(not Pathfinder.is_walkable(Vector2i(5, 6)), "placeholder walls are unwalkable")
 	_expect(grid.occupant_at(Vector2i(10, 7)) == hero, "world characters are registered where they stand")
@@ -208,6 +263,19 @@ func _check_world() -> void:
 	GameManager.load_dungeon(data)
 	_expect(tiles.model != grid and tiles.model.rect == Rect2i(1, 6, 12, 3), "dungeon_loaded rebuilds the grid from DungeonData")
 	_expect(renderer.mesh != old_mesh and renderer.mesh != null, "the renderer redrew the new grid")
+	var world_center := Rect2(tiles.model.rect).get_center() * IsoMetrics.CELL
+	var backdrop_cover := Rect2(Vector2(backdrop.position.x, backdrop.position.z)
+			- Vector2(backdrop.scale.x, backdrop.scale.z) * 0.5,
+			Vector2(backdrop.scale.x, backdrop.scale.z))
+	var camera_rig := world.get_node(^"CameraRig") as CameraRig
+	var sweep_radius := 0.5 * camera_rig.screen_span(CameraRig.ZOOM_MIN).length()
+	var map_extent := Rect2(tiles.model.rect.position * IsoMetrics.CELL,
+			tiles.model.rect.size * IsoMetrics.CELL)
+	_expect(backdrop_cover.get_center().is_equal_approx(world_center)
+			and backdrop_cover.encloses(map_extent.grow(sweep_radius)),
+			"the backdrop follows the replacement grid and spans a zoomed-out camera rotation")
+	_expect(not Pathfinder.is_walkable(tiles.model.rect.position - Vector2i.ONE),
+			"the visible backdrop never extends pathfinding beyond the map")
 	_expect(Pathfinder.get_grid() == tiles.model and Pathfinder.find_path(Vector2i(2, 7), Vector2i(10, 7)).size() > 0,
 			"the pathfinder follows the new grid")
 	_expect(tiles.model.occupant_at(hero.cell) == hero and not grid.has_occupant(hero),
@@ -216,4 +284,230 @@ func _check_world() -> void:
 	GameManager.current_dungeon = null
 	input.queue_free()
 	world.queue_free()
+	await get_tree().process_frame
+
+
+func _check_cursor_state_gate() -> void:
+	print("-- cursor active_state gate")
+	var tiles := TileController.new()
+	var cursor := CellCursor.new()
+	cursor.tile_controller = tiles
+	cursor.log_clicks = false
+	cursor.active_state = GameManager.State.COMBAT
+	var input := InputController.new()
+	add_child(tiles)
+	add_child(cursor)
+	add_child(input)
+	tiles.set_model(GridModel.new(Rect2i(0, 0, 4, 4)))
+	cursor.bind_input(input)
+
+	var hovered: Array[Vector2i] = []
+	var cleared := [0]
+	var clicked: Array[Vector2i] = []
+	var on_hover := func(cell: Vector2i, _info: Dictionary) -> void: hovered.append(cell)
+	var on_clear := func() -> void: cleared[0] += 1
+	var on_click := func(cell: Vector2i, _info: Dictionary) -> void: clicked.append(cell)
+	EventBus.cell_hovered.connect(on_hover)
+	EventBus.cell_hover_cleared.connect(on_clear)
+	EventBus.cell_clicked.connect(on_click)
+
+	# Outside active_state (currently EXPLORATION), all input signals are ignored even with a grid.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(hovered.is_empty() and cleared[0] == 0 and clicked.is_empty(),
+			"cursor ignores hover, hover_cleared, and click outside active_state even when a grid is present")
+
+	# Inside active_state (COMBAT), hover, hover_cleared, and click emit normally.
+	GameManager.change_state(GameManager.State.COMBAT)
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(2, 2))
+	_expect(hovered == ([Vector2i(1, 1)] as Array[Vector2i])
+			and cleared[0] == 1
+			and clicked == ([Vector2i(2, 2)] as Array[Vector2i]),
+			"cursor emits hover, hover_cleared, and click inside active_state")
+
+	# Leaving active_state clears active hover via state_changed, and ignores subsequent hover_cleared.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	_expect(cleared[0] == 2, "leaving active_state clears active hover")
+	input.hover_cleared.emit()
+	_expect(cleared[0] == 2, "hover_cleared after leaving active_state is ignored")
+
+	EventBus.cell_hovered.disconnect(on_hover)
+	EventBus.cell_hover_cleared.disconnect(on_clear)
+	EventBus.cell_clicked.disconnect(on_click)
+	input.queue_free()
+	cursor.queue_free()
+	tiles.queue_free()
+	await get_tree().process_frame
+
+
+func _check_cursor_state_isolation() -> void:
+	print("-- cursor active_state isolation")
+	var initial_state := GameManager.current_state
+	if GameManager.current_state != GameManager.State.EXPLORATION:
+		GameManager.change_state(GameManager.State.EXPLORATION)
+
+	var input := InputController.new()
+	var exp_tiles := TileController.new()
+	var combat_tiles := TileController.new()
+	var exp_cursor := CellCursor.new()
+	var combat_cursor := CellCursor.new()
+	var exp_marker := Node.new()
+	var combat_marker := Node.new()
+
+	exp_cursor.tile_controller = exp_tiles
+	exp_cursor.log_clicks = false
+	exp_cursor.active_state = GameManager.State.EXPLORATION
+	combat_cursor.tile_controller = combat_tiles
+	combat_cursor.log_clicks = false
+	combat_cursor.active_state = GameManager.State.COMBAT
+
+	add_child(exp_tiles)
+	add_child(combat_tiles)
+	add_child(exp_cursor)
+	add_child(combat_cursor)
+	add_child(input)
+	add_child(exp_marker)
+	add_child(combat_marker)
+
+	var exp_grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	var combat_grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	exp_tiles.set_model(exp_grid)
+	combat_tiles.set_model(combat_grid)
+	exp_grid.move_occupant(exp_marker, Vector2i(1, 1))
+	combat_grid.move_occupant(combat_marker, Vector2i(1, 1))
+	exp_cursor.bind_input(input)
+	combat_cursor.bind_input(input)
+
+	var hovered: Array[Dictionary] = []
+	var cleared := [0]
+	var clicked: Array[Dictionary] = []
+	var on_hover := func(cell: Vector2i, info: Dictionary) -> void:
+		hovered.append({"cell": cell, "info": info})
+	var on_clear := func() -> void:
+		cleared[0] += 1
+	var on_click := func(cell: Vector2i, info: Dictionary) -> void:
+		clicked.append({"cell": cell, "info": info})
+	EventBus.cell_hovered.connect(on_hover)
+	EventBus.cell_hover_cleared.connect(on_clear)
+	EventBus.cell_clicked.connect(on_click)
+
+	# In EXPLORATION, only the exploration cursor emits hover and click.
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(
+		hovered.size() == 1
+		and hovered[0]["cell"] == Vector2i(1, 1)
+		and hovered[0]["info"]["occupants"].has(exp_marker)
+		and not hovered[0]["info"]["occupants"].has(combat_marker),
+		"in EXPLORATION, hover emits only from the exploration cursor"
+	)
+	_expect(
+		clicked.size() == 1
+		and clicked[0]["cell"] == Vector2i(1, 1)
+		and clicked[0]["info"]["occupants"].has(exp_marker)
+		and not clicked[0]["info"]["occupants"].has(combat_marker),
+		"in EXPLORATION, click emits only from the exploration cursor"
+	)
+
+	# Transitioning EXPLORATION -> COMBAT while hovering clears exploration hover once;
+	# subsequent hovers/clicks in COMBAT emit only from the combat cursor.
+	hovered.clear()
+	clicked.clear()
+	cleared[0] = 0
+	GameManager.change_state(GameManager.State.COMBAT)
+	_expect(cleared[0] == 1, "transitioning EXPLORATION -> COMBAT while hovering emits cell_hover_cleared once")
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(
+		hovered.size() == 1
+		and hovered[0]["cell"] == Vector2i(1, 1)
+		and hovered[0]["info"]["occupants"].has(combat_marker)
+		and not hovered[0]["info"]["occupants"].has(exp_marker),
+		"in COMBAT, hover emits only from the combat cursor"
+	)
+	_expect(
+		clicked.size() == 1
+		and clicked[0]["cell"] == Vector2i(1, 1)
+		and clicked[0]["info"]["occupants"].has(combat_marker)
+		and not clicked[0]["info"]["occupants"].has(exp_marker),
+		"in COMBAT, click emits only from the combat cursor"
+	)
+	_expect(cleared[0] == 1, "COMBAT hover/click emits no extra hover_cleared")
+
+	# Transitioning to PAUSE clears combat cursor hover and keeps both cursors silent while paused.
+	hovered.clear()
+	clicked.clear()
+	cleared[0] = 0
+	GameManager.change_state(GameManager.State.PAUSE)
+	_expect(cleared[0] == 1, "transitioning to PAUSE clears hover on the combat cursor once")
+	input.cell_hovered.emit(Vector2i(1, 1))
+	input.hover_cleared.emit()
+	input.cell_selected.emit(Vector2i(1, 1))
+	_expect(
+		hovered.is_empty() and clicked.is_empty() and cleared[0] == 1,
+		"both state-gated cursors stay silent while paused"
+	)
+
+	# Unpause and free the state-gated cursors before checking default active_state = -1.
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	exp_cursor.queue_free()
+	combat_cursor.queue_free()
+	exp_tiles.queue_free()
+	combat_tiles.queue_free()
+	exp_marker.queue_free()
+	combat_marker.queue_free()
+	await get_tree().process_frame
+
+	var any_tiles := TileController.new()
+	var any_cursor := CellCursor.new()
+	var any_marker := Node.new()
+	_expect(any_cursor.active_state == -1, "CellCursor defaults active_state to -1")
+	any_cursor.tile_controller = any_tiles
+	any_cursor.log_clicks = false
+	add_child(any_tiles)
+	add_child(any_cursor)
+	add_child(any_marker)
+	var any_grid := GridModel.new(Rect2i(0, 0, 4, 4))
+	any_tiles.set_model(any_grid)
+	any_grid.move_occupant(any_marker, Vector2i(2, 2))
+	any_cursor.bind_input(input)
+
+	hovered.clear()
+	clicked.clear()
+	cleared[0] = 0
+	input.cell_hovered.emit(Vector2i(2, 2))
+	input.cell_selected.emit(Vector2i(2, 2))
+	GameManager.change_state(GameManager.State.COMBAT)
+	input.cell_hovered.emit(Vector2i(2, 2))
+	input.cell_selected.emit(Vector2i(2, 2))
+	GameManager.change_state(GameManager.State.PAUSE)
+	input.cell_hovered.emit(Vector2i(2, 2))
+	input.cell_selected.emit(Vector2i(2, 2))
+	input.hover_cleared.emit()
+	_expect(
+		hovered.size() == 3
+		and clicked.size() == 3
+		and cleared[0] == 1
+		and hovered.all(func(e: Dictionary) -> bool: return e["info"]["occupants"].has(any_marker))
+		and clicked.all(func(e: Dictionary) -> bool: return e["info"]["occupants"].has(any_marker)),
+		"default active_state = -1 stays active across EXPLORATION, COMBAT, and PAUSE"
+	)
+
+	if GameManager.current_state != initial_state:
+		if GameManager.current_state == GameManager.State.PAUSE and not GameManager.can_change_to(initial_state):
+			GameManager.change_state(GameManager.State.EXPLORATION)
+		if GameManager.current_state != initial_state:
+			GameManager.change_state(initial_state)
+
+	EventBus.cell_hovered.disconnect(on_hover)
+	EventBus.cell_hover_cleared.disconnect(on_clear)
+	EventBus.cell_clicked.disconnect(on_click)
+	input.queue_free()
+	any_cursor.queue_free()
+	any_tiles.queue_free()
+	any_marker.queue_free()
 	await get_tree().process_frame

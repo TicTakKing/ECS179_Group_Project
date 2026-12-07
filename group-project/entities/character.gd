@@ -1,11 +1,20 @@
 class_name Character
 extends Node3D
 ## Scene actor for a fighter. Stats live on PartyMemberData; this node presents/syncs them.
+##
+## It draws nothing itself. `Character.tscn` is this script on a bare `Node3D`: the artwork
+## is a child scene attached at runtime, which `face()` reaches by asking the children for a
+## `face` method rather than by naming its class. Saving a sprite into `Character.tscn` would
+## create a second rendering path alongside the mounted visual (#75).
 
 signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
+signal ability_impact_presented(hp_delta: int, lethal: bool)
+
 
 var data: PartyMemberData
+## Set by the combat animator during an ability. Direct damage and healing leave it unset.
+var ability_impact_hp_before: int = -1
 ## Grid cell for pathfinding / AI. While `grid` is set, every change keeps the grid's
 ## occupant registry in step, so "who is on this cell" can never go stale.
 var cell: Vector2i = Vector2i.ZERO:
@@ -13,6 +22,18 @@ var cell: Vector2i = Vector2i.ZERO:
 		cell = value
 		if grid != null:
 			grid.move_occupant(self, value)
+		_apply_cell()
+
+## Seconds the artwork takes to cross one cell when a move is stepped through `step_to()`.
+## `UnitMover` walks these same units in exploration off the same constant, so the figure
+## is agreed in one place rather than defaulted twice.
+@export var seconds_per_step: float = CellStep.SECONDS_PER_STEP
+
+## The catch-up tween of the step being taken, if one is. Kept so a cell written from
+## anywhere else can cancel it, rather than leave the artwork sliding towards a cell the
+## unit has already left.
+var _move_tween: Tween = null
+
 ## The grid this character is registered on, if any. Set by whoever owns the grid
 ## (`TileController`), never by the character itself: combat's fighters, for one, are not on
 ## the world grid.
@@ -25,15 +46,72 @@ var initiative: int = 0
 var has_action: bool = false
 var has_bonus_action: bool = false
 var moves_left: int = 0
-
+## The attached scene that draws and animates this fighter.
+var visuals: CharacterVisuals
 
 func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_side: bool = true) -> void:
 	data = from
 	name = from.display_name
 	cell = start_cell
+	_mount_visual(from.visual)
 	is_player_side = player_side
 	status_effects.clear()
 	hp_changed.emit(data.hp, data.max_hp)
+
+
+## Puts the node where its cell is. Cells are authoritative and transforms are
+## presentation, so every write to `cell` lands here, including the one `setup()` makes
+## before the visual is mounted -- a fighter is placed before it is ever drawn.
+##
+## One cell is 1.0 world unit on XZ and a unit stands at the cell's centre: the contract
+## `IsoMetrics` owns and `Billboard`, `GridModel` and `CameraRig.focus_on_cell` already
+## share. The maths is not repeated here.
+func _apply_cell() -> void:
+	if _move_tween != null and _move_tween.is_valid():
+		_move_tween.kill()
+	_move_tween = null
+	position = IsoMetrics.cell_to_world(cell)
+
+
+## One cell, taken through `CellStep` -- the same helper `UnitMover` steps a hub walk with,
+## so the snap-rewind-tween order is written down once. Await it to walk a route a step at
+## a time.
+##
+## This is what a walk goes through instead of writing `cell` directly. `MoveCommand` does
+## write it directly and `CombatManager` resolves a whole turn inside one frame, so in
+## combat the tween is always catching up to a move that has already happened; a combat
+## walk driver replays the route through here (`fighter_moved(actor, path)`, #48) rather
+## than letting the one write teleport the fighter.
+func step_to(to: Vector2i) -> void:
+	face(to - cell)
+	# The cell write inside `start()` runs `_apply_cell()`, which kills whatever tween was
+	# in flight, so the assignment has to come after it rather than before.
+	_move_tween = CellStep.start(self, to, seconds_per_step)
+	if _move_tween == null:
+		return
+	await _move_tween.finished
+
+
+## Walks a route one cell at a time, so a multi-cell move reads as a route rather than as
+## a jump. `path` is a `Pathfinder` route: `path[0]` is the cell the unit is already on.
+func walk_path(path: Array[Vector2i]) -> void:
+	for i in range(1, path.size()):
+		await step_to(path[i])
+
+
+## Turns the attached visual to look along a grid step, keeping whatever it is doing.
+## `CharacterVisuals.FACING` is what turns the direction into a sprite row.
+##
+## Asks the children rather than naming `CharacterVisuals`, on purpose: the visual is the
+## artist's and is not on every branch yet, and a class named here that does not exist is
+## a parse error for the whole script. A character with nothing attached faces nowhere.
+func face(direction: Vector2i) -> void:
+	if direction == Vector2i.ZERO:
+		return
+	for child in get_children():
+		if child.has_method(&"face"):
+			child.face(direction)
+			return
 
 
 func apply_status(effect: StatusEffectData) -> void:
@@ -87,6 +165,18 @@ func heal(amount: int) -> void:
 	hp_changed.emit(data.hp, data.max_hp)
 
 
+## Takes another class sheet mid-fight, keeping its share of HP, and reports the HP it lands on
+func take_form(form: CharacterStats) -> void:
+	if data == null:
+		return
+	var previous_stats := data.stats
+	data.take_form(form)
+	if data.stats != previous_stats and data.stats.form_visual != null:
+		var facing := visuals.facing if is_instance_valid(visuals) else &"down"
+		_mount_visual(data.stats.form_visual, facing)
+	hp_changed.emit(data.hp, data.max_hp)
+
+
 func start_turn() -> void:
 	has_action = true
 	has_bonus_action = true
@@ -108,3 +198,22 @@ func pay(cost: AbilityData.Cost) -> void:
 		has_action = false
 	if cost != AbilityData.Cost.ACTION:
 		has_bonus_action = false
+	
+
+func _mount_visual(scene: PackedScene, facing: StringName = &"down") -> void:
+	if visuals != null:
+		visuals.queue_free()
+		remove_child(visuals)
+		visuals = null
+	if scene == null:
+		push_warning("Character %s has no visual: set `visual` on its CharacterDefinition" % name)
+		return
+	var node := scene.instantiate()
+	visuals = node as CharacterVisuals
+	if visuals == null:
+		push_error("Character %s: visual scene root must be a CharacterVisuals" % name)
+		node.free()
+		return
+	visuals.play(&"idle", facing)
+	add_child(visuals)
+	visuals.bind(self)

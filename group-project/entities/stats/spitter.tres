@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Resource" path="res://combat/abilities/spit.tres" id="2_spit"]
+[ext_resource type="Resource" path="res://combat/ai/profiles/skirmisher.tres" id="3_profile"]
+[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_stats"]
+
+[resource]
+script = ExtResource("4_stats")
+display_name = "Spitter"
+base_hp = 7
+dexterity = 2
+move_range = 4
+abilities = Array[ExtResource("1_ability")]([ExtResource("2_spit")])
+ai_profile = ExtResource("3_profile")
