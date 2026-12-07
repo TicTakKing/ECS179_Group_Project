@@ -208,8 +208,8 @@ func _check_shipped_world(seed_override: int) -> Array[Vector2i]:
 	_check_encounter_spacing(data)
 	for cell in data.encounter_cells:
 		_expect(_uses_hostile_art(world_entities._encounters.get(cell))
-			and not tiles.model.is_occupied(cell),
-			"generated encounter %s shows hostile art without blocking its cell" % cell)
+			and tiles.model.occupant_at(cell) == world_entities._encounters.get(cell),
+			"generated encounter %s shows hostile art and occupies its cell" % cell)
 	print("Seed %d: %d floor cells, %d original components" % [
 		data.seed_value, data.walkable_cells.size(), data.rooms.size(),
 	])
@@ -315,6 +315,7 @@ func _check_solo_opening_route(main: Node, layout: String) -> void:
 
 
 func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
+	var world_entities := main.get_node("World/WorldEntities")
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var rig := main.get_node("World/CameraRig") as CameraRig
 	var camera := rig.get_node("Camera3D") as Camera3D
@@ -357,8 +358,9 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	var checked_trail := false
 	for target in data.encounter_cells:
 		await _walk_to(main, data, target, hero)
-		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == target,
-			"normal movement reaches encounter %s" % target)
+		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell != target
+			and world_entities._pending_group.has(world_entities._encounters.get(target)),
+			"normal movement pulls encounter %s from another cell" % target)
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			return
 		if target == data.encounter_cells[0]:
@@ -450,11 +452,13 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		combat._finish(true, false)
 		await get_tree().process_frame
 	await _walk_to(main, final_floor, final_floor.boss_cell, hero)
-	if GameManager.is_state(GameManager.State.COMBAT):
+	var pulled_boss: bool = GameManager.is_state(GameManager.State.COMBAT) and hero.cell != final_floor.boss_cell \
+		and world_entities._pending_group.has(world_entities._boss)
+	if pulled_boss:
 		combat._finish(true, true)
 	EventBus.encounter_started.disconnect(record)
 	var expected_encounters := data.encounter_cells.size() + final_floor.encounter_cells.size() + 1
-	_expect(hero.cell == final_floor.boss_cell and encounters.size() == expected_encounters
+	_expect(pulled_boss and encounters.size() == expected_encounters
 		and encounters[-1].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.VICTORY),
 		"normal movement reaches the final boss and winning declares victory")
