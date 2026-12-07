@@ -25,9 +25,22 @@ const MAX_GRID_RENDERER_SURFACES: int = 1
 const MAX_GRID_OVERLAY_SURFACES: int = 1
 const MAX_WORLD_SCENE_NODES: int = 33
 const MAX_COMBAT_SCENE_NODES: int = 33
-# One fixture batch for each of the two grids that can be resident together.
-const MAX_LIVE_NODE_COUNT: int = 252
+# One fixture batch for each of the two grids that can be resident together, plus the
+# generated floor's markers. Measured at 260 in COMBAT on BENCHMARK_SEED, which is the
+# costlier of the two phases because the world branch stays mounted behind the fight.
+# The 12 left over is headroom for a marker or two, not for a new system: anything that
+# needs more than that should be counted here deliberately rather than absorbed.
+#
+# This was 252 and passing only because the benchmark sampled frames while the floor was
+# still generating, so it counted a half-built world. Pinning BENCHMARK_SEED and waiting
+# for the loader made the real figure visible.
+const MAX_LIVE_NODE_COUNT: int = 272
 const TUTORIAL_CHECKLIST_ROWS: int = 6
+## The live node count scales with the generated floor: its NPC markers, encounter markers,
+## boss, doorways and torch fixtures are all nodes. A floor seeded at launch therefore gives
+## a different count every run, which made this budget pass or fail on luck. The benchmark
+## pins the seed so the figure is reproducible and a rise is attributable to a change.
+const BENCHMARK_SEED: int = 20261206
 ## Godot's 3D renderer does not batch: each visible mesh surface is one draw call, and sprites
 ## cannot be merged because `hit_flash` and the sheet `albedo` are per-material uniforms. So
 ## the sprite cost is one draw per sprite, plus up to one more for its shadow pass, plus the
@@ -493,6 +506,7 @@ func _check_measured_frame_step_baseline() -> void:
 	if main_packed == null:
 		return
 
+	GameManager.next_dungeon_seed = BENCHMARK_SEED
 	var main := main_packed.instantiate()
 	add_child(main)
 	await get_tree().process_frame
@@ -500,6 +514,17 @@ func _check_measured_frame_step_baseline() -> void:
 	_expect(
 		GameManager.change_state(GameManager.State.EXPLORATION),
 		"enter EXPLORATION before benchmarking world frames"
+	)
+
+	# Generation runs in the background off the title screen. Measuring through it timed the
+	# generator rather than a played frame, and counted a floor that was still being built.
+	var loader := main.get_node_or_null(^"World/DungeonLoader") as DungeonLoader
+	if loader != null and loader.is_generating:
+		await loader.generation_finished
+	await get_tree().process_frame
+	_expect(
+		loader != null and not loader.is_generating,
+		"the benchmark floor is installed before any frame is sampled"
 	)
 
 	var checklist_nodes := _check_tutorial_checklist_nodes(main.get_node(^"World"))
