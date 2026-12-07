@@ -133,7 +133,7 @@ func _test_boss_encounter_config() -> void:
 	_check(boss.get("adds_at") == 0.5 and adds == [[&"rook", true], [&"mira", true], [&"vella", true]],
 			"Rook, Mira and Vella join the boss at half HP unless the party recruited them")
 	var backup: Array = boss.get("backup", []).map(func(add: Dictionary) -> String: return add["character"].display_name)
-	_check(backup == ["Spitter", "Shaman", "Monster", "Spitter", "Monster"], "five generic monsters back the boss up")
+	_check(backup == ["Spitter", "Shaman", "Enemy", "Spitter", "Enemy"], "five generic enemies back the boss up")
 
 
 ## Starts a fight on a decoy and a caller with two slimes at half HP, running on_first_turn as the first turn starts
@@ -351,7 +351,7 @@ func _test_unrecruited_join_the_boss() -> void:
 		[[], ["Rook", "Mira", "Vella"]],
 		[[&"rook"], ["Mira", "Vella"]],
 		[[&"rook", &"mira"], ["Vella"]],
-		[[&"rook", &"mira", &"vella"], ["Spitter", "Shaman", "Monster", "Spitter", "Monster"]],
+		[[&"rook", &"mira", &"vella"], ["Spitter", "Shaman", "Enemy", "Spitter", "Enemy"]],
 	]:
 		await _tree.process_frame
 		_recruit(case[0])
