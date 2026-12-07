@@ -671,7 +671,32 @@ func _check_in_place_combat_camera_rig() -> void:
 			% [expected_world, expected_combat, visual_center]
 		)
 
+	var striker_target := combat.current_actor as Character
+	var original_offset := Vector2(world_cam.h_offset, world_cam.v_offset)
+	var arena_offset := Vector2(combat_cam.h_offset, combat_cam.v_offset)
+	_expect(striker_target != null, "in-place combat has a target for strike feedback")
+	if striker_target != null:
+		striker_target.ability_impact_presented.emit(3, false)
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+			"healing does not shake the camera")
+		striker_target.ability_impact_presented.emit(-3, false)
+		var strike_offset := Vector2(world_cam.h_offset, world_cam.v_offset)
+		_expect(strike_offset.distance_to(original_offset) > 0.0
+			and Vector2(combat_cam.h_offset, combat_cam.v_offset) == arena_offset,
+			"a damaging strike shakes the active world camera only")
+		striker_target.ability_impact_presented.emit(-3, false)
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset).is_equal_approx(strike_offset),
+			"simultaneous impacts do not add camera offsets")
+		Engine.time_scale = 0.05
+		await get_tree().create_timer(0.24, true, false, true).timeout
+		Engine.time_scale = 1.0
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+			"strike shake finishes in real time despite hitstop")
+		striker_target.ability_impact_presented.emit(-3, false)
+
 	GameManager.request_pause()
+	_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+		"pausing clears the strike offset immediately")
 	await get_tree().process_frame
 	_expect(
 		feedback.camera_rig == world_rig,
@@ -684,12 +709,31 @@ func _check_in_place_combat_camera_rig() -> void:
 		"resuming from PAUSE keeps HitFeedback.camera_rig on World/CameraRig"
 	)
 
+	if is_instance_valid(striker_target):
+		striker_target.ability_impact_presented.emit(-3, false)
 	combat._finish(true)
+	_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+		"leaving combat clears the strike offset immediately")
 	await get_tree().process_frame
 	_expect(
 		feedback.camera_rig == combat_rig,
 		"exiting in-place combat restores HitFeedback.camera_rig to Combat/CameraRig"
 	)
+
+	EventBus.encounter_started.emit(EncounterData.slime_default().to_dict())
+	deadline = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if GameManager.is_state(GameManager.State.COMBAT) and combat.current_actor != null:
+			break
+	var arena_target := combat.current_actor as Character
+	_expect(arena_target != null, "arena combat has a target for strike feedback")
+	if arena_target != null:
+		arena_target.ability_impact_presented.emit(-3, false)
+		_expect(Vector2(combat_cam.h_offset, combat_cam.v_offset).distance_to(arena_offset) > 0.0
+			and Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+			"a damaging strike shakes the active arena camera only")
+	combat._finish(true)
 
 	GameManager.current_dungeon = saved_dungeon
 	if GameManager.can_change_to(GameManager.State.MAIN_MENU):

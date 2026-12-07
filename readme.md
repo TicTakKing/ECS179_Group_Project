@@ -183,7 +183,7 @@ flowchart TB
       CGR["GridRenderer<br/>battlefield tiles, torches, and a DungeonBackdrop child for sky past the board edge"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
-      HF["HitFeedback<br/>flash, hitstop, floating numbers"]
+      HF["HitFeedback<br/>flash, hitstop, strike shake, floating numbers"]
       CA["CombatAnimator<br/>queues fighter movement and attacks"]
       CVS["CharacterVisuals<br/>projected artwork lit by the same sun and torches as exploration, directional cast shadows, replaced at boss phases"]
       DICE["DiceLayer / DiceOverlay<br/>shows the player roll before impact"]
@@ -223,6 +223,8 @@ flowchart TB
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"plays and faces fighter animations"| CVS
+  HF -->|"strike shake during in-place combat"| CR1
+  HF -->|"strike shake during arena combat"| CR2
   CA -->|"presents ability_rolled before attack impact"| DICE
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
@@ -268,7 +270,7 @@ flowchart TB
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
   CQ -->|"find_path over the active grid, with fighter and blocker cells"| PF["Pathfinder"]
   CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics"]
-  CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
+  CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, strike shake, numbers"]
   CQ -->|"fighter_moved(path)<br/>ability_rolled / ability_resolving<br/>ability_used / ability_area_used / ability_resolved"| EB
   CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
   HIT --> HF
@@ -284,6 +286,7 @@ flowchart TB
   HUD -->|"ability_armed_changed"| CV
   CV -->|"movement reach, legal attack targets, hover, turn mark"| GO["GridOverlay"]
   CV -->|"follow, teleport snap, zoom-to-fit"| CR2["World or arena CameraRig"]
+  HF -->|"brief camera offset at a damaging ability impact"| CR2
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
 
@@ -319,7 +322,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `c46b7d0` and the changes in this commit on 2026-12-07.
+> commit/date below in the same commit. Last checked against `b9eb89b` and the changes in this commit on 2026-12-07.
 
 # External Code, Ideas, and Structure #
 
@@ -440,7 +443,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
   animations during a combat step
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
   [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
-  hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
+  hit flash, unscaled hitstop and strike shake, and `IsoMetrics`-projected floating damage/heal numbers.
+  The shake restores the active camera's starting offset after the strike and when combat pauses or ends.
 - [`group-project/common/shaders/lighting.gdshaderinc`](group-project/common/shaders/lighting.gdshaderinc),
   [`group-project/common/shaders/tile.gdshader`](group-project/common/shaders/tile.gdshader),
   [`group-project/common/shaders/iso_mesh.gdshader`](group-project/common/shaders/iso_mesh.gdshader),

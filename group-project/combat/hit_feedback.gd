@@ -1,11 +1,14 @@
 ## Visual feedback for hits and heals in combat (board item #26):
-## sprite flash, brief hitstop, and floating numbers projected through `IsoMetrics`.
+## sprite flash, brief hitstop, camera shake, and floating numbers projected through `IsoMetrics`.
 class_name HitFeedback
 extends Node
 
 const DEFAULT_FLASH_SEC := 0.10
 const DEFAULT_HITSTOP_SEC := 0.06
 const DEFAULT_HITSTOP_TIME_SCALE := 0.05
+const STRIKE_SHAKE_PX := Vector2(2.0, 1.0)
+const STRIKE_RECOIL_SEC := 0.04
+const STRIKE_SETTLE_SEC := 0.08
 const DEFAULT_FLOAT_SEC := 0.65
 const DEFAULT_FLOAT_DISTANCE_PX := 22.0
 const DEFAULT_WORLD_OFFSET := Vector3(0.0, 1.0, 0.0)
@@ -42,6 +45,9 @@ var _last_hp: Dictionary[Character, int] = {}
 var _flash_records: Dictionary = {}
 var _flash_gen: int = 0
 var _hitstop_gen: int = 0
+var _shake_camera: Camera3D
+var _shake_origin := Vector2.ZERO
+var _shake_tween: Tween
 
 
 func _enter_tree() -> void:
@@ -60,6 +66,7 @@ func _exit_tree() -> void:
 		EventBus.state_changed.disconnect(_on_state_changed)
 	_unbind_fighters()
 	_reset_hitstop()
+	_clear_strike_shake()
 	_restore_all_flashes()
 
 
@@ -100,6 +107,41 @@ func trigger_hitstop(duration: float = hitstop_sec) -> void:
 	if not is_inside_tree() or gen != _hitstop_gen:
 		return
 	Engine.time_scale = 1.0
+
+
+func _shake_on_strike() -> void:
+	var camera := _resolve_camera()
+	if camera == null or not camera.is_current() or camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
+		return
+	var viewport_size := camera.get_viewport().get_visible_rect().size
+	var extent := viewport_size.x if camera.keep_aspect == Camera3D.KEEP_WIDTH else viewport_size.y
+	if extent <= 0.0:
+		return
+	# An area attack reports each target at the same impact. Restart from the same
+	# camera offset so a hit on several fighters looks like a single strike.
+	_clear_strike_shake()
+	_shake_camera = camera
+	_shake_origin = Vector2(camera.h_offset, camera.v_offset)
+	var offset := STRIKE_SHAKE_PX * (camera.size / extent)
+	_set_shake_offset(offset)
+	_shake_tween = create_tween().set_ignore_time_scale(true)
+	_shake_tween.tween_method(_set_shake_offset, offset, -offset * 0.4, STRIKE_RECOIL_SEC)
+	_shake_tween.tween_method(_set_shake_offset, -offset * 0.4, Vector2.ZERO, STRIKE_SETTLE_SEC)
+	_shake_tween.tween_callback(_clear_strike_shake)
+
+
+func _set_shake_offset(offset: Vector2) -> void:
+	if is_instance_valid(_shake_camera):
+		_shake_camera.h_offset = _shake_origin.x + offset.x
+		_shake_camera.v_offset = _shake_origin.y + offset.y
+
+
+func _clear_strike_shake() -> void:
+	if _shake_tween != null:
+		_shake_tween.kill()
+		_shake_tween = null
+	_set_shake_offset(Vector2.ZERO)
+	_shake_camera = null
 
 
 ## Spawns a damage or heal (`+N`) floating label at `world_pos`.
@@ -300,6 +342,8 @@ func _on_character_hp_changed(current_hp: int, _max_hp: int, character: Characte
 
 func _on_ability_impact_presented(hp_delta: int, _lethal: bool, character: Character) -> void:
 	_play_hp_delta(character, hp_delta)
+	if hp_delta < 0 and GameManager.is_state(GameManager.State.COMBAT):
+		_shake_on_strike()
 
 
 func _play_hp_delta(character: Character, delta: int) -> void:
@@ -312,6 +356,8 @@ func _on_character_exiting(character: Character) -> void:
 
 
 func _on_state_changed(new_state: int) -> void:
+	if new_state != GameManager.State.COMBAT:
+		_clear_strike_shake()
 	if new_state != GameManager.State.COMBAT and new_state != GameManager.State.PAUSE:
 		_reset_hitstop()
 		_restore_all_flashes()
