@@ -154,7 +154,7 @@ flowchart TB
   subgraph scene["main.tscn: the only scene that runs"]
     MAIN["Main"]
     IN["InputController<br/>sole owner of raw input"]
-    DNC["DayNightCycle<br/>four-minute light orbit, F6 previews at 10 seconds"]
+    DNC["DayNightCycle<br/>four-minute light orbit across title sky and gameplay; paused during PAUSE"]
     DR["DialogueRunner<br/>recruit / fight"]
 
     subgraph world["World: levels/world.tscn"]
@@ -192,7 +192,7 @@ flowchart TB
     subgraph hudlayer["UI: CanvasLayer"]
       HUD["CombatHud<br/>turn order, abilities, hover and optional autoplay"]
       PH["PartyHud<br/>out-of-combat party list"]
-      MEN["Menus<br/>main menu / pause / game over / victory"]
+      MEN["Menus<br/>main menu (with animated sky) / pause / game over / victory"]
       STATS["PauseMenu / PartyPanel<br/>live stats and selectable roster"]
       DB["DialogueBox"]
     end
@@ -301,7 +301,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `16e3c55` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `28974a2` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 

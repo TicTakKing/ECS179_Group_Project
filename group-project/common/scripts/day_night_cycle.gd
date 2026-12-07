@@ -22,6 +22,7 @@ const NIGHT_FOG := Color("#36486e")
 const TWILIGHT_FOG := Color("#846957")
 
 static var _fog_owner: DayNightCycle
+static var _applied_globals: Dictionary[StringName, Variant] = {}
 
 @export var world_light: DirectionalLight3D
 @export var combat_light: DirectionalLight3D
@@ -49,19 +50,19 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	if _fog_owner == self:
-		RenderingServer.global_shader_parameter_set(FOG_COLOR_PARAMETER, Vector4.ZERO)
-		RenderingServer.global_shader_parameter_set(FOG_RANGE_PARAMETER, Vector2(0.0, 1.0))
-		RenderingServer.global_shader_parameter_set(SKY_SUN_HEIGHT_PARAMETER, 0.0)
-		RenderingServer.global_shader_parameter_set(SKY_SUN_DIRECTION_PARAMETER, Vector3.UP)
-		RenderingServer.global_shader_parameter_set(SKY_SUN_LIGHT_PARAMETER, Vector4.ZERO)
-		RenderingServer.global_shader_parameter_set(SKY_AMBIENT_PARAMETER, Vector3.ONE)
+		_set_shader_global(FOG_COLOR_PARAMETER, Vector4.ZERO)
+		_set_shader_global(FOG_RANGE_PARAMETER, Vector2(0.0, 1.0))
+		_set_shader_global(SKY_SUN_HEIGHT_PARAMETER, 0.0)
+		_set_shader_global(SKY_SUN_DIRECTION_PARAMETER, Vector3.UP)
+		_set_shader_global(SKY_SUN_LIGHT_PARAMETER, Vector4.ZERO)
+		_set_shader_global(SKY_AMBIENT_PARAMETER, Vector3.ONE)
 		_fog_owner = null
 
 
 func _process(delta: float) -> void:
 	_sync_fog_range()
 	match GameManager.current_state:
-		GameManager.State.EXPLORATION, GameManager.State.DIALOGUE, GameManager.State.COMBAT:
+		GameManager.State.MAIN_MENU, GameManager.State.EXPLORATION, GameManager.State.DIALOGUE, GameManager.State.COMBAT:
 			var cycle_step := delta * CYCLE_SECONDS / PREVIEW_CYCLE_SECONDS if preview_enabled else delta
 			elapsed = fposmod(elapsed + cycle_step, CYCLE_SECONDS)
 			_until_light_update -= cycle_step
@@ -101,19 +102,19 @@ func _apply_lighting() -> void:
 	_environment.fog_light_color = NIGHT_FOG.lerp(DAY_FOG, daylight).lerp(
 		TWILIGHT_FOG, twilight * twilight)
 	if _fog_owner == self:
-		RenderingServer.global_shader_parameter_set(SKY_SUN_HEIGHT_PARAMETER, sun_height)
+		_set_shader_global(SKY_SUN_HEIGHT_PARAMETER, sun_height)
 		# Directional lights emit along -Z, so +Z points toward the source.
-		RenderingServer.global_shader_parameter_set(
+		_set_shader_global(
 			SKY_SUN_DIRECTION_PARAMETER, world_light.global_basis.z.normalized())
 		var sun_color := world_light.light_color.srgb_to_linear()
-		RenderingServer.global_shader_parameter_set(SKY_SUN_LIGHT_PARAMETER,
+		_set_shader_global(SKY_SUN_LIGHT_PARAMETER,
 			Vector4(sun_color.r, sun_color.g, sun_color.b, world_light.light_energy))
 		var ambient_color := _environment.ambient_light_color.srgb_to_linear()
-		RenderingServer.global_shader_parameter_set(SKY_AMBIENT_PARAMETER,
+		_set_shader_global(SKY_AMBIENT_PARAMETER,
 			Vector3(ambient_color.r, ambient_color.g, ambient_color.b))
 		var haze := _environment.fog_light_color.srgb_to_linear()
 		var amount := far_fog_opacity if _environment.fog_enabled else 0.0
-		RenderingServer.global_shader_parameter_set(
+		_set_shader_global(
 			FOG_COLOR_PARAMETER, Vector4(haze.r, haze.g, haze.b, amount))
 
 
@@ -124,7 +125,16 @@ func _sync_fog_range() -> void:
 	var depth_range := visible_floor_fog_range(camera)
 	if not depth_range.is_equal_approx(_fog_range):
 		_fog_range = depth_range
-		RenderingServer.global_shader_parameter_set(FOG_RANGE_PARAMETER, _fog_range)
+		_set_shader_global(FOG_RANGE_PARAMETER, _fog_range)
+
+
+static func applied_shader_global(param: StringName) -> Variant:
+	return _applied_globals.get(param)
+
+
+func _set_shader_global(param: StringName, value: Variant) -> void:
+	RenderingServer.global_shader_parameter_set(param, value)
+	_applied_globals[param] = value
 
 
 static func visible_floor_fog_range(camera: Camera3D) -> Vector2:

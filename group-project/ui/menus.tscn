@@ -1,7 +1,14 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://ui/menus.gd" id="1_menus"]
 [ext_resource type="Script" path="res://ui/pause/party_panel.gd" id="2_party"]
+[ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="3_sky_shader"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_sky"]
+size = Vector2(1, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("3_sky_shader")
 
 [node name="Menus" type="Control"]
 layout_mode = 3
@@ -21,6 +28,37 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+
+[node name="Sky" type="SubViewportContainer" parent="MainMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="SkyViewport" type="SubViewport" parent="MainMenu/Sky"]
+own_world_3d = true
+handle_input_locally = false
+size = Vector2i(640, 480)
+render_target_update_mode = 3
+
+[node name="SkyCamera" type="Camera3D" parent="MainMenu/Sky/SkyViewport"]
+transform = Transform3D(1, 0, 0, 0, 0.70710677, 0.70710677, 0, -0.70710677, 0.70710677, 0, 22.627417, 22.627417)
+projection = 1
+keep_aspect = 0
+current = true
+size = 20.0
+near = 0.05
+far = 128.0
+
+[node name="SkyPlane" type="MeshInstance3D" parent="MainMenu/Sky/SkyViewport"]
+scale = Vector3(60, 1, 60)
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_sky")
+material_override = SubResource("ShaderMaterial_sky")
 
 [node name="Backdrop" type="ColorRect" parent="MainMenu"]
 layout_mode = 1

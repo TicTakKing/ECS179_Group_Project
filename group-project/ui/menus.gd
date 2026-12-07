@@ -11,8 +11,11 @@ const BUTTON_PRESSED := Rect2(272, 48, 48, 48)
 const PANEL_BOX := Rect2(32, 48, 48, 48)
 ## Rounded corners stay intact; only the middle stretches.
 const NINE_MARGIN := 8
+const MAIN_MENU_SCRIM_ALPHA := 0.24
 
 @onready var _main_menu: Control = $MainMenu
+@onready var _sky_viewport: SubViewport = $MainMenu/Sky/SkyViewport
+@onready var _sky_camera: Camera3D = $MainMenu/Sky/SkyViewport/SkyCamera
 @onready var _pause: Control = $PauseMenu
 @onready var _pause_party: PartyPanel = $PauseMenu/PartyPanel
 @onready var _game_over: Control = $GameOverMenu
@@ -44,17 +47,30 @@ func _show_for(state: int) -> void:
 	_pause.visible = state == GameManager.State.PAUSE
 	_game_over.visible = state == GameManager.State.GAME_OVER
 	_victory.visible = state == GameManager.State.VICTORY
+	if _sky_viewport != null:
+		_sky_viewport.render_target_update_mode = (
+			SubViewport.UPDATE_ALWAYS if _main_menu.visible else SubViewport.UPDATE_DISABLED
+		)
 	if _pause.visible:
 		_link_ring(_panel_buttons(_pause), false)
 	_sync_focus()
 
 
-## Nothing is drawn behind the main menu, so its backdrop is opaque where the pause
-## screen's is a half-transparent dim. The title is read off the project name rather than
-## typed into the scene, because the game has no agreed title yet and this way there is
-## only one place to change it when it gets one.
+## The animated sky viewport renders behind the main menu, so its backdrop is a subtle
+## translucent scrim instead of an opaque fill. The title is read off the project name
+## rather than typed into the scene, because the game has no agreed title yet and this way
+## there is only one place to change it when it gets one.
 func _dress_main_menu() -> void:
-	($MainMenu/Backdrop as ColorRect).color = UiDesign.INK
+	($MainMenu/Backdrop as ColorRect).color = Color(UiDesign.INK, MAIN_MENU_SCRIM_ALPHA)
+	if _sky_camera != null:
+		var pitch := deg_to_rad(IsoMetrics.PITCH_DEG)
+		_sky_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		_sky_camera.keep_aspect = Camera3D.KEEP_WIDTH
+		_sky_camera.size = IsoMetrics.ORTHO_WIDTH
+		_sky_camera.near = 0.05
+		_sky_camera.far = CameraRig.BOOM_LENGTH * 4.0
+		_sky_camera.rotation = Vector3(-pitch, 0.0, 0.0)
+		_sky_camera.position = Vector3(0.0, sin(pitch), cos(pitch)) * CameraRig.BOOM_LENGTH
 	var title := String(ProjectSettings.get_setting("application/config/name", ""))
 	if not title.is_empty():
 		($MainMenu/Box/VBox/Title as Label).text = title

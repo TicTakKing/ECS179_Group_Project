@@ -20,30 +20,50 @@ func _ready() -> void:
 	var dawn_rotation := world_light.rotation_degrees
 	var dawn_ambient := world_environment.environment.ambient_light_color
 	var dawn_fog := world_environment.environment.fog_light_color
-	var can_read_shader_globals := DisplayServer.get_name() != "headless"
+	var sky_viewport := main.get_node_or_null(^"UI/Menus/MainMenu/Sky/SkyViewport") as SubViewport
+	var can_render_sky := DisplayServer.get_name() != "headless" and sky_viewport != null
 	_expect(ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_height")
 		and ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_direction")
 		and ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_light")
 		and ProjectSettings.has_setting("shader_globals/dungeon_sky_ambient"),
 		"the sky backdrop receives the shared phase, key light and ambient tint")
 	await get_tree().process_frame
-	_expect(is_zero_approx(cycle.elapsed), "title screen holds the dawn phase")
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.MAIN_MENU) and cycle.elapsed > 0.0,
+		"title screen advances the day/night clock during MAIN_MENU")
+	cycle.set_process(false)
+	var title_early_sky: Image = null
+	if can_render_sky:
+		await RenderingServer.frame_post_draw
+		title_early_sky = sky_viewport.get_texture().get_image()
+	cycle._process(fposmod(30.0 - cycle.elapsed, CYCLE_SCRIPT.CYCLE_SECONDS))
+	_expect(is_equal_approx(cycle.elapsed, 30.0) and not world_light.light_color.is_equal_approx(dawn_color),
+		"title screen updates lighting as the clock advances")
+	if can_render_sky:
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var title_morning_sky := sky_viewport.get_texture().get_image()
+		_expect(title_early_sky != null and title_morning_sky != null
+			and title_early_sky.get_data() != title_morning_sky.get_data(),
+			"title screen sky viewport redraws as the cycle advances")
 	_expect(GameManager.change_state(GameManager.State.EXPLORATION), "run enters exploration")
+	_expect(is_equal_approx(cycle.elapsed, 30.0), "exploration continues from the title screen phase")
+	var exploration_start := cycle.elapsed
+	cycle.set_process(true)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(cycle.elapsed > 0.0, "clock advances during normal gameplay")
+	_expect(cycle.elapsed > exploration_start, "clock advances during normal gameplay")
 	cycle.set_process(false)
 	_check_fog_range(main)
 
-	cycle._process(60.0 - cycle.elapsed)
+	cycle._process(fposmod(60.0 - cycle.elapsed, CYCLE_SCRIPT.CYCLE_SECONDS))
 	var noon_color := world_light.light_color
 	var noon_energy := world_light.light_energy
 	var noon_fog := world_environment.environment.fog_light_color
 	_expect(noon_color != dawn_color and world_light.rotation_degrees != dawn_rotation,
 		"noon moves the sun and changes color temperature")
-	if can_read_shader_globals:
-		_expect(is_equal_approx(_sky_sun_height(), 1.0), "noon sets the backdrop to full daylight")
-		_check_sky_light(world_light, world_environment.environment)
+	_expect(is_equal_approx(_sky_sun_height(), 1.0), "noon sets the backdrop to full daylight")
+	_check_sky_light(world_light, world_environment.environment)
 	_expect(GameManager.change_state(GameManager.State.COMBAT), "exploration enters combat")
 	_expect(is_equal_approx(cycle.elapsed, 60.0), "combat starts at the same phase")
 	cycle._process(120.0)
@@ -64,17 +84,27 @@ func _ready() -> void:
 	_expect(ProjectSettings.has_setting("shader_globals/dungeon_fog_color")
 		and ProjectSettings.has_setting("shader_globals/dungeon_fog_range"),
 		"projected actors and spatial materials share fog parameters")
-	if can_read_shader_globals:
-		_expect(is_equal_approx(_sky_sun_height(), -1.0), "midnight sets the backdrop to its star field")
-		_check_sky_light(world_light, world_environment.environment)
-		var tint := night_fog.srgb_to_linear()
-		var night_haze: Variant = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
-		_expect(night_haze is Vector4 and night_haze.is_equal_approx(
-			Vector4(tint.r, tint.g, tint.b, cycle.far_fog_opacity)),
-			"projected actors and spatial materials receive the same fog tint and strength")
+	_expect(is_equal_approx(_sky_sun_height(), -1.0), "midnight sets the backdrop to its star field")
+	_check_sky_light(world_light, world_environment.environment)
+	var tint := night_fog.srgb_to_linear()
+	var night_haze: Variant = CYCLE_SCRIPT.applied_shader_global(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
+	_expect(night_haze is Vector4 and night_haze.is_equal_approx(
+		Vector4(tint.r, tint.g, tint.b, cycle.far_fog_opacity)),
+		"projected actors and spatial materials receive the same fog tint and strength")
+	var pre_pause_energy := world_light.light_energy
+	var pre_pause_ambient_energy := world_environment.environment.ambient_light_energy
 	_expect(GameManager.request_pause(), "combat pauses")
 	cycle._process(30.0)
 	_expect(is_equal_approx(cycle.elapsed, 180.0), "pause holds the clock still")
+	_expect(world_light.light_energy > 0.0 and is_equal_approx(world_light.light_energy, pre_pause_energy)
+		and world_light.light_color.is_equal_approx(night_color)
+		and is_equal_approx(combat_light.light_energy, pre_pause_energy)
+		and combat_light.light_color.is_equal_approx(night_color)
+		and is_equal_approx(world_environment.environment.ambient_light_energy, pre_pause_ambient_energy)
+		and world_environment.environment.fog_light_color.is_equal_approx(night_fog)
+		and is_equal_approx(_sky_sun_height(), -1.0),
+		"pause keeps directional lighting, environment fog, and sky shader globals active")
+	_check_sky_light(world_light, world_environment.environment)
 	_expect(GameManager.resume_from_pause(), "combat resumes")
 	cycle._process(60.0)
 	_expect(is_zero_approx(cycle.elapsed) and world_light.light_color.is_equal_approx(dawn_color)
@@ -82,8 +112,7 @@ func _ready() -> void:
 		"240 seconds wraps back to dawn")
 	_expect(world_environment.environment.fog_light_color.is_equal_approx(dawn_fog),
 		"fog color wraps back with the dawn lighting")
-	if can_read_shader_globals:
-		_expect(is_zero_approx(_sky_sun_height()), "wrapping the cycle returns the sky to the dawn gradient")
+	_expect(is_zero_approx(_sky_sun_height()), "wrapping the cycle returns the sky to the dawn gradient")
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	cycle._process(15.0)
 	await _press_preview()
@@ -104,28 +133,33 @@ func _ready() -> void:
 	await _release_preview()
 	await _press_preview()
 	GameManager.change_state(GameManager.State.MAIN_MENU)
-	_expect(is_zero_approx(cycle.elapsed) and not cycle.preview_enabled,
-		"returning to title resets the clock and preview")
+	_expect(is_zero_approx(cycle.elapsed) and not cycle.preview_enabled
+		and world_light.light_color.is_equal_approx(dawn_color)
+		and is_zero_approx(_sky_sun_height()),
+		"returning to title resets the clock, preview, and dawn sky")
+	cycle.set_process(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(cycle.elapsed > 0.0, "returning to title resumes animating the sky from dawn")
 	main.queue_free()
 	await get_tree().process_frame
-	if can_read_shader_globals:
-		_expect(is_zero_approx(_sky_sun_height()), "freeing the run resets the backdrop sun height")
-		_expect(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
-			== Vector4.ZERO, "freeing the current run clears the shared fog")
+	_expect(is_zero_approx(_sky_sun_height()), "freeing the run resets the backdrop sun height")
+	_expect(CYCLE_SCRIPT.applied_shader_global(CYCLE_SCRIPT.FOG_COLOR_PARAMETER)
+		== Vector4.ZERO, "freeing the current run clears the shared fog")
 
 	print("day/night contract: %d failures" % failures)
 	get_tree().quit(1 if failures else 0)
 
 
 func _sky_sun_height() -> float:
-	return float(RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SKY_SUN_HEIGHT_PARAMETER))
+	return float(CYCLE_SCRIPT.applied_shader_global(CYCLE_SCRIPT.SKY_SUN_HEIGHT_PARAMETER))
 
 
 func _check_sky_light(light: DirectionalLight3D, environment: Environment) -> void:
-	var direction: Vector3 = RenderingServer.global_shader_parameter_get(
+	var direction: Vector3 = CYCLE_SCRIPT.applied_shader_global(
 		CYCLE_SCRIPT.SKY_SUN_DIRECTION_PARAMETER)
-	var key: Vector4 = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SKY_SUN_LIGHT_PARAMETER)
-	var ambient: Vector3 = RenderingServer.global_shader_parameter_get(CYCLE_SCRIPT.SKY_AMBIENT_PARAMETER)
+	var key: Vector4 = CYCLE_SCRIPT.applied_shader_global(CYCLE_SCRIPT.SKY_SUN_LIGHT_PARAMETER)
+	var ambient: Vector3 = CYCLE_SCRIPT.applied_shader_global(CYCLE_SCRIPT.SKY_AMBIENT_PARAMETER)
 	var linear_key := light.light_color.srgb_to_linear()
 	var linear_ambient := environment.ambient_light_color.srgb_to_linear()
 	_expect(direction.is_equal_approx(light.global_basis.z.normalized()),
