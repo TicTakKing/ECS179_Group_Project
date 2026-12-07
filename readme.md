@@ -186,12 +186,12 @@ flowchart TB
       HF["HitFeedback<br/>flash, hitstop, strike shake, stronger defeat feedback, floating numbers"]
       CA["CombatAnimator<br/>queues fighter movement and attacks"]
       CVS["CharacterVisuals<br/>projected artwork lit by the same sun and torches as exploration, directional cast shadows, replaced at boss phases"]
-      DICE["DiceLayer / DiceOverlay<br/>shows the player roll before impact"]
+      DICE["DiceLayer / DiceOverlay<br/>shows the player roll and explains its total before impact"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 
     subgraph hudlayer["UI: CanvasLayer"]
-      HUD["CombatHud<br/>turn order, abilities, hover and dev-key autoplay"]
+      HUD["CombatHud<br/>turn order, abilities, targeting and turn-end notices, dev-key autoplay"]
       PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu (with animated sky) / pause / game over / victory"]
       STATS["PauseMenu / PartyPanel<br/>live stats and selectable roster"]
@@ -226,6 +226,7 @@ flowchart TB
   HF -->|"strike shake during in-place combat"| CR1
   HF -->|"strike shake during arena combat"| CR2
   CA -->|"presents ability_rolled before attack impact"| DICE
+  CM -->|"manual_turn_exhausted after command animation"| HUD
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
   IN -->|"confirm_pressed on the title screen"| MEN
@@ -278,6 +279,7 @@ flowchart TB
   EB --> CA["CombatAnimator<br/>step tweens, attack anims"]
   CA -->|"play(walk / attack / idle), face()"| CVS["CharacterVisuals"]
   CM -->|"turn_started<br/>combat_state_changed<br/>fighters_joined"| EB
+  CM -->|"manual_turn_exhausted"| HUD
   CM -->|"round_started"| MAIN["Main"]
   MAIN -->|"pull_round_joiners()"| WE
   MAIN -->|"join()"| CM
@@ -398,6 +400,9 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
   `gui/theme/custom`, so every Control inherits it and nothing needs a `theme_override_*`
 - [`group-project/ui/hud/`](group-project/ui/hud/): turn order bar, unit panel, ability
   bar with uses pips and gamepad focus ring, hover step-cost/target readout, End turn
+- The combat HUD explains unavailable actions, hides the unit and turn-order panels while
+  aiming, and confirms when the player spends the last of their movement and actions. The
+  first dice roll explains the total. [Playtest follow-up](https://github.com/TicTakKing/ECS179_Group_Project/issues/213)
 - [`group-project/ui/tooltip/`](group-project/ui/tooltip/): tooltips composed from live
   data, re-composing while open
 - [`group-project/ui/party/`](group-project/ui/party/): out-of-combat party list driven by

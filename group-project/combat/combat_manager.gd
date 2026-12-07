@@ -15,6 +15,7 @@ const ADD_REACH := 3
 
 signal _player_turn_ended
 signal round_started(round_number: int)
+signal manual_turn_exhausted
 
 ## For the combat UI's initiative bar icons (Macie: done / in progress / not started).
 enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
@@ -40,6 +41,7 @@ var _enemies: Array[Character] = []
 var _queue = TurnQueueScript.new()
 var _running: bool = false
 var _manual_turn_waiting := false
+var _manual_turn_used_all_budgets := false
 var _manual_mode_requested := false
 ## Bumped per battle so a stale loop from an aborted battle can't keep running.
 var _battle_id: int = 0
@@ -107,6 +109,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			auto_play_party = false
 			_manual_mode_requested = false
 		current_actor = actor
+		_manual_turn_used_all_budgets = false
 		_move_history.clear()
 		actor.start_turn()
 		actor.tick_status_effects()
@@ -131,6 +134,8 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		await _animations_played(battle)
 		if not _running or battle != _battle_id:
 			return
+		if _manual_turn_used_all_budgets:
+			manual_turn_exhausted.emit()
 		# Between turns, so adds never arrive in the middle of someone's move
 		_call_adds()
 		# After the adds, which judge the threshold on the HP the blow left, before a new form's rounding moves it
@@ -157,19 +162,14 @@ func _animations_played(battle: int) -> void:
 ## Player turn API (combat UI). Each returns false and spends nothing if the move/ability isn't allowed.
 ## Other living fighters block the route and the destination, the same rule AIPort uses.
 func move_current(cell: Vector2i) -> bool:
-	if not _is_player_turn():
+	if not has_manual_turn():
 		return false
 	var actor := current_actor
 	var before := {"cell": actor.cell, "moves_left": actor.moves_left}
 	if not _run_player_command(MoveCommandScript.new(actor, cell, _cells_of_others(actor))):
 		return false
-	if current_actor == actor and _is_player_turn():
-		# Only with nothing left, since walking a full move up to an enemy still leaves the attack
-		if actor.moves_left == 0 and not actor.has_action and not actor.has_bonus_action:
-			# Close manual input now. The turn loop drains the move animation before it advances.
-			end_turn()
-		else:
-			_move_history.append(before)
+	if current_actor == actor and has_manual_turn():
+		_move_history.append(before)
 	return true
 
 
@@ -191,7 +191,7 @@ func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
 
 
 func can_target_cell(ability: AbilityData, cell: Vector2i) -> bool:
-	return _is_player_turn() and ability != null and current_actor.can_pay(ability.cost) \
+	return has_manual_turn() and ability != null and current_actor.can_pay(ability.cost) \
 		and current_actor.data.can_use(ability) and ability.can_aim_at_cell(current_actor.cell, cell, Pathfinder)
 
 
@@ -208,7 +208,7 @@ func undo_move() -> bool:
 
 
 func can_undo_move() -> bool:
-	return _is_player_turn() and not _move_history.is_empty()
+	return has_manual_turn() and not _move_history.is_empty()
 
 
 # -- queries for the combat UI -------------------------------------------------------------
@@ -311,7 +311,7 @@ func _track_round(actor: Character) -> void:
 
 
 func end_turn() -> void:
-	if _is_player_turn():
+	if has_manual_turn():
 		_release_manual_turn()
 
 
@@ -336,17 +336,24 @@ func _release_manual_turn() -> void:
 		_player_turn_ended.emit()
 
 
-func _is_player_turn() -> bool:
+func has_manual_turn() -> bool:
 	return _running and _manual_turn_waiting and current_actor != null and not auto_play_party
 
 
 func _run_player_command(command) -> bool:
-	if not _is_player_turn() or not command.can_execute():
+	if not has_manual_turn() or not command.can_execute():
 		return false
+	var actor := current_actor
 	command.execute()
 	EventBus.combat_state_changed.emit()
 	if _living_count(_enemies) == 0:
 		end_turn()
+	elif current_actor == actor and has_manual_turn() and actor.moves_left == 0 \
+		and not actor.has_action and not actor.has_bonus_action:
+		# Close manual input now. The turn loop still drains the command's animation.
+		_manual_turn_used_all_budgets = true
+		end_turn()
+		EventBus.combat_state_changed.emit()
 	return true
 
 
