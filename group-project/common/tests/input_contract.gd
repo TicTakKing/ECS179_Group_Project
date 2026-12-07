@@ -21,6 +21,15 @@ const ACTIONS: Array[StringName] = [
 	&"camera_zoom_in", &"camera_zoom_out",
 ]
 
+## Developer keys, which are deliberately *not* reachable the way the actions above are. A
+## public build has to hide what they reach, so each is one function key and nothing else:
+## no gamepad binding a player could stumble into, and no mouse button either.
+const DEV_ACTIONS: Dictionary[StringName, Key] = {
+	&"day_night_preview": KEY_F6,
+	&"zoom_out_unlock": KEY_F7,
+	&"party_autoplay_toggle": KEY_F8,
+}
+
 ## The d-pad belongs to the cell cursor and to menu stepping, and to nothing else. It was
 ## not free: DPAD_UP and DPAD_DOWN were bound to the camera zoom, so a d-pad press in a
 ## fight zoomed the camera instead of moving the cursor. Zoom is on the triggers now.
@@ -103,7 +112,30 @@ func _check_actions() -> void:
 			if not has_pad:
 				_fail("action %s has no gamepad binding" % action)
 		print("  ok: %s (%d events)" % [action, events.size()])
+	_check_developer_keys()
 	_check_dpad_is_the_cursors()
+
+
+func _check_developer_keys() -> void:
+	for action: StringName in DEV_ACTIONS:
+		if not InputMap.has_action(action):
+			_fail("developer action %s is missing from the input map" % action)
+			continue
+		var events := InputMap.action_get_events(action)
+		var wanted: Key = DEV_ACTIONS[action]
+		var on_the_function_key := false
+		var reachable_by_a_player := false
+		for event in events:
+			if event is InputEventKey and (event as InputEventKey).physical_keycode == wanted:
+				on_the_function_key = true
+			elif event is InputEventKey:
+				reachable_by_a_player = true
+			else:
+				reachable_by_a_player = true
+		_expect(
+			on_the_function_key and not reachable_by_a_player,
+			"%s is on F%d alone, so a player cannot reach it" % [action, wanted - KEY_F1 + 1]
+		)
 
 
 ## One device, one job. Nothing may share the d-pad with the cell cursor: with the zoom
@@ -509,8 +541,14 @@ func _check_camera_routing() -> void:
 		"World/CameraRig owns the live camera in EXPLORATION"
 	)
 
-	# Zoom in / out by ZOOM_STEP and clamp within [ZOOM_MIN, ZOOM_MAX].
+	# Zoom in / out by ZOOM_STEP. Zoom-in clamps at ZOOM_MAX; zoom-out stops at DEFAULT_ZOOM
+	# while the lock is on, which is the whole of #199 -- seeing past the intended frame, and
+	# out of the dungeon, is what the wider steps bought.
 	var start_zoom := rig.zoom
+	_expect(
+		controller.zoom_out_locked and is_equal_approx(start_zoom, CameraRig.DEFAULT_ZOOM),
+		"play starts at the default framing with zoom-out locked (got %.2f)" % start_zoom
+	)
 	_tap_action(&"camera_zoom_in")
 	await get_tree().process_frame
 	_expect(
@@ -521,7 +559,13 @@ func _check_camera_routing() -> void:
 	await get_tree().process_frame
 	_expect(
 		is_equal_approx(rig.zoom, start_zoom),
-		"camera_zoom_out steps zoom back down by ZOOM_STEP (got %.2f)" % rig.zoom
+		"camera_zoom_out undoes a zoom-in, back as far as the default (got %.2f)" % rig.zoom
+	)
+	_tap_action(&"camera_zoom_out")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, CameraRig.DEFAULT_ZOOM),
+		"and no further: the locked camera will not zoom out past the default (got %.2f)" % rig.zoom
 	)
 
 	var steps_to_max := roundi((CameraRig.ZOOM_MAX - rig.zoom) / CameraRig.ZOOM_STEP) + 2
@@ -530,7 +574,7 @@ func _check_camera_routing() -> void:
 	await get_tree().process_frame
 	_expect(
 		is_equal_approx(rig.zoom, CameraRig.ZOOM_MAX),
-		"repeated camera_zoom_in clamps at ZOOM_MAX (got %.2f)" % rig.zoom
+		"repeated camera_zoom_in clamps at ZOOM_MAX, lock or no lock (got %.2f)" % rig.zoom
 	)
 
 	var steps_to_min := roundi((CameraRig.ZOOM_MAX - CameraRig.ZOOM_MIN) / CameraRig.ZOOM_STEP) + 2
@@ -538,17 +582,39 @@ func _check_camera_routing() -> void:
 		_tap_action(&"camera_zoom_out")
 	await get_tree().process_frame
 	_expect(
-		is_equal_approx(rig.zoom, CameraRig.ZOOM_MIN),
-		"repeated camera_zoom_out clamps at ZOOM_MIN (got %.2f)" % rig.zoom
+		is_equal_approx(rig.zoom, CameraRig.DEFAULT_ZOOM),
+		"repeated camera_zoom_out clamps at DEFAULT_ZOOM while locked (got %.2f)" % rig.zoom
 	)
 
-	var steps_to_default := roundi((1.0 - rig.zoom) / CameraRig.ZOOM_STEP)
+	# F7, the developer's way out. A real key event, not the action: the lock is only worth
+	# anything if the press that lifts it is one a developer can actually make.
+	_tap_camera_key(KEY_F7)
+	await get_tree().process_frame
+	_expect(not controller.zoom_out_locked, "F7 unlocks zoom-out")
+	for _i in steps_to_min:
+		_tap_action(&"camera_zoom_out")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, CameraRig.ZOOM_MIN),
+		"unlocked, camera_zoom_out runs all the way to ZOOM_MIN (got %.2f)" % rig.zoom
+	)
+	_tap_camera_key(KEY_F7)
+	await get_tree().process_frame
+	_expect(controller.zoom_out_locked, "and F7 again locks it back")
+	_tap_action(&"camera_zoom_out")
+	await get_tree().process_frame
+	_expect(
+		is_equal_approx(rig.zoom, CameraRig.ZOOM_MIN),
+		"a re-lock below the default refuses zoom-out rather than zooming in (got %.2f)" % rig.zoom
+	)
+
+	var steps_to_default := roundi((CameraRig.DEFAULT_ZOOM - rig.zoom) / CameraRig.ZOOM_STEP)
 	for _i in steps_to_default:
 		_tap_action(&"camera_zoom_in")
 	await get_tree().process_frame
 	_expect(
-		is_equal_approx(rig.zoom, 1.0),
-		"zoom steps back to 1.0 before rotation checks (got %.2f)" % rig.zoom
+		is_equal_approx(rig.zoom, CameraRig.DEFAULT_ZOOM),
+		"zoom steps back to the default before rotation checks (got %.2f)" % rig.zoom
 	)
 
 	# Yaw rotation right/left, LOCK_ROTATE holding, exploration intent suppression, and yaw_landed.

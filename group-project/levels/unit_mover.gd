@@ -35,6 +35,9 @@ const LOCK_REASON := InputController.WALK_LOCK
 ## combat move with, so one speed is agreed in one place (`CellStep.SECONDS_PER_STEP`).
 @export var seconds_per_step: float = CellStep.SECONDS_PER_STEP
 
+## Maximum number of cells a single exploration walk can take.
+@export_range(1, 64) var max_walk_steps: int = 20
+
 ## Hovering the marker a hair off the floor. The grid's top face is at y=0 and so is the
 ## marker, so without this the two z-fight.
 @export var marker_lift: float = 0.01
@@ -177,6 +180,8 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 		return
 	if not info.get("walkable", false):
 		_show_notice(cell, "Blocked")
+	elif Pathfinder.distance(_selected.cell, cell) > max_walk_steps:
+		_show_notice(cell, "Too far")
 	elif not walk(_selected, cell):
 		_show_notice(cell, "No clear route")
 
@@ -191,7 +196,7 @@ func walk(unit: Node, to: Vector2i) -> bool:
 	var grid := Pathfinder.get_grid()
 	if grid != null and grid.is_occupied(to):
 		return false
-	var path := _find_route(unit.cell, to, grid)
+	var path := _find_route(unit.cell, to, grid, max_walk_steps)
 	if path.size() < 2:
 		return false
 	_route_notice.hide()
@@ -199,15 +204,16 @@ func walk(unit: Node, to: Vector2i) -> bool:
 	return true
 
 
-func _find_route(from: Vector2i, to: Vector2i, grid: GridModel) -> Array[Vector2i]:
-	var path := Pathfinder.find_path(from, to)
+func _find_route(from: Vector2i, to: Vector2i, grid: GridModel,
+		max_steps: int = -1) -> Array[Vector2i]:
+	var path := Pathfinder.find_path(from, to, {}, {}, max_steps)
 	if not path.is_empty() or grid == null:
 		return path
 	var passable: Dictionary[Vector2i, bool] = {}
 	for cell in grid.occupied_cells():
 		if cell != to and _yielding_ally(grid, cell) != null:
 			passable[cell] = true
-	return path if passable.is_empty() else Pathfinder.find_path(from, to, {}, passable)
+	return path if passable.is_empty() else Pathfinder.find_path(from, to, {}, passable, max_steps)
 
 
 func _yielding_ally(grid: GridModel, cell: Vector2i) -> Node:
@@ -231,6 +237,7 @@ func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
 	move_started.emit(unit)
 	var direction := Vector2i.DOWN
 	var index := 1
+	var steps_left := max_walk_steps
 	while _walks.get(id) == walk_id and is_instance_valid(unit) and index < path.size():
 		var grid := Pathfinder.get_grid()
 		var next := path[index]
@@ -238,7 +245,7 @@ func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
 			if grid.is_occupied(destination):
 				_show_notice(destination, "Occupied")
 				break
-			path = _find_route(unit.cell, destination, grid)
+			path = _find_route(unit.cell, destination, grid, steps_left)
 			if path.size() < 2:
 				_show_notice(destination, "No clear route")
 				break
@@ -258,6 +265,7 @@ func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
 		await _step(unit, next)
 		if _walks.get(id) != walk_id or not is_instance_valid(unit):
 			break
+		steps_left -= 1
 		step_taken.emit(unit, next)
 		index += 1
 	if _walks.get(id) == walk_id:

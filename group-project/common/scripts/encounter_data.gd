@@ -22,6 +22,15 @@ const BOSS_HEALER := preload("res://entities/stats/boss_healer.tres")
 var id: StringName = &""
 var is_boss: bool = false
 var enemies: Array[Dictionary] = []
+## Set only for a fight that starts on the dungeon grid, where the party is already standing
+## (#185). Every arena caller leaves these alone and `to_dict()` leaves them out of the
+## payload, so the fight runs on the fixed rows as it always has.
+var in_place: bool = false
+## One cell per `PartyManager.members` entry, in that order.
+var party_cells: Array[Vector2i] = []
+## Cells nobody in the fight may be placed on or called onto: the NPCs and the hostiles that
+## were not pulled into this fight.
+var blocked_cells: Array[Vector2i] = []
 
 
 func _init(
@@ -36,11 +45,65 @@ func _init(
 
 
 func to_dict() -> Dictionary:
-	return {
+	var payload := {
 		"id": id,
 		"is_boss": is_boss,
 		"enemies": enemies,
 	}
+	# Absent rather than empty: the arena payload is still the three keys it has always been,
+	# so nothing downstream has to tell "no cells" from "cells I could not read".
+	if in_place:
+		payload["in_place"] = true
+	if not party_cells.is_empty():
+		payload["party_cells"] = party_cells
+	if not blocked_cells.is_empty():
+		payload["blocked_cells"] = blocked_cells
+	return payload
+
+
+## Pins a payload to the cells its fighters are already standing on, for `WorldEntities` to
+## call on the dict it was about to emit. `party` lines up with `PartyManager.members` and
+## `enemies_at` with the payload's own `enemies`, each entry getting a `cell`.
+##
+## Returns a new payload and copies every enemy entry it writes a cell onto, so the encounter
+## the caller holds -- `EncounterData.boss_stub()` and the pool entries are shared -- keeps no
+## cells from this fight.
+##
+## An entry past the end of `enemies_at` is left without a cell, and `CombatManager` finds it
+## one by the fight rather than refusing to spawn it.
+static func with_cells(
+	payload: Dictionary,
+	party: Array[Vector2i],
+	enemies_at: Array[Vector2i],
+	blocked: Array[Vector2i] = ([] as Array[Vector2i]),
+) -> Dictionary:
+	var out := payload.duplicate()
+	out["in_place"] = true
+	out["party_cells"] = party.duplicate()
+	out["blocked_cells"] = blocked.duplicate()
+	var specs: Array[Dictionary] = []
+	for i in (payload.get("enemies", []) as Array).size():
+		var spec: Dictionary = payload["enemies"][i]
+		if i < enemies_at.size():
+			spec = spec.duplicate()
+			spec["cell"] = enemies_at[i]
+		specs.append(spec)
+	out["enemies"] = specs
+	return out
+
+
+## Whether a payload really starts the fight where the fighters stand: it has to ask for it
+## and carry cells to stand somebody on. `Main` and `CombatManager` both read the one answer,
+## so the world stays on screen exactly for the fights that are placed on it.
+static func payload_in_place(payload: Dictionary) -> bool:
+	if not bool(payload.get("in_place", false)):
+		return false
+	if not (payload.get("party_cells", []) as Array).is_empty():
+		return true
+	for spec in payload.get("enemies", []) as Array:
+		if spec is Dictionary and (spec as Dictionary).has("cell"):
+			return true
+	return false
 
 
 static func slime_default() -> EncounterData:

@@ -483,6 +483,7 @@ func _check_rendered_lighting() -> void:
 	await _check_normal_and_light_color()
 	await _check_multi_light_clamp()
 	await _check_torch_wall_occlusion()
+	await _check_wall_top_illumination()
 	await _check_high_torch_output_and_packing()
 	await _check_billboard_lighting()
 	await _check_depth_fog()
@@ -829,6 +830,87 @@ func _check_torch_wall_occlusion() -> void:
 		unoccluded_px.r > 0.10 and unoccluded_px.r > shadow_px.r + 0.08,
 		"march_quality=0 turns wall occlusion off (%.3f vs occluded %.3f)"
 		% [unoccluded_px.r, shadow_px.r]
+	)
+
+	vp.queue_free()
+	await get_tree().process_frame
+
+
+## A wall's top face stands level with every occluder, so a torch beside the run lights all
+## of its tops. Marching the floor-plane occluder texture from up there used to sample the
+## run's own cells, which broke the tops into jagged lit and unlit patches.
+func _check_wall_top_illumination() -> void:
+	var rig := _make_test_viewport()
+	var vp := rig["vp"] as SubViewport
+	var cam := rig["cam"] as Camera3D
+	cam.size = 8.0
+	cam.position = Vector3(3.5, 10.0, 13.5)
+
+	# 7x7 floor with a three-cell wall run at x=3, and a torch on the floor beside its middle.
+	var grid := GridModel.new(Rect2i(0, 0, 7, 7), TileType.Id.FLOOR)
+	for y: int in [2, 3, 4]:
+		grid.set_terrain(Vector2i(3, y), TileType.Id.WALL)
+	var mesh_data := GridRenderer.build_mesh(grid)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://common/shaders/tile.gdshader")
+	mat.set_shader_parameter(&"atlas", _solid_tex(Color(0.5, 0.5, 0.5)))
+
+	var occluder := ImageTexture.create_from_image(grid.build_occluder_image())
+	var torch_pos := IsoMetrics.cell_to_world(Vector2i(2, 3)) + Vector3(0.0, 0.85, 0.0)
+	var torches := {
+		"count": 1,
+		"pos_radius": [Vector4(torch_pos.x, torch_pos.y, torch_pos.z, 6.0)] as Array[Vector4],
+		"color_energy": [Vector4(1.0, 0.6, 0.2, 1.0)] as Array[Vector4],
+	}
+	ShaderLighting.apply_uniforms(mat, occluder, grid.rect, torches, 2, 0.0)
+
+	var grid_mesh := MeshInstance3D.new()
+	grid_mesh.mesh = mesh_data
+	grid_mesh.material_override = mat
+	vp.add_child(grid_mesh)
+
+	await _settle_viewport()
+	var img := vp.get_texture().get_image()
+	var tops: Array[float] = []
+	var in_frame := true
+	for y: int in [2, 3, 4]:
+		var screen := IsoMetrics.camera_to_screen(
+			cam.unproject_position(IsoMetrics.cell_to_world(Vector2i(3, y), 1.0)),
+			Vector2(vp.size)
+		)
+		# A top face sits a whole cell above the grid plane, and the iso stretch doubles that
+		# offset on screen, so check the probe landed before get_pixel() takes it.
+		var px := Vector2i(roundi(screen.x), roundi(screen.y))
+		in_frame = in_frame and Rect2i(Vector2i.ZERO, vp.size).has_point(px)
+		tops.append(img.get_pixel(
+			clampi(px.x, 0, vp.size.x - 1), clampi(px.y, 0, vp.size.y - 1)
+		).r)
+	_expect(in_frame, "the wall-run tops are framed by the probe camera")
+
+	# A top stands above the torch, so N.L is zero and it is lit only through `shape`. That
+	# is dimmer than a floor cell the same distance away, but far from the black a dropped
+	# occlusion ray leaves behind.
+	_expect(
+		tops.min() > 0.06,
+		"a torch beside a wall run lights every top in it (%.3f, %.3f, %.3f)"
+		% [tops[0], tops[1], tops[2]]
+	)
+	_expect(
+		absf(tops[0] - tops[2]) < 0.05,
+		"tops either side of the torch match instead of one dropping to black (%.3f vs %.3f)"
+		% [tops[0], tops[2]]
+	)
+
+	# The run still shadows the floor behind it, so wall tops are the only exemption.
+	var behind_screen := IsoMetrics.camera_to_screen(
+		cam.unproject_position(IsoMetrics.cell_to_world(Vector2i(4, 3))),
+		Vector2(vp.size)
+	)
+	var behind_px := img.get_pixel(roundi(behind_screen.x), roundi(behind_screen.y))
+	_expect(
+		behind_px.r < 0.03,
+		"and the floor behind the run stays occluded (%.3f)" % behind_px.r
 	)
 
 	vp.queue_free()

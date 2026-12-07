@@ -27,6 +27,13 @@ enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
 
 ## Whose turn it is (null between turns). UI reads this.
 var current_actor: Character
+## True while this fight stands on the dungeon grid at the fighters' own cells (#186), false
+## for an arena fight on the fixed rows. Read off the payload at the top of `start_battle`;
+## `CombatView` reads it to decide whether to take a board.
+var in_place: bool = false
+## Cells no fighter may be placed on or called onto: the NPCs and the idle hostiles standing
+## around an in-place fight. Empty for the arena.
+var blocked_cells: Dictionary[Vector2i, bool] = {}
 var _party: Array[Character] = []
 var _enemies: Array[Character] = []
 var _queue = TurnQueueScript.new()
@@ -45,6 +52,8 @@ var _move_history: Array[Dictionary] = []
 var _pending_adds: Dictionary[Character, Dictionary] = {}
 ## Forms waiting on an enemy's HP, by that enemy: each a below (fraction of max HP) and stats to take, highest first
 var _pending_forms: Dictionary[Character, Array] = {}
+## The party's own cells for an in-place fight, aligned with `PartyManager.members`. Empty otherwise.
+var _party_cells: Array[Vector2i] = []
 
 
 func _ready() -> void:
@@ -56,6 +65,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		push_warning("CombatManager: battle already running")
 		return
 
+	_adopt_placement(encounter_data)
 	PartyManager.take_snapshot()
 	_clear_fighters()
 	_spawn_party()
@@ -203,6 +213,16 @@ func can_undo_move() -> bool:
 ## Living fighters in turn order.
 func turn_order() -> Array[Character]:
 	return _queue.order()
+
+
+## Every living fighter's cell, the party's first then the enemies', in spawn order. The
+## bodies of the knocked out are left out: nobody is standing there any more.
+func fighter_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for fighter in _all_combatants():
+		if is_instance_valid(fighter) and not fighter.is_knocked_out():
+			cells.append(fighter.cell)
+	return cells
 
 
 ## Where actor sits in the full turn order, knocked-out fighters included, or -1
@@ -364,12 +384,46 @@ func _finish(won: bool, was_boss: bool = false) -> void:
 
 
 
+## Reads the fight's cells off the payload, before anything is spawned. A payload with no
+## cells leaves all of this as it is at boot -- not in place, nothing blocked, no party cells
+## -- which is what keeps the arena fights bit-for-bit what they were.
+func _adopt_placement(encounter_data: Dictionary) -> void:
+	in_place = EncounterData.payload_in_place(encounter_data)
+	blocked_cells = {}
+	_party_cells = []
+	for cell: Vector2i in encounter_data.get("blocked_cells", []) as Array:
+		blocked_cells[cell] = true
+	for cell: Vector2i in encounter_data.get("party_cells", []) as Array:
+		_party_cells.append(cell)
+
+
+## Where party member `index` starts: its own dungeon cell in an in-place fight, the arena's
+## row 0 otherwise. A member the payload has no cell for falls back on its own, so a short
+## list costs one fighter its place rather than the whole fight.
+func _party_cell(index: int) -> Vector2i:
+	if in_place and index < _party_cells.size():
+		return _party_cells[index]
+	return Vector2i(index, 0)
+
+
+## Where enemy `index` starts: the cell its payload entry was pinned to, a free cell by the
+## party for an in-place entry that carries none, or the arena's row 3.
+func _enemy_cell(spec: Dictionary, index: int) -> Vector2i:
+	if in_place:
+		if spec.has("cell"):
+			return spec["cell"]
+		var near: Variant = _free_cell_near(_party_cell(0))
+		if near != null:
+			return near
+	return Vector2i(index, 3)
+
+
 func _spawn_party() -> void:
 	var col := 0
 	for member in PartyManager.members:
 		var actor := CHARACTER_SCENE.instantiate() as Character
 		add_child(actor)
-		actor.setup(member, Vector2i(col, 0), true)
+		actor.setup(member, _party_cell(col), true)
 		_party.append(actor)
 		col += 1
 
@@ -378,7 +432,7 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 	var specs: Array = encounter_data.get("enemies", EncounterData.slime_default().enemies)
 	var col := 0
 	for spec in specs:
-		var actor := _spawn_enemy(spec, Vector2i(col, 3))
+		var actor := _spawn_enemy(spec, _enemy_cell(spec, col))
 		if spec.has("adds"):
 			_pending_adds[actor] = {
 				"at": float(spec.get("adds_at", 0.5)),
@@ -471,12 +525,16 @@ func _recruited(spec: Dictionary) -> bool:
 
 
 ## Nearest walkable cell to center that no fighter stands or lies on, within ADD_REACH steps, null if none
+## `blocked_cells` counts as taken too, so an in-place fight never calls an add onto an NPC
+## or onto a hostile that stayed out of it
 func _free_cell_near(center: Vector2i) -> Variant:
 	# Every fighter's cell, knocked out or not, since a downed body still lies where it fell
 	var taken := {}
 	for fighter in _all_combatants():
 		if is_instance_valid(fighter):
 			taken[fighter.cell] = true
+	for blocked: Vector2i in blocked_cells:
+		taken[blocked] = true
 	for distance in range(1, ADD_REACH + 1):
 		for dx in range(-distance, distance + 1):
 			var dy := distance - absi(dx)

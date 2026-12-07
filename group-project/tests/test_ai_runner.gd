@@ -59,6 +59,11 @@ func run(tree: SceneTree) -> int:
 	_test_heals_only_when_low()
 	_test_top_choices_varies_pick()
 	_test_fight_through_ai_port()
+	_test_aggro_ranges()
+	_test_aggro_needs_a_clear_line()
+	_test_aggro_corner_rule()
+	_test_aggro_chains()
+	_test_aggro_pulls_each_hostile_once()
 	print("AI tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	return 1 if _failures > 0 else 0
 
@@ -431,3 +436,91 @@ func _test_fight_through_ai_port() -> void:
 	_check(slime.is_knocked_out() and not fighter.is_knocked_out(), "the Fighter walks over and beats the Slime")
 	_check(PathGrid.distance(fighter.cell, slime.cell) == 1, "the fight ends with the two side by side")
 	_cleanup()
+
+
+# -- AggroQuery (#182) ---------------------------------------------------------
+#
+# Pure cell arithmetic over a hand-made PathGrid: no world, no roster, no scene. The query
+# reads `cell` off a hostile record and nothing else, which is what keeps the record's shape
+# the roster's business, so these fixtures hand it records carrying only that.
+
+func _hostiles(cells: Array[Vector2i]) -> Array:
+	var records: Array = []
+	for cell in cells:
+		records.append({"cell": cell})
+	return records
+
+
+## The cells AggroQuery pulls, in the order it pulled them
+func _pulled(hero: Vector2i, cells: Array[Vector2i], paths: PathGrid,
+		aggro := 5, join := 4) -> Array[Vector2i]:
+	var group := AggroQuery.find_group(hero, _hostiles(cells), paths, aggro, join)
+	var out: Array[Vector2i] = []
+	for record in group:
+		out.append(record["cell"])
+	return out
+
+
+func _test_aggro_ranges() -> void:
+	var row := PathGrid.from_size(16, 1)
+	_check(_pulled(Vector2i(0, 0), [Vector2i(5, 0)], row) == [Vector2i(5, 0)],
+		"a hostile exactly at aggro range is seen")
+	_check(_pulled(Vector2i(0, 0), [Vector2i(6, 0)], row).is_empty(),
+		"one cell past aggro range is not")
+	_check(_pulled(Vector2i(0, 0), [Vector2i(0, 0)], row) == [Vector2i(0, 0)],
+		"the old exact-cell trigger is the distance-0 case of the same rule")
+	_check(_pulled(Vector2i(0, 0), [Vector2i(5, 0), Vector2i(9, 0)], row)
+		== [Vector2i(5, 0), Vector2i(9, 0)], "a hostile exactly at join range joins the seed")
+	_check(_pulled(Vector2i(0, 0), [Vector2i(5, 0), Vector2i(10, 0)], row) == [Vector2i(5, 0)],
+		"one cell past join range stays idle")
+
+	# Everything found at one point in the search is ordered by cell, y then x, so the same
+	# room always pulls the same fight whatever order the roster holds.
+	var room := PathGrid.from_size(6, 6)
+	var scattered: Array[Vector2i] = [Vector2i(0, 1), Vector2i(2, 0), Vector2i(1, 0)]
+	var expected: Array[Vector2i] = [Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1)]
+	_check(_pulled(Vector2i(0, 0), scattered, room) == expected, "tied seeds come back in cell order")
+	_check(_pulled(Vector2i(0, 0), scattered, room) == _pulled(Vector2i(0, 0), scattered, room),
+		"the same input pulls the same order every time")
+
+
+func _test_aggro_needs_a_clear_line() -> void:
+	var walled := PathGrid.from_size(16, 1, [Vector2i(3, 0)])
+	_check(_pulled(Vector2i(0, 0), [Vector2i(5, 0)], walled).is_empty(),
+		"a wall between hero and hostile pulls nothing")
+	_check(_pulled(Vector2i(4, 0), [Vector2i(5, 0)], walled) == [Vector2i(5, 0)],
+		"and the same hostile is seen from the open side of that wall")
+	# With no grid every line is clear, matching Pathfinder's open-floor fallback.
+	_check(_pulled(Vector2i(0, 0), [Vector2i(5, 0)], null) == [Vector2i(5, 0)],
+		"with no grid handed over sight is unobstructed")
+
+
+## The #122 supercover rule on a diagonal, pinned as it behaves rather than as it reads:
+## grazing one wall's corner gets through, and a corner walled on both sides does not.
+func _test_aggro_corner_rule() -> void:
+	var graze := PathGrid.from_size(3, 3, [Vector2i(1, 0)])
+	_check(graze.has_clear_line(Vector2i(0, 0), Vector2i(2, 2))
+		and _pulled(Vector2i(0, 0), [Vector2i(2, 2)], graze) == [Vector2i(2, 2)],
+		"a diagonal grazing one wall corner still pulls the hostile behind it")
+	var squeeze := PathGrid.from_size(3, 3, [Vector2i(1, 0), Vector2i(0, 1)])
+	_check(not squeeze.has_clear_line(Vector2i(0, 0), Vector2i(2, 2))
+		and _pulled(Vector2i(0, 0), [Vector2i(2, 2)], squeeze).is_empty(),
+		"a corner walled on both sides blocks the pull from either end")
+
+
+func _test_aggro_chains() -> void:
+	var row := PathGrid.from_size(20, 1)
+	var chain: Array[Vector2i] = [Vector2i(13, 0), Vector2i(5, 0), Vector2i(9, 0)]
+	_check(_pulled(Vector2i(0, 0), chain, row) == [Vector2i(5, 0), Vector2i(9, 0), Vector2i(13, 0)],
+		"a two-link chain pulls the seed, then each joiner in discovery order")
+	var cut := PathGrid.from_size(20, 1, [Vector2i(11, 0)])
+	_check(_pulled(Vector2i(0, 0), chain, cut) == [Vector2i(5, 0), Vector2i(9, 0)],
+		"a wall across the second link leaves the far hostile idle")
+
+
+func _test_aggro_pulls_each_hostile_once() -> void:
+	var room := PathGrid.from_size(9, 9)
+	var reachable_twice: Array[Vector2i] = [Vector2i(4, 4), Vector2i(4, 0), Vector2i(0, 4)]
+	_check(_pulled(Vector2i(0, 0), reachable_twice, room)
+		== [Vector2i(4, 0), Vector2i(0, 4), Vector2i(4, 4)],
+		"a hostile both seeds can see joins once, after the seeds")

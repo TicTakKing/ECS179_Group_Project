@@ -34,6 +34,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	await _check_walks_the_route()
+	await _check_walk_distance()
 	await _check_cell_leads_transform()
 	await _check_steps_are_reported()
 	await _check_unreachable_is_refused()
@@ -115,6 +116,25 @@ func _hero() -> Node:
 func _reset_hero(cell: Vector2i) -> void:
 	_hero().cell = cell
 	_mover.select(null)
+
+
+func _check_walk_distance() -> void:
+	_reset_hero(Vector2i(3, 1))
+	var across_wall := Vector2i(5, 1)
+	var previous_limit := _mover.max_walk_steps
+	_mover.max_walk_steps = 8
+	if _mover.walk(_hero(), across_wall):
+		_fail("the walk limit did not count the detour around the wall")
+		await _mover.move_finished
+		_reset_hero(Vector2i(3, 1))
+	_mover.max_walk_steps = Pathfinder.find_path(_hero().cell, across_wall).size() - 1
+	if _mover.walk(_hero(), across_wall):
+		await _mover.move_finished
+		if _hero().cell != across_wall:
+			_fail("a walk of exactly the allowed length did not finish")
+	else:
+		_fail("a walk of exactly the allowed length was refused")
+	_mover.max_walk_steps = previous_limit
 
 
 ## The whole route, one cell per step. A mover that set the destination cell once would

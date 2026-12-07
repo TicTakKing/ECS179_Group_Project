@@ -1028,24 +1028,24 @@ func _check_autoplay() -> void:
 	]).to_dict())
 	if not await _wait_for_player_turn():
 		return
-	var button := _hud.get_node("Autoplay") as Button
-	_expect(button.is_visible_in_tree() and button.text == "Auto: off", "a new fight starts with manual party turns")
-	var bar_panel := _hud.get_node("TurnOrder") as Control
-	_expect(button.get_global_rect().position.y >= bar_panel.get_global_rect().end.y,
-		"the Auto button sits below the turn order bar, so a full bar never runs under it")
+	var input := _main.get_node("InputController") as InputController
+	_expect(_hud.get_node_or_null("Autoplay") == null,
+		"there is no autoplay control on the HUD for a player to find")
+	_expect(_hud.autoplay_status() == "Auto: off", "a new fight starts with manual party turns")
 	var ai_turns: Array[Character] = []
 	var stop_on_ai_turn := func(actor: Character) -> void:
 		if actor.is_player_side and _combat.auto_play_party:
 			ai_turns.append(actor)
-			button.pressed.emit()
-			_expect(button.text == "Auto: stopping", "the HUD shows a pending return to manual control")
+			input.party_autoplay_toggle_requested.emit()
+			_expect(_hud.autoplay_status() == "Auto: stopping",
+				"the HUD reports a pending return to manual control")
 			var reachable: Dictionary[Vector2i, int] = _combat.reachable_cells()
 			_expect(not reachable.is_empty() and not _combat.move_current(reachable.keys()[0]),
 				"manual movement to a reachable cell is blocked while AI owns the turn")
 	EventBus.turn_started.connect(stop_on_ai_turn)
-	button.pressed.emit()
-	_expect(button.text == "Auto: on" and _combat.auto_play_party,
-		"the button enables autoplay without keeping the loop stuck on the manual turn")
+	input.party_autoplay_toggle_requested.emit()
+	_expect(_hud.autoplay_status() == "Auto: on" and _combat.auto_play_party,
+		"F8 enables autoplay without keeping the loop stuck on the manual turn")
 	var deadline := Time.get_ticks_msec() + int(PATIENCE_SEC * 1000.0)
 	while GameManager.is_state(GameManager.State.COMBAT) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
@@ -1056,7 +1056,7 @@ func _check_autoplay() -> void:
 	var actor := _combat.current_actor as Character
 	_expect(ai_turns.size() == 1, "a single party turn went to the AI before returning to manual")
 	_expect(actor != null and actor.is_player_side and not _combat.auto_play_party
-		and button.text == "Auto: off" and _bar().is_visible_in_tree(),
+		and _hud.autoplay_status() == "Auto: off" and _bar().is_visible_in_tree(),
 		"the next player turn waits on the HUD again")
 
 

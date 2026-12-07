@@ -29,9 +29,13 @@ extends Node3D
 ## How far back the camera sits. Orthographic, so this only sets clipping headroom.
 const BOOM_LENGTH: float = 32.0
 
+## Zoom is a magnification: ZOOM_MAX is the closest in, ZOOM_MIN the widest out, because
+## `screen_span` divides the viewport by it. So "out" is *down*, and DEFAULT_ZOOM is where
+## the player's own zoom-out stops while `InputController.zoom_out_locked` holds (#199).
 const ZOOM_MIN: float = 0.25
 const ZOOM_MAX: float = 2.0
 const ZOOM_STEP: float = 0.25
+const DEFAULT_ZOOM: float = 1.0
 const DEFAULT_FOLLOW_DAMPING: float = 10.0
 const DEFAULT_TELEPORT_CELLS: float = 2.5
 
@@ -76,7 +80,7 @@ signal yaw_landed(new_steps: int)
 
 ## Discrete camera zoom factor (1.0 = native 20x15 cells at 32px/cell). Clamped to
 ## [ZOOM_MIN, ZOOM_MAX] in steps of ZOOM_STEP.
-@export_range(ZOOM_MIN, ZOOM_MAX, ZOOM_STEP) var zoom: float = 1.0:
+@export_range(ZOOM_MIN, ZOOM_MAX, ZOOM_STEP) var zoom: float = DEFAULT_ZOOM:
 	set(value):
 		var next := clampf(snappedf(value, ZOOM_STEP), ZOOM_MIN, ZOOM_MAX)
 		if is_equal_approx(zoom, next):
@@ -150,6 +154,11 @@ var _holding_input: bool = false
 var _yaw_tween: Tween = null
 var _rotating: bool = false
 
+## Mirrors `InputController.zoom_out_locked`, which owns the F7 toggle. Only
+## `_on_zoom_requested` reads it, so the setter, `zoom_by` and `zoom_to_fit` are untouched
+## and adaptive framing still goes as wide as it needs to.
+var _zoom_out_locked: bool = true
+
 
 func _ready() -> void:
 	_configure_camera()
@@ -207,11 +216,31 @@ func bind_input(input: InputController) -> void:
 		input.camera_zoom_requested.connect(_on_zoom_requested)
 	if not input.camera_rotate_requested.is_connected(_on_rotate_requested):
 		input.camera_rotate_requested.connect(_on_rotate_requested)
+	if not input.zoom_out_lock_changed.is_connected(_on_zoom_out_lock_changed):
+		input.zoom_out_lock_changed.connect(_on_zoom_out_lock_changed)
+	_zoom_out_locked = input.zoom_out_locked
 
 
+func _on_zoom_out_lock_changed(is_locked: bool) -> void:
+	_zoom_out_locked = is_locked
+
+
+## The player's own zoom request, and the only place the zoom-out lock applies. Zoom-in is
+## never restricted, and an undo of a zoom-in is still a zoom-in's worth of room: the lock
+## stops at `DEFAULT_ZOOM` rather than at wherever the player happens to be.
+##
+## A view already wider than the default -- `zoom_to_fit` fitting a big battlefield -- is
+## left alone rather than pulled in. Snapping it to the default would make a zoom-out press
+## zoom the camera in, which is a worse answer than doing nothing.
 func _on_zoom_requested(steps: int) -> void:
-	if _camera != null and _camera.current:
-		zoom_by(steps)
+	if _camera == null or not _camera.current:
+		return
+	if steps < 0 and _zoom_out_locked:
+		var room := roundi((zoom - DEFAULT_ZOOM) / ZOOM_STEP)
+		if room <= 0:
+			return
+		steps = maxi(steps, -room)
+	zoom_by(steps)
 
 
 func _on_rotate_requested(steps: int) -> void:

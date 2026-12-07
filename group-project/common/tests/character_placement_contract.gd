@@ -20,6 +20,7 @@ extends Node
 
 const CharacterScript := preload("res://entities/character.gd")
 const CHARACTER_SCENE := preload("res://entities/Character.tscn")
+const CombatManagerScript := preload("res://combat/combat_manager.gd")
 
 var _failures: PackedStringArray = []
 var _grid: GridModel = null
@@ -37,6 +38,10 @@ func _ready() -> void:
 	_check_the_step_speed_is_shared()
 	await _check_a_write_mid_step_wins()
 	_check_the_scene_draws_nothing()
+	_check_an_in_place_payload_places_the_fight()
+	_check_the_same_payload_without_cells_keeps_the_rows()
+	_check_an_add_never_lands_on_a_blocked_cell()
+	_check_fighter_cells_counts_the_living()
 	if _failures.is_empty():
 		print("character placement contract: OK")
 		get_tree().quit(0)
@@ -259,6 +264,203 @@ func _descendants(root: Node) -> Array[Node]:
 		found.append(child)
 		found.append_array(_descendants(child))
 	return found
+
+
+# -- the cells a fight is placed on (#185, #186) -------------------------------------------
+#
+# A fight reads its cells off the payload and the spawn calls put the fighters on them, so
+# these go through `CombatManager`'s own path: `_adopt_placement()` and the two spawns
+# `start_battle()` makes before the first turn. The turn loop is left out of it -- it waits
+# on an animator and a turn queue, and none of the placement happens in there.
+
+## The party's own dungeon cells, out of marching order on purpose: the list's order is the
+## party's, not the cells' reading order.
+const IN_PLACE_PARTY: Array[Vector2i] = [Vector2i(9, 4), Vector2i(8, 4)]
+## Where the pulled pack was standing when the hero was seen.
+const IN_PLACE_ENEMIES: Array[Vector2i] = [Vector2i(11, 4), Vector2i(12, 5)]
+## Somebody who stayed out of the fight and whose cell is therefore nobody's to stand on.
+const BYSTANDER_CELL := Vector2i(10, 4)
+## The arena's rows, which every payload carrying no cells still spawns on.
+const ARENA_PARTY_ROW := 0
+const ARENA_ENEMY_ROW := 3
+
+
+## The payload `WorldEntities` hands over for a fight on the dungeon floor: a pack of two, the
+## party on its own cells, each enemy pinned to the cell it was pulled from, and a bystander's
+## cell blocked. Built through `EncounterData.with_cells()`, which is what writes those cells.
+func _in_place_payload() -> Dictionary:
+	var pack := EncounterData.pack(
+		&"placed_pack", [EncounterData.SLIME_CHARACTER, EncounterData.SLIME_CHARACTER]
+	)
+	return EncounterData.with_cells(
+		pack.to_dict(), IN_PLACE_PARTY, IN_PLACE_ENEMIES, [BYSTANDER_CELL] as Array[Vector2i]
+	)
+
+
+## Takes a `CombatManager` through the placement path and answers it. Untyped on purpose:
+## `combat_manager.gd` carries no `class_name`, so there is no name to annotate with.
+func _fight_from(payload: Dictionary):
+	var manager = CombatManagerScript.new()
+	# Nothing here plays a turn, and an unpaced manager waits on no animator.
+	manager.pace_to_animations = false
+	add_child(manager)
+	manager._adopt_placement(payload)
+	manager._spawn_party()
+	manager._spawn_enemies(payload)
+	return manager
+
+
+## Lends the party a second member for as long as a check needs two, so a two-cell
+## `party_cells` list is actually spent on two fighters. `PartyManager` is an autoload the
+## next check reads, so the size it answers goes back through `_restore_party()`.
+func _borrow_a_party_of_two() -> int:
+	var before: int = PartyManager.members.size()
+	while PartyManager.members.size() < 2:
+		PartyManager.members.append(PartyMemberData.new(&"second", "Second", CharacterStats.new()))
+	return before
+
+
+func _restore_party(size: int) -> void:
+	PartyManager.members.resize(size)
+
+
+## Every cell within `reach` steps of `center`, that cell itself left out.
+func _cells_around(center: Vector2i, reach: int) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for dy in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
+			if absi(dx) + absi(dy) <= reach and Vector2i(dx, dy) != Vector2i.ZERO:
+				cells.append(center + Vector2i(dx, dy))
+	return cells
+
+
+## A fight on the dungeon floor stands where the fighters already were (#186): each party
+## member on its payload cell and each enemy on the cell its entry was pinned to. The order
+## is the spawn order `fighter_cells()` reports in -- the party's, then the enemies'.
+func _check_an_in_place_payload_places_the_fight() -> void:
+	var party_size := _borrow_a_party_of_two()
+	var payload := _in_place_payload()
+	var manager = _fight_from(payload)
+	if not manager.in_place:
+		_fail("a payload carrying cells did not start the fight in place")
+	if not manager.blocked_cells.has(BYSTANDER_CELL):
+		_fail("the bystander's cell %s is not blocked: %s" % [BYSTANDER_CELL, manager.blocked_cells])
+	var expected: Array[Vector2i] = []
+	expected.append_array(IN_PLACE_PARTY)
+	expected.append_array(IN_PLACE_ENEMIES)
+	var placed: Array[Vector2i] = manager.fighter_cells()
+	if placed != expected:
+		_fail("the in-place fight stands on %s, not on its own cells %s" % [placed, expected])
+	manager.queue_free()
+	_restore_party(party_size)
+
+
+## And the same payload with the cells taken out spawns the fixed arena rows it always did:
+## the party along row 0 and the enemies along row 3, in column order. The arena is most of
+## the fights in the game and none of them were meant to move.
+func _check_the_same_payload_without_cells_keeps_the_rows() -> void:
+	var party_size := _borrow_a_party_of_two()
+	var payload := _in_place_payload()
+	var arena := payload.duplicate()
+	arena.erase("in_place")
+	arena.erase("party_cells")
+	# An arena payload never carried this either, so it goes with the rest of the cells.
+	arena.erase("blocked_cells")
+	var specs: Array[Dictionary] = []
+	for spec: Dictionary in payload["enemies"] as Array:
+		var bare := spec.duplicate()
+		bare.erase("cell")
+		specs.append(bare)
+	arena["enemies"] = specs
+	var manager = _fight_from(arena)
+	if manager.in_place:
+		_fail("a payload with no cells still claims to start the fight in place")
+	if not manager.blocked_cells.is_empty():
+		_fail("an arena fight blocks %s; nothing stands around it" % [manager.blocked_cells])
+	var expected: Array[Vector2i] = []
+	for col in PartyManager.members.size():
+		expected.append(Vector2i(col, ARENA_PARTY_ROW))
+	for col in specs.size():
+		expected.append(Vector2i(col, ARENA_ENEMY_ROW))
+	var placed: Array[Vector2i] = manager.fighter_cells()
+	if placed != expected:
+		_fail("without cells the fight stands on %s, not the arena rows %s" % [placed, expected])
+	manager.queue_free()
+	_restore_party(party_size)
+
+
+## An add arrives beside the enemy that called it, and `blocked_cells` is as taken as a
+## fighter's own cell: a cell the NPCs and the hostiles that stayed out are standing on is
+## nobody's to be called onto. With the two rings around the caller blocked the add has to
+## land on the third, and with every cell in `ADD_REACH` blocked it cannot arrive at all.
+func _check_an_add_never_lands_on_a_blocked_cell() -> void:
+	var caller_cell := Vector2i(10, 10)
+	var reach: int = CombatManagerScript.ADD_REACH
+	var manager = _fight_from(_adds_payload(caller_cell, _cells_around(caller_cell, reach - 1)))
+	manager._call_adds()
+	if manager._enemies.size() != 2:
+		_fail("the add never joined: %d enemies in the fight" % manager._enemies.size())
+	else:
+		var landed: Vector2i = manager._enemies[1].cell
+		if manager.blocked_cells.has(landed):
+			_fail("the add landed on %s, a blocked cell" % landed)
+		elif PathGrid.distance(caller_cell, landed) != reach:
+			_fail("the add landed on %s, which is not the nearest free ring around %s"
+					% [landed, caller_cell])
+	manager.queue_free()
+
+	var sealed = _fight_from(_adds_payload(caller_cell, _cells_around(caller_cell, reach)))
+	sealed._call_adds()
+	if sealed._enemies.size() != 1:
+		_fail("an add arrived with every cell within reach of the caller blocked")
+	sealed.queue_free()
+
+
+## An in-place fight with one enemy on `caller_cell` that calls a single add the moment the
+## adds are checked, and `blocked` as the cells nobody may stand on.
+func _adds_payload(caller_cell: Vector2i, blocked: Array[Vector2i]) -> Dictionary:
+	return {
+		"id": &"adds_pack",
+		"is_boss": false,
+		"in_place": true,
+		# Out of the caller's way, so the party is not what the add is dodging.
+		"party_cells": [Vector2i.ZERO] as Array[Vector2i],
+		"blocked_cells": blocked,
+		"enemies": [{
+			"id": &"caller",
+			"character": EncounterData.SLIME_CHARACTER,
+			"cell": caller_cell,
+			# At full HP: the threshold is what is being checked here, not the arithmetic.
+			"adds_at": 1.0,
+			"adds": [{"id": &"add_1", "character": EncounterData.SLIME_CHARACTER}],
+		}],
+	}
+
+
+## `fighter_cells()` is what `CombatView` frames the board on, so it answers the cells
+## somebody is standing on: a knocked-out fighter's body is no longer one of them.
+func _check_fighter_cells_counts_the_living() -> void:
+	var payload := _in_place_payload()
+	var manager = _fight_from(payload)
+	var party: Array = manager._party
+	var enemies: Array = manager._enemies
+	if party.size() != 1 or enemies.size() != 2:
+		_fail("the fight to count is %d party and %d enemies, not 1 and 2"
+				% [party.size(), enemies.size()])
+		manager.queue_free()
+		return
+	if manager.fighter_cells() != [party[0].cell, enemies[0].cell, enemies[1].cell]:
+		_fail("a fight with nobody down reports %s, not every fighter's cell"
+				% [manager.fighter_cells()])
+	enemies[0].data.hp = 0
+	if not enemies[0].is_knocked_out():
+		_fail("the enemy taken to 0 HP is not knocked out")
+	if manager.fighter_cells() != [party[0].cell, enemies[1].cell]:
+		_fail("a knocked-out enemy is still standing on %s" % [manager.fighter_cells()])
+	party[0].data.hp = 0
+	if manager.fighter_cells() != [enemies[1].cell]:
+		_fail("with only one fighter left up, %s is standing" % [manager.fighter_cells()])
+	manager.queue_free()
 
 
 ## Stands in for `CharacterVisuals`, which has the same one-argument `face()` and is on the

@@ -77,11 +77,12 @@ func steps_from(sources: Array[Vector2i], blocked: Dictionary[Vector2i, bool]) -
 
 
 ## Shortest walkable route with both ends included, empty when to can't be reached
-func path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
+func path(from: Vector2i, to: Vector2i, blocked: Dictionary[Vector2i, bool],
+		max_steps: int = -1) -> Array[Vector2i]:
 	var sources: Array[Vector2i] = [from]
 	var parents: Dictionary[Vector2i, Vector2i] = {}
 	var route: Array[Vector2i] = []
-	if not _flood(sources, -1, blocked, parents).has(to):
+	if not _flood(sources, max_steps, blocked, parents).has(to):
 		return route
 	route.append(to)
 	while route[-1] != from:

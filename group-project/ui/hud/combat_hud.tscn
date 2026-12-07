@@ -30,19 +30,6 @@ layout_mode = 2
 alignment = 1
 script = ExtResource("2_turn_order")
 
-[node name="Autoplay" type="Button" parent="."]
-layout_mode = 1
-anchors_preset = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -110.0
-offset_top = 48.0
-offset_right = -6.0
-offset_bottom = 70.0
-grow_horizontal = 0
-text = "Auto: off"
-tooltip_text = "Switch party control at the next turn. Turning autoplay on ends the current manual turn."
-
 [node name="UnitInfo" type="PanelContainer" parent="."]
 layout_mode = 1
 anchors_preset = 2

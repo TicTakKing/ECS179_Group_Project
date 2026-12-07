@@ -79,6 +79,7 @@ func _check_marked_doorways() -> void:
 	_expect(data.walkable_cells.size() == 9 and data.rooms.size() == 1,
 		"the doorway joins both regions before corridor repair")
 	_expect(data.walkable_cells == repeat.walkable_cells, "the same seeds choose the same doorway")
+	_expect(data.npc_spawns == repeat.npc_spawns, "the same layout chooses the same recruit cells")
 	_expect(data.doorways == repeat.doorways and data.doorways.size() == 1,
 		"the opened doorway is recorded consistently")
 	for cell in data.doorways:
@@ -203,11 +204,12 @@ func _check_shipped_world(seed_override: int) -> Array[Vector2i]:
 		and world_entities._encounters.size() == data.encounter_cells.size()
 		and world_entities._boss == null and world_entities._exit_cell == data.exit_cell,
 		"the first floor spawns dialogue, regular encounters, and a marked exit")
+	_check_solo_opening_route(main, "seed %d" % seed_override)
 	_check_encounter_spacing(data)
 	for cell in data.encounter_cells:
 		_expect(_uses_hostile_art(world_entities._encounters.get(cell))
-			and not tiles.model.is_occupied(cell),
-			"generated encounter %s shows hostile art without blocking its cell" % cell)
+			and tiles.model.occupant_at(cell) == world_entities._encounters.get(cell),
+			"generated encounter %s shows hostile art and occupies its cell" % cell)
 	print("Seed %d: %d floor cells, %d original components" % [
 		data.seed_value, data.walkable_cells.size(), data.rooms.size(),
 	])
@@ -282,11 +284,38 @@ func _check_fallback() -> void:
 	for cell: Vector2i in world_entities._npcs:
 		var body: ExplorationCharacter = world_entities._npcs[cell]
 		fallback.npc_spawns.append({"id": body.get_meta(&"npc_id"), "cell": cell})
+	_check_solo_opening_route(main, "authored fallback")
 	await _recruit_starting_party(main, fallback)
 	main.queue_free()
 
 
+func _check_solo_opening_route(main: Node, layout: String) -> void:
+	var world_entities := main.get_node("World/WorldEntities")
+	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
+	var mover := main.get_node("World/UnitMover") as UnitMover
+	var grid := Pathfinder.get_grid()
+	var can_reach_encounter := false
+	for encounter_cell: Vector2i in world_entities._encounters:
+		for direction: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			var trigger := encounter_cell + direction
+			if trigger == hero.cell or world_entities._npcs.has(trigger):
+				continue
+			var route := mover._find_route(hero.cell, trigger, grid)
+			if route.size() < 2:
+				continue
+			var group := AggroQuery.find_group(trigger, world_entities._hostiles,
+				world_entities._sight_grid(), world_entities.aggro_range, world_entities.join_range)
+			if not group.is_empty():
+				can_reach_encounter = true
+				break
+		if can_reach_encounter:
+			break
+	_expect(world_entities._npcs.size() == 3 and PartyManager.members.size() == 1 and can_reach_encounter,
+		"%s has a walking route to an encounter with every recruit still on the map" % layout)
+
+
 func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
+	var world_entities := main.get_node("World/WorldEntities")
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var rig := main.get_node("World/CameraRig") as CameraRig
 	var camera := rig.get_node("Camera3D") as Camera3D
@@ -302,23 +331,65 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	var exit_pointer := _screen_position(camera, data.exit_cell)
 	_expect(not initial_view.has_point(exit_pointer), "the exit starts beyond the initial viewport")
 	var party_follow := main.get_node("World/PartyFollow") as PartyFollow
+	# Give the traversal fixture a full party that starts within marching distance.
+	# The shipped spawn placements are checked separately.
+	var generated_spawns := data.npc_spawns
+	var starting_spawns: Array[Dictionary] = []
+	var steps := PathGrid.new(data.walkable_cells).steps_from([data.player_spawn], {})
+	for cell: Vector2i in steps:
+		if cell == data.player_spawn or cell == data.exit_cell or data.encounter_cells.has(cell):
+			continue
+		starting_spawns.append({"id": generated_spawns[starting_spawns.size()]["id"], "cell": cell})
+		if starting_spawns.size() == generated_spawns.size():
+			break
+	data.npc_spawns = starting_spawns
+	GameManager.load_dungeon(data)
 	await _recruit_starting_party(main, data)
+	data.npc_spawns = generated_spawns
 	_expect(party_follow.followers.size() == 3, "all three recruits follow before traversal")
 	var roster := PartyManager.members.duplicate()
 	var recruit := party_follow.followers[0] if not party_follow.followers.is_empty() else null
+	# Where the line stood before anyone walked. A follower that never moves still sits on a
+	# distinct cell and still belongs to the roster, so the later checks cannot tell it apart
+	# from one that trailed the hero across the floor.
+	var start_cells: Array[Vector2i] = []
+	for follower: Node in party_follow.followers:
+		start_cells.append(follower.cell)
+	var checked_trail := false
 	for target in data.encounter_cells:
 		await _walk_to(main, data, target, hero)
-		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == target,
-			"normal movement reaches encounter %s" % target)
+		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell != target
+			and world_entities._pending_group.has(world_entities._encounters.get(target)),
+			"normal movement pulls encounter %s from another cell" % target)
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			return
 		if target == data.encounter_cells[0]:
 			_expect(encounters.size() == 1 and encounters[0] == EncounterData.slime_default().to_dict(),
 				"the generated trail reaches the original single Slime as the first fight")
+			checked_trail = true
+			var moved := 0
+			var trailing := 0
+			# Followers walk a cell apart in marching order, so the last one is at most
+			# followers.size() cells back, plus a cell of slack for a walk cut short by combat.
+			var reach := party_follow.followers.size() + 1
+			for i in party_follow.followers.size():
+				var follower: Node = party_follow.followers[i]
+				if follower.cell != start_cells[i]:
+					moved += 1
+				if PathGrid.distance(follower.cell, hero.cell) <= reach:
+					trailing += 1
+			_expect(moved == party_follow.followers.size(),
+				"every recruit left its pickup cell while the hero crossed the floor (%d of %d)"
+				% [moved, party_follow.followers.size()])
+			_expect(trailing == party_follow.followers.size(),
+				"and is still within %d cells of the hero at the fight (%d of %d)"
+				% [reach, trailing, party_follow.followers.size()])
 		combat._finish(true, false)
 		await get_tree().process_frame
 		_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
 			"returning from combat restores the world camera, hero tracking, and dungeon bounds")
+
+	_expect(checked_trail, "the traversal reached the first encounter, so the trail was checked")
 
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
 	var exit_focus := rig.focus
@@ -343,19 +414,51 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	_check_layout(final_floor, template_size)
 	_check_shifted_footprint(final_floor, template_size)
 	_check_encounter_spacing(final_floor)
+	# Carrying over onto the new floor is not the same as still following on it: PartyFollow
+	# restarts on grid_ready, so a line that never picks the leader back up stands where the
+	# floor change left it while the hero walks away.
+	var landed_cells: Array[Vector2i] = []
+	for follower: Node in party_follow.followers:
+		landed_cells.append(follower.cell)
+	var checked_second_floor := false
 	for target in final_floor.encounter_cells:
 		await _walk_to(main, final_floor, target, hero)
+		if not checked_second_floor:
+			checked_second_floor = true
+			var moved := 0
+			var trailing := 0
+			var reach := party_follow.followers.size() + 1
+			for i in party_follow.followers.size():
+				var follower: Node = party_follow.followers[i]
+				if follower.cell != landed_cells[i]:
+					moved += 1
+				if PathGrid.distance(follower.cell, hero.cell) <= reach:
+					trailing += 1
+			var placed := ""
+			for i in party_follow.followers.size():
+				var f: Node = party_follow.followers[i]
+				placed += " [%s landed %s now %s d=%d]" % [
+					f.name, landed_cells[i], f.cell, PathGrid.distance(f.cell, hero.cell)
+				]
+			_expect(moved == party_follow.followers.size(),
+				"every recruit follows the hero on the second floor too (%d of %d moved), hero %s:%s"
+				% [moved, party_follow.followers.size(), hero.cell, placed])
+			_expect(trailing == party_follow.followers.size(),
+				"and stays within %d cells of them there (%d of %d)"
+				% [reach, trailing, party_follow.followers.size()])
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			_expect(false, "normal movement reaches the final floor encounters")
 			return
 		combat._finish(true, false)
 		await get_tree().process_frame
 	await _walk_to(main, final_floor, final_floor.boss_cell, hero)
-	if GameManager.is_state(GameManager.State.COMBAT):
+	var pulled_boss: bool = GameManager.is_state(GameManager.State.COMBAT) and hero.cell != final_floor.boss_cell \
+		and world_entities._pending_group.has(world_entities._boss)
+	if pulled_boss:
 		combat._finish(true, true)
 	EventBus.encounter_started.disconnect(record)
 	var expected_encounters := data.encounter_cells.size() + final_floor.encounter_cells.size() + 1
-	_expect(hero.cell == final_floor.boss_cell and encounters.size() == expected_encounters
+	_expect(pulled_boss and encounters.size() == expected_encounters
 		and encounters[-1].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.VICTORY),
 		"normal movement reaches the final boss and winning declares victory")
@@ -364,21 +467,28 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 
 func _recruit_starting_party(main: Node, data: DungeonData) -> void:
 	await get_tree().process_frame
-	var camera := main.get_node("World/CameraRig/Camera3D") as Camera3D
+	var rig := main.get_node("World/CameraRig") as CameraRig
+	var camera := rig.get_node("Camera3D") as Camera3D
 	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var dialogue := main.get_node("DialogueRunner")
 	_expect(mover.tutorial_movement_locked, "the generated floor starts with movement locked")
+	# Put each recruit in view without affecting the follower traversal that uses this fixture.
+	rig.follow(null)
 	for npc in data.npc_spawns:
+		rig.focus = IsoMetrics.cell_to_world(npc["cell"])
+		await get_tree().process_frame
 		_click_world(camera, npc["cell"])
 		_expect(GameManager.is_state(GameManager.State.DIALOGUE),
-			"%s can be reached by clicking from the starting view" % npc["id"])
+			"%s can be recruited by clicking when in view" % npc["id"])
 		dialogue.choose_recruit()
 	_expect(PartyManager.members.size() == 4 and mover.tutorial_movement_locked,
-		"all recruits can join without walking and selection is still required")
+		"optional recruits can join before selecting the hero")
+	rig.follow(hero, true)
+	await get_tree().process_frame
 	_click_world(camera, hero.cell)
 	_expect(mover.selected() == hero and not mover.tutorial_movement_locked,
-		"selecting the hero after recruitment unlocks movement")
+		"selecting the hero unlocks movement")
 
 
 func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: ExplorationCharacter) -> void:
@@ -388,7 +498,8 @@ func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: Exploration
 	while hero.cell != target and GameManager.current_dungeon == data \
 			and GameManager.is_state(GameManager.State.EXPLORATION):
 		var grid := Pathfinder.get_grid()
-		var next: Variant = _visible_waypoint(camera, grid, mover._find_route(hero.cell, target, grid))
+		var path := mover._find_route(hero.cell, target, grid)
+		var next: Variant = _visible_waypoint(camera, grid, path, mover.max_walk_steps)
 		if next == null:
 			_expect(false, "there is visible floor to click on the route to %s" % target)
 			break
@@ -412,9 +523,9 @@ func _screen_position(camera: Camera3D, cell: Vector2i) -> Vector2:
 	return IsoMetrics.camera_to_screen(camera.unproject_position(IsoMetrics.cell_to_world(cell)), viewport_size)
 
 
-func _visible_waypoint(camera: Camera3D, grid: GridModel, path: Array[Vector2i]) -> Variant:
+func _visible_waypoint(camera: Camera3D, grid: GridModel, path: Array[Vector2i], max_steps: int) -> Variant:
 	var viewport := get_viewport().get_visible_rect().grow(-16.0)
-	for i in range(path.size() - 1, 0, -1):
+	for i in range(mini(path.size() - 1, max_steps), 0, -1):
 		var cell := path[i]
 		if not viewport.has_point(_screen_position(camera, cell)):
 			continue
@@ -444,6 +555,15 @@ func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
 			seen[cell] = true
 	_expect(data.npc_spawns.size() == 3 and data.encounter_cells.size() >= 2
 		and seen.size() == markers.size(), "all generated markers are distinct and reachable")
+	var floor_depth: int = distances[final_cell]
+	if floor_depth >= 24 and data.npc_spawns.size() == 3:
+		var rook_depth: int = distances[data.npc_spawns[0]["cell"]]
+		var mira_depth: int = distances[data.npc_spawns[1]["cell"]]
+		var vella_depth: int = distances[data.npc_spawns[2]["cell"]]
+		var minimum_spacing := floori(floor_depth * 0.25)
+		_expect(rook_depth <= 3 and mira_depth - rook_depth >= minimum_spacing
+			and vella_depth - mira_depth >= minimum_spacing,
+			"recruits are spread across the floor, with Rook near the start")
 
 
 func _check_shifted_footprint(data: DungeonData, dimensions: Vector2i) -> void:

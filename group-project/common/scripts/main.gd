@@ -11,6 +11,10 @@ extends Node
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}
+## Whether the fight now starting stands on the dungeon grid (#185), so `_apply_state` knows
+## whether to leave the world on screen. Decided before the state changes, because the state
+## change is what calls `_apply_state`.
+var _encounter_in_place: bool = false
 
 
 func _ready() -> void:
@@ -56,7 +60,11 @@ func _ready() -> void:
 
 
 func _on_encounter_started(encounter_data: Dictionary) -> void:
+	# `change_state` emits, so `_apply_state` runs inside it and has to know already.
+	var was_in_place := _encounter_in_place
+	_encounter_in_place = EncounterData.payload_in_place(encounter_data)
 	if not GameManager.change_state(GameManager.State.COMBAT):
+		_encounter_in_place = was_in_place
 		return
 	_last_encounter = encounter_data
 	if combat.has_method("start_battle"):
@@ -109,7 +117,14 @@ func _apply_state(state: int) -> void:
 	if state == GameManager.State.PAUSE:
 		return  # keep the current view under the pause menu
 	var in_combat := state == GameManager.State.COMBAT
-	_set_branch_active(world, not in_combat and state != GameManager.State.MAIN_MENU)
+	# A fight standing on the dungeon grid keeps the dungeon on screen and processing: it is
+	# the floor the fight is on. Everything under `World` that acts does so only in
+	# EXPLORATION, so nothing there moves while the fight runs. An arena fight hides the
+	# world as it always did.
+	var world_active := state != GameManager.State.MAIN_MENU and (not in_combat or _encounter_in_place)
+	_set_branch_active(world, world_active)
+	# Active either way. In place it contributes only its overlays, HUD, cursor, animator and
+	# dice -- what it draws there is `CombatView`'s to decide, not this branch's to switch off.
 	_set_branch_active(combat, in_combat)
 
 

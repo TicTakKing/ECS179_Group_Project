@@ -21,6 +21,16 @@ func run() -> void:
 	var input := main.get_node("InputController") as InputController
 	var mover := world.get_node("UnitMover") as UnitMover
 	var world_entities := world.get_node("WorldEntities")
+	# Pin the aggro trigger to adjacency for this suite (#182, #184). Two constraints meet
+	# here: the fixtures below are open rooms a few cells wide, so the shipped `aggro_range`
+	# of 5 pulls a fight part-way through walks these checks need to finish; and #184 now
+	# stands every hostile on its own cell, so the hero can no longer finish a walk *onto* a
+	# trigger and the old exact-cell click would wait forever. Range 1 with no chaining lets
+	# a check start one fight on purpose by walking beside one hostile. Aggro's real ranges
+	# and its chaining are covered by `tests/test_ai_runner.gd` and
+	# `common/tests/world_routes_contract.gd`.
+	world_entities.aggro_range = 1
+	world_entities.join_range = 0
 	var tiles := world.get_node("TileController") as TileController
 	var hero := world.get_node("Characters/Hero") as ExplorationCharacter
 	var party_follow := world.get_node("PartyFollow") as PartyFollow
@@ -35,41 +45,52 @@ func run() -> void:
 	await get_tree().process_frame
 	var guidance := world_entities.get_node(^"EncounterGuidance")
 	var hero_name := PartyManager.HERO.display_name
-	var unchecked: Array[bool] = [false, false, false, false, false, false]
+	var unchecked: Array[bool] = [false, false, false]
 	_expect(guidance.visible and guidance._checklist == unchecked
 		and guidance._check_labels[0].text.contains("Select %s" % hero_name)
 		and guidance.route.is_empty(),
-		"the opening objective shows both prerequisites and hides the route")
-	_expect(guidance._check_labels[4].text.contains("Q or E")
+		"the opening objective shows the checklist and hides the route")
+	_expect(guidance._check_labels[1].text.contains("Q or E")
 		and guidance._check_icons[0].texture.region == TurnOrderBar.WAITING_REGION,
 		"the opening checklist teaches rotation and uses the waiting icon from combat art")
+	var start_cell := hero.cell
+	var destination := start_cell + Vector2i.DOWN
+	_expect(tiles.model.is_walkable(destination), "the movement fixture can normally be entered")
+	_click(input, destination)
+	await get_tree().process_frame
+	_expect(hero.cell == start_cell and not mover.is_walking(hero)
+		and not mover.walk(hero, destination),
+		"the tutorial blocks click movement and direct walks before selection")
 	_click(input, hero.cell)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(mover.selected() == hero and guidance.route.is_empty(),
-		"selecting the hero without all three recruits keeps the trail hidden")
+	_expect(mover.selected() == hero and not mover.tutorial_movement_locked
+		and not guidance.route.is_empty() and PartyManager.members.size() == 1,
+		"selecting the solo hero unlocks movement and reveals the trail before any conversations")
 	_expect(guidance._checklist[0] and guidance._check_icons[0].texture.region == TurnOrderBar.DONE_REGION,
 		"selecting the hero checks off the task with the existing artwork")
+	_click(input, destination)
+	await get_tree().create_timer(0.1).timeout
+	_expect(hero.cell == destination, "the solo hero can walk with both camera steps incomplete")
+	_click(input, start_cell)
+	await get_tree().create_timer(0.1).timeout
 	var rig := world.get_node("CameraRig") as CameraRig
 	var original_yaw := rig.yaw_steps
 	var original_zoom := rig.zoom
-	input.camera_zoom_requested.emit(-1)
+	# Zoom in, not out: #199 locks the zoom-out direction at the default during play, so a
+	# zoom-out request at the default zoom is refused and never emits `zoom_changed`. The
+	# checklist item this ticks is "scroll to zoom", which either direction satisfies.
+	input.camera_zoom_requested.emit(1)
 	input.camera_rotate_requested.emit(1)
 	await rig.yaw_landed
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(guidance._checklist[4] and guidance._checklist[5] and mover.tutorial_movement_locked,
-		"actual camera rotation and zoom complete optional tasks without unlocking movement")
+	_expect(guidance._checklist.is_empty() and not guidance._panel.visible
+		and guidance.get_node(^"GroundTrail").visible and not guidance.route.is_empty()
+		and not mover.tutorial_movement_locked,
+		"finishing the camera steps hides the checklist panel and keeps the ground trail")
 	rig.yaw_steps = original_yaw
 	rig.zoom = original_zoom
-	var start_cell := hero.cell
-	var locked_destination := start_cell + Vector2i.DOWN
-	_expect(tiles.model.is_walkable(locked_destination), "the movement-lock fixture can normally be entered")
-	_click(input, locked_destination)
-	await get_tree().process_frame
-	_expect(hero.cell == start_cell and not mover.is_walking(hero)
-		and not mover.walk(hero, locked_destination),
-		"the tutorial blocks click movement and direct walks before recruitment")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
@@ -106,14 +127,22 @@ func run() -> void:
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(world_entities._npcs.has(Vector2i(11, 6)) and world_entities._met.has(&"rook")
-		and guidance._checklist[1] and not guidance._checklist[2],
-		"meeting Rook checks his row whatever was chosen, and an unfinished fight keeps him on the map")
+	_expect(world_entities._npcs.has(Vector2i(11, 6)) and not mover.tutorial_movement_locked,
+		"an unfinished fight keeps Rook on the map and movement unlocked")
 	# Loading the next floor hides the checklist, which once stopped the update partway with an untyped empty list
 	var no_route: Array[Vector2i] = []
-	var checked: Array[bool] = [true, false]
-	guidance.update_route(no_route, "", Vector2i(1, 1), true, "", checked)
-	_expect(guidance._checklist.is_empty() and guidance.visible, "a floor that is loading hides the checklist cleanly")
+	var checked: Array[bool] = [true, false, false]
+	var exit := hero.cell + Vector2i.DOWN
+	guidance.update_route(no_route, "", exit, true, "", checked, true)
+	_expect(guidance._checklist.is_empty() and guidance._panel.visible
+		and guidance._instructions.text.contains("Generating Floor 2"),
+		"floor loading opens the panel without bringing back the checklist")
+	var no_checklist: Array[bool] = []
+	guidance.update_route(no_route, "", exit, false, "", no_checklist, true)
+	await get_tree().process_frame
+	_expect(guidance._panel.visible and guidance._instructions.text.contains("Exit to Floor 2")
+		and guidance._exit_label.visible,
+		"the exit prompt and marker remain available after the checklist ends")
 	# The counts below start from the first fight after the tutorial
 	_fights.clear()
 	_click(input, Vector2i(11, 6))
@@ -122,24 +151,13 @@ func run() -> void:
 	_expect(party_follow.followers.size() == 2, "recruited Rook follows the hero")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(guidance._checklist[1] and not guidance._checklist[2] and not guidance._checklist[3],
-		"recruiting Rook checks off only his row")
+	_expect(guidance._checklist.is_empty(), "optional recruitment does not reopen the checklist")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "recruited Rook no longer triggers dialogue")
 	_click(input, Vector2i(13, 6))
 	dialogue.choose_recruit()
 	_expect(party_follow.followers.size() == 3, "recruited Mira follows the hero")
 	_check_class_art(party_follow.followers[-1], "healer")
-	# Complete the visible checklist on the opening floor without adding an extra
-	# follower body to the narrow authored fixture that follows.
-	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
-	await get_tree().process_frame
-	await get_tree().process_frame
-	_expect(guidance._checklist.size() == 6 and guidance._checklist.all(func(done: bool) -> bool: return done),
-		"the completed checklist remains visible next to the first fight instructions")
-	PartyManager.members.pop_back()
-	EventBus.party_changed.emit()
-
 	var partial := DungeonData.new()
 	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
 	partial.player_spawn = Vector2i(1, 0)
@@ -156,18 +174,13 @@ func run() -> void:
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
-	# The fixture retains only two follower bodies to test parking in a narrow map.
-	# Add Vella to the roster for the trail prerequisite, then remove her before her hostile fixture.
-	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
-	await get_tree().process_frame
-	await get_tree().process_frame
 	_expect(mover.selected() == null and guidance.route.is_empty(),
-		"recruiting all three without selecting the hero keeps the trail hidden")
+		"the trail stays hidden while the hero is deselected")
 	_click(input, hero.cell)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
-		"the trail appears after recruitment and selection and bends around the wall")
+		"the trail appears after selection and bends around the wall")
 	_expect(not mover.tutorial_movement_locked, "movement unlocks after completing the tutorial")
 	var ground := guidance.get_node(^"GroundTrail") as MeshInstance3D
 	_expect(ground.visible and ground.mesh != null
@@ -198,8 +211,6 @@ func run() -> void:
 	_expect(guidance.visible and guidance.route.has(blocker.cell),
 		"the trail refreshes when that ally finishes stepping and can yield")
 	mover.seconds_per_step = 0.01
-	PartyManager.members.pop_back()
-	EventBus.party_changed.emit()
 
 	var terrain := DungeonData.new()
 	for x in range(7):
@@ -217,8 +228,11 @@ func run() -> void:
 			data.walkable_cells.append(Vector2i(x, y))
 	data.player_spawn = Vector2i(1, 1)
 	data.npc_spawns = [{"id": &"mira", "cell": Vector2i(2, 0)}, {"id": &"vella", "cell": Vector2i(5, 0)}]
-	data.encounter_cells = [Vector2i(4, 1), Vector2i(6, 1)]
+	# (4, 0) rather than (4, 1): the leader-only walk below crosses row 1, and an encounter
+	# there sits one cell off that path, which now pulls a fight mid-walk.
+	data.encounter_cells = [Vector2i(4, 0), Vector2i(6, 1)]
 	data.boss_cell = Vector2i(7, 1)
+	data.exit_cell = Vector2i(7, 0)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
 
@@ -230,9 +244,12 @@ func run() -> void:
 	var fight_label := world_entities._labels[world_entities._encounters[data.encounter_cells[0]]] as Label
 	for cell in data.encounter_cells:
 		_check_class_art(world_entities._encounters[cell], "m_enemy")
-		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
+		# #184 puts every hostile on the occupancy model, so the party stops walking through
+		# them. The trigger cell is the hostile standing on it, which is the opposite of what
+		# this check asked for before the roster existed.
+		_expect(tiles.model.is_occupied(cell), "a regular encounter stands on its own trigger cell")
 	_check_class_art(world_entities._boss, "m_enemy")
-	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
+	_expect(tiles.model.is_occupied(data.boss_cell), "the boss stands on its own trigger cell")
 	_expect(world_entities._labels[hero].text == "%s (You)" % hero_name and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
 	await _check_leader_only_input(mover, hero, party_follow.followers)
@@ -259,7 +276,7 @@ func run() -> void:
 	_click(input, Vector2i(4, 1))
 	await mover.move_finished
 	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(4, 1),
-		"the route stops when the hero steps on an encounter")
+		"the route stops when the hero steps within sight of an encounter")
 	_expect(_fights.size() == 2 and _fights[1] == EncounterData.slime_default().to_dict(),
 		"the first regular fight is the original single Slime even after an NPC fight")
 	_expect(not guidance.visible and not ground.visible, "the exploration trail hides during combat")
@@ -271,13 +288,20 @@ func run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
-	_expect(guidance.route.is_empty(),
-		"winning while a recruit is missing does not reveal locked route arrows")
+	_expect(not mover.tutorial_movement_locked, "winning with an incomplete party keeps movement unlocked")
+	var exit_vertices: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] \
+		if ground.mesh != null else PackedVector3Array()
+	_expect(guidance.route.is_empty() and ground.visible and not exit_vertices.is_empty()
+		and Array(exit_vertices).all(func(vertex: Vector3) -> bool:
+			return IsoMetrics.world_to_cell(vertex) == data.exit_cell)
+		and guidance._instructions.text.contains("Move %s onto Exit to Floor 2" % hero_name),
+		"the first regular victory retires the arrows and keeps the exit tile and prompt")
 
 	_click(input, hero.cell)
-	_click(input, data.encounter_cells[1])
+	# Beside the hostile, not onto it: #184 stands it on its own cell.
+	_click(input, Vector2i(5, 1))
 	await mover.move_finished
-	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == data.encounter_cells[1],
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(5, 1),
 		"a second ordinary encounter starts through movement")
 	var enemy_types := {}
 	if _fights.size() == 4:
@@ -291,10 +315,10 @@ func run() -> void:
 	await get_tree().process_frame
 
 	_click(input, hero.cell)
-	_click(input, data.boss_cell)
+	_click(input, Vector2i(7, 2))
 	await mover.move_finished
 	_expect(_fights.size() == 5 and _fights[-1].get("is_boss", false),
-		"stepping onto the boss cell starts a boss encounter")
+		"walking within sight of the boss starts a boss encounter")
 	combat._finish(true, true)
 	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")
 	print("World entities contract: %d failures" % _failures)

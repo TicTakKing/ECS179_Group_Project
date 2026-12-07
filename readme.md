@@ -164,11 +164,11 @@ flowchart TB
       DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>Estragon’s exploration walks after recruitment tutorial"]
+      UM["UnitMover<br/>Estragon’s exploration walks after hero selection"]
       PFW["PartyFollow<br/>followers trail Hero"]
-      WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
-      GUIDE["EncounterGuidance<br/>tutorial checklist, floor arrows and panel placement"]
-      DL["DungeonLoader / WFCProcessor<br/>generates the randomly seeded first floor at the title screen"]
+      WE["WorldEntities<br/>spawn placement, dialogue and line-of-sight encounters"]
+      GUIDE["EncounterGuidance<br/>tutorial checklist, first-fight arrows and floor-exit marker"]
+      DL["DungeonLoader / WFCProcessor<br/>generates floors and spaces optional recruits by walking distance"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
       WL["WorldLighting/SunLight<br/>single-split shadows"]
     end
@@ -192,7 +192,7 @@ flowchart TB
     end
 
     subgraph hudlayer["UI: CanvasLayer"]
-      HUD["CombatHud<br/>turn order, abilities, hover and optional autoplay"]
+      HUD["CombatHud<br/>turn order, abilities, hover and dev-key autoplay"]
       PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu (with animated sky) / pause / game over / victory"]
       STATS["PauseMenu / PartyPanel<br/>live stats and selectable roster"]
@@ -214,7 +214,7 @@ flowchart TB
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
   WE -->|"places recruits and encounter markers on grid cells"| CHS
-  WE -->|"updates the route from Hero to the next fight"| GUIDE
+  WE -->|"updates tutorial, first-fight trail and floor-exit guidance"| GUIDE
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"plays and faces fighter animations"| CVS
@@ -248,11 +248,13 @@ flowchart TB
   CUR -->|"EventBus.cell_clicked(cell, info)"| WE["WorldEntities"]
   WE -->|"request_talk(npc_id)"| DR["DialogueRunner"]
   UM -->|"step_taken(unit, cell)"| WE
+  WE -->|"find_group() on a hero step"| AGGRO["AggroQuery"]
   WE -->|"start_boss_encounter()"| GM["GameManager"]
   WE -->|"encounter_started"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
   HUD -->|"move_current(cell)<br/>use_ability(ability, target) / use_ability_at(ability, cell)"| CM["CombatManager"]
+  IN -->|"party_autoplay_toggle_requested"| HUD
   HUD -->|"request_party_autoplay()"| CM
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
@@ -278,7 +280,7 @@ flowchart TB
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
-  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, Roll, ShaderLighting
+  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, Roll, ShaderLighting
   common/scripts/SHARED_INTERFACES.md   the contract between tracks (read before adding a signal)
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash, derived normals), iso_mesh.tres, lighting.gdshaderinc,
@@ -292,7 +294,7 @@ group-project/
   entities/                   Character, ExplorationCharacter, CharacterDefinition, visuals/ (CharacterVisuals, IsoSprite3D)
   entities/characters/*.tres  hero, rook, mira, vella, slime, boss
   entities/stats/*.tres       stat presets and their ability lists
-  dialogue/*.json             conversation trees; rook and mira are recruitable
+  dialogue/*.json             conversation trees for Rook, Mira and Vella
   ui/                         theme/, hud/, party/, menus, tooltip/, dice/, pause/
   */tests/*_contract.gd       headless (and windowed) contract suites (see tests/TESTING.md)
   ui/party/*_contract.gd      out-of-combat party HUD contract suite
@@ -305,7 +307,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `9d8cf52` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `7f44198` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -437,7 +439,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
   tester rig that hosts the real `main.tscn` and routes through `GameManager.TRANSITIONS`
   to reach every state, plus a viewer for the UI sheets
 - [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
-  and connects world clicks and movement to dialogue and combat.
+  and connects world clicks and movement to dialogue and combat. Selecting Estragon unlocks
+  tutorial movement. Players can talk to or recruit allies at their own pace.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 
@@ -482,159 +485,126 @@ Input handling, camera setup, character movement, graphics, and performance. See
 
 ### Competency Claims
 
-> Claim template preserved in [`readme.md.template`](readme.md.template).
+#### Competency claim 1: Interaction Design (Mastered)
 
-#### Competency claim 1: Interaction Design (Mastered, pending player evidence)
 
-I designed the combat HUD around two separate player questions: can this fighter afford the ability, and is the picked cell a legal target? `AbilityButton` answers the first question by reading action cost and remaining uses without duplicating `CombatManager` rules. When an affordable ability has no target in range, the button stays active so the player can arm it and inspect the board; `CombatHud` hands the picked cell to `CombatManager`, reports the specific refusal on the hover readout (out of range, wrong side, or blocked line of sight), and leaves resources unspent. When projected 3D-to-2D combat sprites overlapped cells behind their feet, pointer picking checked the floor tile for valid targets first and fell back to the frontmost visible sprite body rectangle so clicking either the tile or the character selects the right target across all four camera yaws.
+I designed the Combat HUD (using Macie's blueprint and artwork). In play, it became apparent that it was really difficult to distinguish between enemies and friends. It was also difficult to visualize the range that you could move within, as well as what combatants were within range of your selected attack. My solution to both issues discovered through playtesting was to selectively illuminate valid squares, in different shades. Now movement illuminates blue, and attackable illuminates orange. This is a perfect example of Nielsen's visibility of system status. 
 
-To keep button faces clean at 640×480, I placed only the name and use pips on the button and moved numeric rules into `GameTooltip`. Because Godot offers no clean API to dismiss an open tooltip without disturbing hover or focus, `GameTooltip` runs a 0.1-second refresh callable in `PROCESS_MODE_ALWAYS` so live figures update under a stationary pointer. When party rosters expanded past two abilities, the horizontal bar pushed the Actions panel into Unit Info; I replaced it with a wrapping flow container, added explicit wrap-around focus neighbors, and gated focus grabs on `InputController.is_pad_driving()` so keyboard/mouse players never trigger an ability by pressing Space or Enter on a focused button, while pad players pass focus to the grid on arm and return it on cancel or disarm. In exploration, `ExplorationHudLayout` places the `EncounterGuidance` checklist away from projected character bounds and `PartyHud`, checking off tutorial tasks with existing combat-sheet icons.
+Tooltips were another design decision worth talking about. Presenting information in tooltips was chosen instead of having it part of the UI. This decision was made so that the UI remained cleaner, while still offering up all necessary information.
 
-These choices apply Nielsen's visibility of system status, error prevention, and recognition over recall. Automated contracts verify refused attacks, four-yaw body picking, focus handoff, and three-to-five-ability layouts. To finish Mastery, I still need to observe an unfamiliar player, revise a real usability issue from that session, and re-run the same task.
+The tutorial is also in engine, which keeps it seamless, this is better that a tutorial that just reads like documetation. The player originally was allowed to move from the start, but has since been restricted to completing the full intro tutorial before they can even move a step, which makes for a better gameplay experience.
 
-My contribution was `AbilityButton`, `CombatHud` targeting and hover readouts, `GameTooltip` live refresh, `AbilityBar` wrapping and gamepad focus routing, sprite-body pointer picking, `ExplorationHudLayout`, the `EncounterGuidance` checklist UI, and their contracts. Vijit supplied `CombatManager` rules, `why_not()`, `targets_for()`, `DialogueRunner`, and `menus.tscn`. Dominic fixed dialogue spacing (`#127`) and implemented `TurnOrderBar` name truncation (`6903128`). Macie supplied UI art. Git records Gemini CLI on HUD API integration and focus routing, Claude on the flow-layout revision, and Codex on tooltips, sprite-body pointer picking, and exploration panel layout/checklist icons.
 
-Evidence
 
-- [AbilityButton eligibility, use pips, and refresh callable](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/ui/hud/ability_button.gd#L39-L76)
-- [CombatHud sprite-body fallback picking](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/ui/hud/combat_hud.gd#L253-L295) and [GameTooltip live refresh](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/ui/tooltip/game_tooltip.gd#L27-L103)
-- [ExplorationHudLayout](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/levels/exploration_hud_layout.gd#L1-L38) and [EncounterGuidance checklist UI](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/levels/encounter_guidance.gd#L42-L98)
-- [Combat HUD contract for focus handoff](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/ui/tests/combat_hud_contract.gd#L369-L460) and [invalid target followed by a valid attack](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/ui/tests/combat_hud_contract.gd#L545-L630)
-- [Layout contract for wider loadouts](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/ui/tests/layout_contract.gd#L366-L420) and [flow container revision](https://github.com/TicTakKing/ECS179_Group_Project/commit/6d0ce5769b99c4de5908ebcfd25ed846608f7292)
-- [HUD API integration](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f7d14110fb1a2a96179fc7607da8ac0cd2), [focus routing](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806bec6fca7f4cbce748ba19d49011dca8fa), [tooltip work](https://github.com/TicTakKing/ECS179_Group_Project/commit/550db116c0f458b7910d177de13ed5d16ac96298), [sprite-body picking](https://github.com/TicTakKing/ECS179_Group_Project/commit/18457a0ab68b6830e3e1b47ee6fc79b5d908ad7e), [HUD panel placement](https://github.com/TicTakKing/ECS179_Group_Project/commit/935c01c0e7d0bdcac9e8e283cef0c5628bd05ea4), and [checklist icons](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc2bd23debd0016809d14e736e7c04a68b2)
-- [Nielsen's usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) and [course expectations for user experience](https://github.com/dr-jam/GameplayProgramming/blob/master/GameProject.md)
 
-Rubric check
 
-- Met: distinct interaction decisions covering affordability vs. target validation, live tooltip refresh, pad-only focus handoff, floor-first/body-fallback pointer picking, and non-overlapping HUD placement.
-- Met: automated contracts verify refused commands, 3–5 ability wrapping at 640×480, 4-yaw pointer picking, and focus cycles.
-- Missing: unfamiliar-player observation, an observation-driven UI change, and a repeat trial on the revised build (#80). Under the PE3 criterion, do not file as Mastered (or Developed) until #80 runs.
+##### Evidence:
 
-Gaps before filing
+Telling friends from enemies, the first thing play turned up:
 
-Run playtest #80 using the same opening dungeon and first combat encounter with an unfamiliar tester. Ask them to complete the checklist, arm an ability, try an out-of-range target, cancel to move or pick another skill, and end the turn without coaching. Log wrong clicks, recovery times, and misunderstandings (for example, distinguishing a spent action from an out-of-range target, or understanding the recruitment movement lock). Ship one targeted UI fix driven by that observation and retest with a second unfamiliar tester, recording both commit SHAs and before/after captures.
+- [`27f4268`](https://github.com/TicTakKing/ECS179_Group_Project/commit/27f4268) makes combat targets and fighter sides readable
+- [`32d1dc0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/32d1dc0) marks Estragon as the player on the battlefield, since every ally read alike
 
-Checkoff prep
+Illuminating the valid squares, in two shades:
 
-- Why can an enabled button still produce a refused attack? `AbilityButton.refresh()` checks `TooltipText.is_payable()` (action budget and remaining uses). Target legality (range, side, line of sight) is evaluated afterward when `CombatHud._on_cell_selected()` calls `CombatManager`, leaving the resource unspent.
-- Why does `GameTooltip` refresh every 0.1s instead of closing when resources change? Godot has no dismiss API for active `_make_custom_tooltip` popups; toggling visibility or mouse filter disrupts hover/focus, so `GameTooltip._recompose()` re-evaluates `refresh.call()` on a `PROCESS_MODE_ALWAYS` timer.
-- Why gate button focus on `InputController.is_pad_driving()`? A focused `Button` consumes `Space`/`Enter` (`confirm`) and arrow keys, which would fire an ability for keyboard/mouse users and block `InputController` cell stepping.
-- How does `CombatHud._fighter_cell_at_pointer()` handle tall sprites overlapping cells behind them? It checks `_input._cell_at_screen(screen)` for a legal floor target first, falling back to `IsoSprite3D.screen_body_rect()` (sorted by `artwork.z_index` and center distance) when no legal floor target was hit (`combat_hud.gd#L255-L280`).
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) tints the cells the active fighter can reach, the path a hover would walk, and the hovered cell itself, as named layers in one mesh
+- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) highlights legal attack targets when an ability is armed, read from the same checks that accept the command
 
-#### Competency claim 2: Engine Usage (Mastered)
+Tooltips instead of a busier panel:
 
-I built the engine-level boundaries separating input, projection, lighting, and screen transitions across Godot's rendering and scene systems. First, following the Observer Pattern boundary in the course reading, `InputController` is the single owner of raw `Input` events. Rather than a shared boolean flag where one caller can unlock another's hold, `InputController` tracks a reference count per named lock reason (`camera_yaw`, `unit_mover`, `dice_roll`, `floor_change`), clears transient hover and held axes on lock, requires a repress after release, and routes intents by `GameManager` state. `input_contract` verifies overlapping walk and camera-yaw locks as well as external transition locks.
+- [`550db11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/550db11) adds the combat HUD tooltips
+- [`4ece7c8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4ece7c8) wraps long refusal text and verifies the live ability tooltips
+- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f) moves the HUD onto `CombatManager`'s own APIs, so the panel never keeps a second copy of a rule
 
-Second, at a 45-degree orthographic pitch, Godot compresses vertical tile depth by cos(45). I centralized projection math in `IsoMetrics`, configured `CameraRig` at runtime without `@tool` so derived frustum values are never baked into scenes, and paired `screen_to_camera` with `camera_to_screen` so raycasting and unprojected overlays stay aligned. All 3D shaders stretch clip-space Y via `iso_clip()`. That exposed a rendering-pass defect: Godot runs `vertex()` during directional shadow-map generation with light matrices instead of camera matrices, stretching casters in the shadow map and detaching shadows from sprites. I required `IN_SHADOW_PASS` at every `iso_clip()` call site, enforced it via static shader scanning in `iso_mesh_contract`, and verified windowed before/after frames plus deliberate failure injection in `46bb22e2`. Headless `camera_contract` skips frame readback because `frame_post_draw` never renders without a window, and windowed `camera_contract` currently fails nine tile-pitch/riser checks because the newer twilight sky shader renders a gradient inside punched void cells rather than the flat color the probe expects.
+The tutorial in engine, and the movement restriction:
 
-Third, `DayNightCycle` duplicates one runtime `Environment` shared by `World` and `Combat` and updates `RenderingServer` global shader parameters (including floor-intersected fog range via `IsoMetrics.screen_to_camera`) without mutating authored resources. `TileAtlas` bakes tangent-space normals and roughness once on CPU, `ActorShadow` casts directional shadows from a `SHADOW_CASTING_SETTING_SHADOWS_ONLY` silhouette mesh through `iso_mesh.tres`, `TransitionController` owns an interruptible layer-100 input barrier across `PAUSE`, and `theme_contract` catches `detect_3d/compress_to` regressions that `project.godot` `importer_defaults` miss on pre-existing `.import` files.
+- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) holds walking until the opening recruitment is done
+- [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) reveals the route only after Estragon is selected and the party recruited
+- [`5cbb7fc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc) checks off each tutorial action with the existing UI icons as the player does it
+- [`0bbc0ab`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0bbc0ab) sizes the panel to its wrapped text after a launch showed it stretching off screen
 
-My parts were `InputController`, `IsoMetrics`, `CameraRig`, the `iso_clip()` shadow-pass fix and shader audit, `DayNightCycle`, `TileAtlas` normal/roughness baking, `ActorShadow`, `TransitionController`, and their contract suites. Vijit's `GameManager` provides state, Coen wrote the initial `GridRenderer` and `TileAtlas` shell, and Macie supplied sprite and UI art. Git records Gemini CLI assistance on `InputController`, `transition_contract`, `ActorShadow`, and `TileAtlas` relief normalization; Claude assistance on the shadow-pass fix and `camera_contract`; and Codex assistance on `DayNightCycle`, `TileAtlas` surface baking, and walk-plus-yaw input tests.
+#### Competency claim 2: Engine Usage (Developed)
+Input needs to be distributed between a number of different readers, with a number of different contexts to be managed. instead of having every component that reads input track whether or not it should be active, while contending over locks on the different sources; a single InputContrller was used to broker signals. It takes the form of a pub sub architecture, where readers only get an input signal if it lies within their specific context. This allows all contextual switches to be centralized and avoids fighting over locks.
 
-Evidence
 
-- [InputController lock ownership and suppression](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/scripts/input_controller.gd#L75-L206) and [input contract for camera lock and release](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/input_contract.gd#L567-L718)
-- [IsoMetrics projection and conversions](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/scripts/iso_metrics.gd#L10-L71) and [shader projection guard](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/shaders/iso_stretch.gdshaderinc#L14-L31)
-- [Shadow displacement diagnosis, failure injection, and windowed result](https://github.com/TicTakKing/ECS179_Group_Project/commit/46bb22e2fb24b7cf0e9cb751fb0ceca220fa0024)
-- [DayNightCycle environment and shader globals](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/scripts/day_night_cycle.gd#L39-L155) ([initial cycle commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/152571dcc93254e7816c3efc9fc7806c891194a3))
-- [TileAtlas surface baking](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/scripts/tile_atlas.gd#L73-L143) ([initial baking](https://github.com/TicTakKing/ECS179_Group_Project/commit/9b238ed8e47a2ac28a44c37c457e883f19039af5), [relief normalization](https://github.com/TicTakKing/ECS179_Group_Project/commit/ce11c82f341052175519d3b2c290fbea91cdf515)) and [ActorShadow silhouette casting](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/entities/actor_shadow.gd#L1-L45) ([commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/16e3c552ea4d6dd146e4dab30f1d169e4706d80c))
-- [Transition replacement and cleanup](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/scripts/transition_controller.gd#L121-L181), [transition contract across Pause](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/transition_contract.gd#L367-L395), and [integration commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/5fadad768eef0d124f1442514c02282af5799004)
-- [Camera test headless vs rendered checks](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/camera_contract.gd#L61-L164) and [course Observer Pattern reading](https://github.com/dr-jam/GameplayProgramming/blob/master/ObserverPattern.md)
+I pushed hard for us to go with a 3d world with 2d assets. The original game was going to be a 2d dungeon crawler, but running a 3d world with 2d assets allowed us to take advantage of the engine's graphical capabilities that aren't possible in 2d. things like shadows, normals, and relighting
 
-Rubric check
+There was a lot of debate over billboards vs sprite3d, both seemed like viable ways to represent a 2d asset in 3d space. The original character art was added using billboards, but we had to switch to Sprite3D in order to make use of animation trees. The result is significantly better because of the animation support.
 
-- Met: deliberate Godot architecture choices (named lock refcounts, non-`@tool` runtime rig setup, explicit `IN_SHADOW_PASS` guard, `RenderingServer` globals, `SHADOWS_ONLY` proxy mesh, `CanvasLayer` 100 barrier, `importer_defaults` audit).
-- Met: failure-path verification across `input_contract`, `transition_contract`, `46bb22e2`, `day_night_contract`, `tile_material_contract`, and `lighting_contract`.
-- Partly met: `camera_contract.gd` skips frame readback headless and its windowed probe currently fails 9 `tile pitch` / `riser wall` checks against `dungeon_backdrop.gdshader`'s sky gradient in void holes, so scope the rendered-alignment evidence to `46bb22e2` plus the current passing contracts.
+##### Evidence
 
-Gaps before filing
+One broker for input, rather than every reader deciding for itself:
 
-Optional if claiming current rendered 32px tile-pitch verification: update `camera_contract.gd`'s probe setup to temporarily override the backdrop gradient during void-cell measurement and re-save passing windowed frames on `origin/Logan`. Also resolve or note the three `#157` follow-ups in `SPEC.md`.
+- [`61c4522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/61c4522) makes `InputController` the only thing that reads `Input`, publishes intent rather than actions, follows `GameManager` for context, and counts lock reasons so two holders of the same name cannot unlock each other
+- [`e51c806`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806) routes the gamepad cell cursor and menu intent through the same broker
 
-Checkoff prep
+A 3D world drawn with 2D art, for the lighting it buys:
 
-- What happens when two callers lock using the same name? The count drops one at a time, keeping the reason active until the last holder releases (`input_controller.gd#L129-L153`).
-- Why pass `IN_SHADOW_PASS` at each call instead of defaulting `false`? A defaulted flag lets new shaders silently omit it and stretch casters in the shadow map (`46bb22e2`); requiring the boolean and scanning `common/shaders/` catches omissions statically.
-- Why duplicate `world_environment.environment` in `DayNightCycle._ready()`? Assigning one runtime copy to both branches keeps ambient/fog in sync while leaving `game_environment.tres` intact on disk (`day_night_cycle.gd#L39-L43`).
-- Why does `camera_contract.tscn` fail its windowed tile-pitch check on `28974a2` when it passed at `46bb22e2`? `camera_contract.gd#L117` expects a uniform flat color in punched `VOID` cells, whereas `dungeon_backdrop.gdshader` draws a twilight sky gradient.
+- [`291cf2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/291cf2e) adds shaped lighting, normals derived for the sprites, and raymarched torches
+- [`46bb22e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/46bb22e) fixes the shadow pass, where Godot runs `vertex()` with light matrices instead of camera matrices and detached every sprite's shadow from its feet
 
-#### Competency claim 3: Game Design Reasoning (Developed)
+Representing a 2D asset in 3D space:
 
-I designed the exploration flow and spatial constraints connecting the procedural dungeon to dialogue and combat. Under Salen and Zimmerman's Meaningful Play framework and the MDA model, a mechanic produces tactical meaning only if players perceive the choice, cannot bypass or softlock the core party loop accidentally, and see outcomes persist in the world.
+- [`41c177c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/41c177c) carries a frame's sheet region to the shader as a uniform, because binding an `AtlasTexture` to a `sampler2D` silently binds the whole sheet
+- [`d7f82a7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d7f82a7) treats a padded sheet as the character inside it, so feet land on the cell
+- [`5ed7306`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5ed7306) draws combat characters as projected 2D sprites instead of camera-facing billboards
+- [`7bc0e95`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7bc0e95) clips those sprites behind foreground walls
 
-Three design problems appeared once Alex's generated dungeons and Vijit's recruitment trees met live movement. First, a solo Hero walking straight past nearby NPCs lost regular fights tuned for a party. In `WorldEntities` and `UnitMover`, I gated exploration walking (`tutorial_movement_locked`) and withheld `EncounterGuidance` floor arrows until the player selects Estragon and recruits Rook, Mira, and Vella. To prevent a softlock if a player declines a tutorial recruit, `WorldEntities` disables the combat option on opening tutorial conversations (`allow_combat = false`) and automatically disables the gate on partial layouts lacking recruits. Second, allowing clicks on any party member let allies wander independently and plug one-tile WFC corridors. I narrowed direct movement control to Estragon so `PartyFollow` trails behind one leader, and added ally yielding in `UnitMover` so followers step into the Hero's vacated cell in single-tile hallways without ever displacing Estragon onto an unintended encounter trigger.
+#### Competency claim 3: Game Design Reasoning (Mastered)
+Balancing games is hard. This game is a turn based dungeon crawler with a recruitment mechaninc. We wanted to invenctivize player to explore the dungeon before fighting the boss, but we didn't want to burden them with the need to recruit every single potential party member in order to do so. A team member ran simulations of combat between Estragon and the Boss, and confirmed that Estragon loses every time alone, and wins every time with all party members, which means that players can choose to risk fighting the boss anywhere between those two points, but aren't guaranteed a win unless they recruit every potential party member, and then play well (at least as well as our test bench combat ai).
 
-Third, to preserve legible consequences and steady pacing, `WorldEntities` keeps each encounter marker bound across defeat and Retry while removing it on victory, guarantees a baseline `slime_default()` first fight before drawing from Dominic's party-scaled `EncounterData` pool, and converts recruited NPCs into trailing followers while hostile NPCs launch fights with their matching character stats. Inside normal combat, `Battlefield` places `COVER_CELL` `(0, 2)` with walkable lanes on either side so Dominic's wall line-of-sight rule becomes a deliberate flanking choice rather than an empty grid. `world_entities_contract` verifies the gated tutorial, recruit/decline/hostile branches, Retry preservation, narrow-corridor yielding, and floor-trail routing around walls. The design limits are clear: we lack human playtests confirming players understand why walking stays locked during onboarding or view post-tutorial NPC hostility as a real tradeoff against recruiting.
 
-My individual contribution was the `WorldEntities` onboarding gate and encounter lifecycle, `UnitMover`'s leader-only constraint and corridor yielding, `EncounterGuidance` floor arrows, `Battlefield.COVER_CELL` placement, and `world_entities_contract`. Vijit wrote `DialogueRunner`, `PartyManager`, and `CombatManager`. Dominic authored `PathGrid` line-of-sight rules (`#74` / PR `#122`), `EncounterData` pools (`#97` / PR `#124`), and `PartyFollow`. Alex built the WFC dungeon generator. Git records Codex assistance across guidance, yielding, tutorial lock, encounter pool wiring, and `Battlefield` cover.
 
-Evidence
+##### Evidence
 
-- [WorldEntities tutorial lock and availability fallback](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/levels/world_entities.gd#L80-L120) and [NPC choice outcomes, pool fights, and Retry persistence](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/levels/world_entities.gd#L445-L548)
-- [UnitMover leader constraint and narrow-corridor ally yielding](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/levels/unit_mover.gd#L186-L276)
-- [EncounterGuidance floor-trail routing](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/levels/encounter_guidance.gd#L221-L249) and [Battlefield.COVER_CELL](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/combat/battlefield.gd#L32-L67)
-- [World contract: exploration handoff and hostile cleanup](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/world_entities_contract.gd#L36-L189) and [tutorial lock plus narrow-corridor yielding checks](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/world_entities_contract.gd#L229-L286)
-- Commits: [exploration handoff](https://github.com/TicTakKing/ECS179_Group_Project/commit/cb2f03c3028e9eaf4552639dba97ba5d9a37e165), [tutorial lock](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c0ada55d734a98250512279e6f50e719a5), [leader-only control](https://github.com/TicTakKing/ECS179_Group_Project/commit/d772f812dd629fe4b3e5c49dcf0e2947021ee619), [ally yielding](https://github.com/TicTakKing/ECS179_Group_Project/commit/c0cc3035ac2b92c1f62d13af7476f48542ba4250), [encounter pool wiring](https://github.com/TicTakKing/ECS179_Group_Project/commit/734bf66f9f84f3aab085c9261aa9bdeaee8dec4c), and [combat cover placement](https://github.com/TicTakKing/ECS179_Group_Project/commit/3fd0fd8bab3810adb3c4666096938450eafdd80c)
-- [Salen and Zimmerman, Rules of Play, Meaningful Play](https://sites.cc.gatech.edu/classes/AY2006/cs4455_spring/documents/sz-unit11.pdf#page=7)
+Making the choice reachable at all, which it was not before:
 
-Rubric check
+- [`cb2f03c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/cb2f03c) spawns the NPCs on the map and starts conversations from exploration clicks. Until this, a normal run could not begin a conversation, so nobody ever met the decision
+- [`a5932ac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a5932ac) has the early adventurers suggest recruiting the others
+- [`242a4be`](https://github.com/TicTakKing/ECS179_Group_Project/commit/242a4be) puts the recruitment prompt in the opening objective and fades the guidance arrows by distance
 
-- Met: firsthand design ownership clearly separated from Dominic's line-of-sight rules (`#122`), enemy AI profiles (`#124`), and boss/reinforcement rules (`#163`), and from Vijit's dialogue text.
-- Met: grounded in MDA / Meaningful Play theory, with concrete tradeoffs and failure modes (`allow_combat = false` and `_check_tutorial_availability()`).
-- Partly met: `world_entities_contract.gd` verifies recruiting Rook/Mira and fighting Vella across fixtures rather than a matched same-NPC recruit-vs-hostility comparison, and no human playtest has yet confirmed players understand the onboarding lock or see a tradeoff for hostility.
+How much the game insists:
 
-Gaps before filing
+- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) gates walking on the opening recruitment, and keeps a declined recruit on the map to talk to again
+- [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) withholds the route to the first fight until the party is assembled
 
-Run one quick human check (can share playtest `#80`) confirming players understand the opening checklist lock without coaching. Optionally add a matched same-NPC check in `world_entities_contract.gd` comparing recruit vs. fight from the same state.
+What the choice costs, measured by Dominic:
 
-Checkoff prep
-
-- How do you prevent `tutorial_movement_locked` from softlocking a player? `WorldEntities._on_cell_clicked()` passes `allow_combat = false` for `TUTORIAL_ALLIES` while locked (`world_entities.gd#L454-L459`), and `_check_tutorial_availability()` disables the lock on partial/test layouts (`world_entities.gd#L112-L119`).
-- Why restrict exploration control to Estragon and add ally yielding? Moving followers individually split the party and plugged 1-tile corridors; restricting selection keeps `PartyFollow` cohesive, while `_yielding_ally()` excludes `_party_leader` so allies never push Estragon onto an encounter (`unit_mover.gd#L213-L221`).
-- What part of line-of-sight is Dominic's vs. yours? Dominic implemented line-of-sight blocking in `PathGrid` and `AbilityData.reaches()` (PR `#122`). My terrain contribution is placing `Battlefield.COVER_CELL` at `(0, 2)` with open flanking lanes (`battlefield.gd#L33-L64`).
+- [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) records 20 simulated boss fights each way: a lone Estragon lost all 20, the full party won all 20
+- [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163) is the boss calling whoever you left behind, or five backups if you recruited everyone
 
 #### Competency claim 4: Interaction Loops (Developed)
+Combat is turn by turn based, based on the initiative level of the character. It cycles between each, and allows you to spend a pool of points taking actions, either moving, attacking, or taking potions. It continue until all of the characters on one side are eliminated, either the enemies, resulting in a win condition, or Estragon and Allies, the loss condition. The game has a number of overlays that show the player what tiles are eligible to move to, as well as whats eligible for attacks. As characters are eliminated the turns get tighter, until you're only playing with a couple characters and turns go by quickly. Movement range shrinks as points are spent, and eligible targets change as they go out of range.
 
-I built the player-facing tactical loop across each turn: previewing options, stepping, rolling, landing impacts, and updating the board for the next decision. Before commitment, `CombatView` reads `CombatManager.reachable_cells()` and renders reachable tiles, a `Pathfinder` hover route, and—when an ability is armed—only legal attack targets from `CombatManager.targets_for()` and `can_target_cell()` (including wall-cover exclusions and AoE ground targets). After a split move, `combat_state_changed` refreshes the remaining reach layer and tracks the acting fighter when they step outside the `SAFE_EDGE_PX` camera window.
+The initiative order, the action and movement pools, potions, and the win and loss
+conditions are Vijit's `CombatManager`. What follows is the cycle built on top of it: what
+the player is shown, when it updates, and what the game does back.
 
-Because `MoveCommand` updates authoritative `actor.cell` immediately while rules stay decoupled from visuals, `CombatAnimator` queues `fighter_moved`, `ability_rolled`, and `ability_used` events in FIFO order without mutating `actor.cell` again. For player abilities, `CombatAnimator` presents the command's actual `Roll` in `DiceOverlay` under a dedicated `dice_roll` input lock and restores focus afterward, then plays the attack animation (firing impact cues on `emit_hit` or on animation completion when no cue exists, and handling boss class-visual swaps in `Character.take_form`). An epoch counter cancels queued playback cleanly on `combat_ended`, scene exit, or `undo_move()`, snapping the sprite back to authoritative `actor.cell`.
+Showing which tiles are eligible:
 
-At impact, `HitFeedback` layers three cues from the course `Juice.md` reading: a shader `hit_flash` (white on damage, green on heal), unscaled `Engine.time_scale` hitstop guarded by a generation counter and `_exit_tree()` reset, and `IsoMetrics`-projected floating numbers scaled for camera zoom. Together, the updated floor reach, remaining HP numbers, and active turn mark tell the player whether to spend remaining moves, swap targets, or retreat. `combat_view_contract`, `combat_animator_contract`, and `hit_feedback_contract` verify split moves, undo restoration, attack highlight exclusions, FIFO roll-before-impact order, overlapping hitstop, and aborted animations. This stays separate from Vijit and Dominic's `CombatManager` turn rules, dice math, and boss AI logic.
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) draws the reachable cells, the route a hover would walk, and the hovered cell itself, as named layers merged into one mesh
+- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) replaces the walk preview with legal attack targets once an ability is armed, read from the same check that accepts the command
 
-My individual contribution was `CombatView` highlights and turn framing, `CombatAnimator` queueing and `DiceOverlay` integration, `HitFeedback` layered responses, `CellStep` movement stepping, boss form-visual swapping in `Character.take_form`, and all three contract test suites. Vijit and Dominic implemented `CombatManager`, `TurnQueue`, `MoveCommand`, `AbilityCommand`, `Roll`, turn pacing (`#123`), and boss form/reinforcement rules (`#163`). Dominic also built the `DiceOverlay` widget (`ui/dice/dice_overlay.gd`), and Macie authored `CharacterVisuals` and sprite sheets. Git records Gemini CLI assistance on `HitFeedback`, Claude assistance on `CombatAnimator`, and Codex assistance on `DiceOverlay` integration, attack-target highlighting, projected combat sprites, and boss form-visual swapping.
+The ranges changing as the turn is spent:
 
-Evidence
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) re-queries the reach after every step, so the shrinking pool is on the board before the next decision. The contract pins it: 59 cells, 37 after one step, 59 again after an undo
+- [`dd92f7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dd92f7c) keeps those layers in step with the fight's own state through a pause and back
+- [`6108918`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6108918) ends the turn once the last movement point is spent
 
-- [CombatView reachable/attack layers and turn tracking](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/combat/combat_view.gd#L167-L291) ([turn framing](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/combat/combat_view.gd#L361-L426)) and [attack-target highlight commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425cca9a1c08c2102bd745d6f79ba54e75093)
-- [CombatAnimator queueing and DiceOverlay orchestration](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/combat/combat_animator.gd#L124-L145) ([playback](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/combat/combat_animator.gd#L271-L479), [animator commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/4036e70b77c67d4009b7c3303c48f329b4f66234), [roll-before-impact commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/9ab791bf36784b23f50287cb0ed0bdfed83c436e))
-- [HitFeedback flash, time, and number output](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/combat/hit_feedback.gd#L66-L165) ([commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c7782656852afa6340d67a1cae51065892f15))
-- [CellStep](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/scripts/cell_step.gd#L1-L43) and [Character.take_form visual swap](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/entities/character.gd#L169-L219) ([commit](https://github.com/TicTakKing/ECS179_Group_Project/commit/9cc5359f043fce4c276b81a726bd386598268e8d))
-- Contracts: [combat_view_contract.gd](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/combat_view_contract.gd#L195-L237) ([undo/AI checks](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/combat_view_contract.gd#L374-L459)), [combat_animator_contract.gd](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/combat_animator_contract.gd#L430-L525), and [hit_feedback_contract.gd](https://github.com/TicTakKing/ECS179_Group_Project/blob/28974a272a09784c276b81a726bd386598268e8d/group-project/common/tests/hit_feedback_contract.gd#L242-L360)
-- [Course Juice reading](https://github.com/dr-jam/GameplayProgramming/blob/master/Juice.md)
+Whose turn it is, as the roster thins:
 
-Rubric check
+- [`4cbb4f2`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4cbb4f2) gives the turn order bar Macie's markers
+- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f) moves the bar and the ability bar onto `CombatManager`'s own APIs, so neither keeps a second copy of the turn order or of what a fighter can still afford
+- [`6d0ce57`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6d0ce57) wraps the ability bar so a third ability does not push the panel off screen
 
-- Met: complete repeated player-action and game-response presentation loop.
-- Met: verified split moves, undo recovery, wall-cover attack highlights, roll-before-impact focus/pause handling, overlapping hitstop cleanup, and queue aborts.
-- Met: clean ownership split between presentation and `CombatManager` rules/AI.
-- Outside this claim: Mastery calls for boss interaction design; Dominic owns boss AI/rules (`#163`) while Logan added only the `form_visual` swap hook (`9cc5359f`).
+Taking an action, and the response:
 
-Gaps before filing
-
-No missing implementation for Developed. Record one short gameplay capture showing a split move, armed attack highlight, `DiceOverlay` roll, `HitFeedback`, updated remaining reach, and AI turn camera handoff on `origin/Logan`.
-
-Checkoff prep
-
-- Why does `CombatAnimator._play_move()` tween `position` instead of calling `CellStep.start()`? `MoveCommand` already wrote authoritative `actor.cell = path[-1]` before emitting `fighter_moved`; `CombatAnimator` tweens `position` only and reconciles back to `actor.cell` if `undo_move()` changes it (`combat_animator.gd#L362-L410`).
-- How does `CombatAnimator` keep `DiceOverlay` ahead of damage without trapping input? `_on_ability_rolled` enqueues a `roll` item ahead of `ability_used`, `_play_roll()` locks `dice_roll`, releases/hides during `PAUSE`, and restores focus on completion (`combat_animator.gd#L124-L129`, `#L297-L345`).
-- What keeps overlapping hits from leaving `Engine.time_scale` below `1.0`? `HitFeedback.trigger_hitstop()` guards restoration with `_hitstop_gen` and `_exit_tree()` resets `Engine.time_scale = 1.0` (`hit_feedback.gd#L58-L103`).
-- Why does `CombatView._refresh_attack_layer()` call `CombatManager.targets_for()`? So floor highlights never disagree with `AbilityCommand` wall-cover exclusions (`combat_view.gd#L203-L224`).
-
-#### Evidence overlap and access
-
-Interaction Design owns `AbilityButton`, `CombatHud`, `GameTooltip`, `AbilityBar`, `ExplorationHudLayout`, `EncounterGuidance` checklist UI (`#L42-L98`), and `#80` playtests. Engine Usage owns `InputController`, `IsoMetrics` + `iso_stretch`, `DayNightCycle`, `TileAtlas` baking, `ActorShadow`, `TransitionController`, and `theme_contract.gd` import checks. Game Design Reasoning owns `WorldEntities`, `UnitMover` leader/yielding constraints, `EncounterGuidance` floor-trail routing (`#L221-L249`), and `Battlefield.COVER_CELL`. Interaction Loops owns `CombatView`, `CombatAnimator`, `HitFeedback`, `CellStep`, and `Character.take_form`. None reuse evidence from the 10 already-filed claims (Exercise 2, Exercise 3, `graphics_v3`, `project-lovelace`, `hydro sim`); Interaction Design upgrades Exercise 3 (Developed) using an unrelated Godot 4 project.
-
-Code evidence is pinned to `28974a2` on `origin/Logan` (PR `#150`, not yet merged to `dev` at `845fa30` or `main` at `a1f66d7`; commits `cb2f03c3`, `2c1c7782`, `6a7200f7`, `e51c806b`, `6d0ce576`, `5fadad76`, `46bb22e2`, `550db116`, `4036e70b`, and `c0cc3035` are also on `origin/dev`). The repository is currently private, so make it public or grant grader access before filing. The syllabus recommends one claim from each major domain plus one specialization; this set covers three domains with two UX claims, so confirm the mix with the instructor.
+- [`9ab791b`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9ab791b) shows the actual roll before the hit lands
+- [`2c1c778`](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c778) adds the hit flash, hitstop and floating numbers
+- [`8868c91`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8868c91) scales those numbers and their float distance with camera zoom
+- [`4036e70`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4036e70) queues the walk and the swing so a move and an attack in one resolution stop drawing on top of each other
+- [`4b5b3d6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4b5b3d6) stops a potion picking an attack animation, which had the hero turn and swing at the ally being healed
+- [`71625c1`](https://github.com/TicTakKing/ECS179_Group_Project/commit/71625c1) recovers from a stalled attack animation so one bad frame cannot block every later turn
 
 ## Coen King
 
