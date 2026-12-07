@@ -599,16 +599,32 @@ func _check_fixture_batch(renderer: GridRenderer, mat: ShaderMaterial) -> void:
 	var geometry := fixtures.mesh.surface_get_arrays(0)
 	var positions: PackedVector3Array = geometry[Mesh.ARRAY_VERTEX]
 	var colors: PackedColorArray = geometry[Mesh.ARRAY_COLOR]
+	var normals: PackedVector3Array = geometry[Mesh.ARRAY_NORMAL]
 	var lights: Array[Vector4] = mat.get_shader_parameter(&"torch_pos_radius")
+	var mounts: Array[Vector2i] = ShaderLighting.default_torches_for(renderer.model)["mount_directions"]
 	for i in int(mat.get_shader_parameter(&"torch_count")):
 		var light := lights[i]
 		var source := Vector3(light.x, light.y, light.z)
-		var found := false
+		var mount := mounts[i]
+		var facing := Vector3.BACK if mount == Vector2i.ZERO else Vector3(mount.x, 0.0, mount.y)
+		var front := false
+		var rear := false
+		var outline := false
+		var pixel_steps := true
 		for j in positions.size():
-			if colors[j].a > 0.9 and positions[j].distance_to(source) < 0.23:
-				found = true
-				break
-		_expect(found, "shader light %d has an emissive 3D flame at its source" % i)
+			var offset := positions[j] - source
+			if colors[j].a <= 0.9 or offset.length() >= 0.3:
+				continue
+			var depth := offset.dot(facing)
+			front = front or (is_equal_approx(depth, TorchFixture.DEPTH * 0.5)
+				and normals[j].dot(facing) > 0.99)
+			rear = rear or (is_equal_approx(depth, -TorchFixture.DEPTH * 0.5)
+				and normals[j].dot(facing) < -0.99)
+			outline = outline or absf(normals[j].dot(facing)) < 0.01
+			var row := offset.y / TorchFixture.PIXEL
+			pixel_steps = pixel_steps and is_equal_approx(row, roundf(row))
+		_expect(front and rear and outline and pixel_steps,
+			"shader light %d has front, back and stepped outline flame faces at its source" % i)
 
 
 func _check_torch_wall_occlusion() -> void:
