@@ -7,6 +7,6 @@
 [resource]
 script = ExtResource("1_def")
 id = &"slime"
-display_name = "Slime"
+display_name = "Monster"
 visual = ExtResource("3_1v86l")
 stats = ExtResource("2_stats")
