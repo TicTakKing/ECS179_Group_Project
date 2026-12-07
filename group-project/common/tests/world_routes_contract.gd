@@ -2,7 +2,10 @@ extends Node
 
 const MAIN := preload("res://common/scenes/main.tscn")
 const NPC_CELL := Vector2i(2, 0)
-const BOSS_CELL := Vector2i(5, 0)
+## Far enough down the corridor that the hero can cross Mira before the boss notices them:
+## aggro is line of sight at `WorldEntities.aggro_range` now, not the boss's own cell (#182).
+const BOSS_CELL := Vector2i(12, 0)
+const WALK_TO := Vector2i(11, 0)
 
 var _failures := 0
 
@@ -53,13 +56,18 @@ func _run() -> void:
 	)
 	var encounters: Array[Dictionary] = []
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: encounters.append(payload))
+	var world_entities := world.get_node("WorldEntities")
+	var aggro: int = world_entities.aggro_range
+	_expect(tiles.model.occupant_at(BOSS_CELL) == world_entities._boss,
+		"the boss stands on the occupancy model instead of being walked through")
 	input.cell_selected.emit(hero.cell)
-	input.cell_selected.emit(BOSS_CELL)
+	input.cell_selected.emit(WALK_TO)
 	await mover.move_finished
-	_expect(steps.has(NPC_CELL) and hero.cell == BOSS_CELL,
-		"the hero crosses Mira's cell through the one-cell corridor")
+	_expect(steps.has(NPC_CELL), "the hero crosses Mira's cell through the one-cell corridor")
+	_expect(hero.cell == BOSS_CELL - Vector2i(aggro, 0),
+		"the walk stops the step the boss has line of sight on the hero")
 	_expect(encounters.size() == 1 and encounters[0].get("is_boss", false)
-		and GameManager.is_state(GameManager.State.COMBAT), "entering the boss cell starts combat")
+		and GameManager.is_state(GameManager.State.COMBAT), "the boss seeing the hero starts combat")
 	print("World routes contract: %d failures" % _failures)
 	get_tree().quit(1 if _failures else 0)
 

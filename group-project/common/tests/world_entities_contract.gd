@@ -21,6 +21,16 @@ func run() -> void:
 	var input := main.get_node("InputController") as InputController
 	var mover := world.get_node("UnitMover") as UnitMover
 	var world_entities := world.get_node("WorldEntities")
+	# Pin the aggro trigger to adjacency for this suite (#182, #184). Two constraints meet
+	# here: the fixtures below are open rooms a few cells wide, so the shipped `aggro_range`
+	# of 5 pulls a fight part-way through walks these checks need to finish; and #184 now
+	# stands every hostile on its own cell, so the hero can no longer finish a walk *onto* a
+	# trigger and the old exact-cell click would wait forever. Range 1 with no chaining lets
+	# a check start one fight on purpose by walking beside one hostile. Aggro's real ranges
+	# and its chaining are covered by `tests/test_ai_runner.gd` and
+	# `common/tests/world_routes_contract.gd`.
+	world_entities.aggro_range = 1
+	world_entities.join_range = 0
 	var tiles := world.get_node("TileController") as TileController
 	var hero := world.get_node("Characters/Hero") as ExplorationCharacter
 	var party_follow := world.get_node("PartyFollow") as PartyFollow
@@ -53,7 +63,10 @@ func run() -> void:
 	var rig := world.get_node("CameraRig") as CameraRig
 	var original_yaw := rig.yaw_steps
 	var original_zoom := rig.zoom
-	input.camera_zoom_requested.emit(-1)
+	# Zoom in, not out: #199 locks the zoom-out direction at the default during play, so a
+	# zoom-out request at the default zoom is refused and never emits `zoom_changed`. The
+	# checklist item this ticks is "scroll to zoom", which either direction satisfies.
+	input.camera_zoom_requested.emit(1)
 	input.camera_rotate_requested.emit(1)
 	await rig.yaw_landed
 	await get_tree().process_frame
@@ -204,7 +217,9 @@ func run() -> void:
 			data.walkable_cells.append(Vector2i(x, y))
 	data.player_spawn = Vector2i(1, 1)
 	data.npc_spawns = [{"id": &"mira", "cell": Vector2i(2, 0)}, {"id": &"vella", "cell": Vector2i(5, 0)}]
-	data.encounter_cells = [Vector2i(4, 1), Vector2i(6, 1)]
+	# (4, 0) rather than (4, 1): the leader-only walk below crosses row 1, and an encounter
+	# there sits one cell off that path, which now pulls a fight mid-walk.
+	data.encounter_cells = [Vector2i(4, 0), Vector2i(6, 1)]
 	data.boss_cell = Vector2i(7, 1)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
@@ -217,9 +232,12 @@ func run() -> void:
 	var fight_label := world_entities._labels[world_entities._encounters[data.encounter_cells[0]]] as Label
 	for cell in data.encounter_cells:
 		_check_class_art(world_entities._encounters[cell], "m_enemy")
-		_expect(not tiles.model.is_occupied(cell), "regular encounter art leaves its trigger walkable")
+		# #184 puts every hostile on the occupancy model, so the party stops walking through
+		# them. The trigger cell is the hostile standing on it, which is the opposite of what
+		# this check asked for before the roster existed.
+		_expect(tiles.model.is_occupied(cell), "a regular encounter stands on its own trigger cell")
 	_check_class_art(world_entities._boss, "m_enemy")
-	_expect(not tiles.model.is_occupied(data.boss_cell), "boss art leaves its trigger walkable")
+	_expect(tiles.model.is_occupied(data.boss_cell), "the boss stands on its own trigger cell")
 	_expect(world_entities._labels[hero].text == "%s (You)" % hero_name and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
 	await _check_leader_only_input(mover, hero, party_follow.followers)
@@ -246,7 +264,7 @@ func run() -> void:
 	_click(input, Vector2i(4, 1))
 	await mover.move_finished
 	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(4, 1),
-		"the route stops when the hero steps on an encounter")
+		"the route stops when the hero steps within sight of an encounter")
 	_expect(_fights.size() == 2 and _fights[1] == EncounterData.slime_default().to_dict(),
 		"the first regular fight is the original single Slime even after an NPC fight")
 	_expect(not guidance.visible and not ground.visible, "the exploration trail hides during combat")
@@ -262,9 +280,10 @@ func run() -> void:
 		"winning while a recruit is missing does not reveal locked route arrows")
 
 	_click(input, hero.cell)
-	_click(input, data.encounter_cells[1])
+	# Beside the hostile, not onto it: #184 stands it on its own cell.
+	_click(input, Vector2i(5, 1))
 	await mover.move_finished
-	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == data.encounter_cells[1],
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == Vector2i(5, 1),
 		"a second ordinary encounter starts through movement")
 	var enemy_types := {}
 	if _fights.size() == 4:
@@ -278,10 +297,10 @@ func run() -> void:
 	await get_tree().process_frame
 
 	_click(input, hero.cell)
-	_click(input, data.boss_cell)
+	_click(input, Vector2i(7, 2))
 	await mover.move_finished
 	_expect(_fights.size() == 5 and _fights[-1].get("is_boss", false),
-		"stepping onto the boss cell starts a boss encounter")
+		"walking within sight of the boss starts a boss encounter")
 	combat._finish(true, true)
 	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")
 	print("World entities contract: %d failures" % _failures)
