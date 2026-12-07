@@ -94,9 +94,11 @@ void lighting_eval_torch_surface(
 	vec3 start_pos = w_pos + geometric_normal * 0.08;
 	bool has_grid = grid_rect.z > 0.0 && grid_rect.w > 0.0;
 	vec2 start_uv = has_grid ? (start_pos.xz - grid_rect.xy) / grid_rect.zw : vec2(0.0);
-	vec2 tex_size = vec2(textureSize(occluder_tex, 0));
-	vec2 frag_texel = floor(start_uv * tex_size);
-	bool skip_self_cell = geometric_normal.y > 0.5 && w_pos.y > 0.85;
+	// A wall's top face stands level with every occluder, since WALL is the only blocking
+	// terrain and is one cell tall, so nothing on the grid plane can shadow it. Marching the
+	// floor-plane occluder texture from up there samples the wall's own neighbours instead,
+	// and binary visibility snaps along texel boundaries into jagged patches of light.
+	bool above_occluders = geometric_normal.y > 0.5 && w_pos.y > 0.85;
 	int steps = (march_quality >= 2) ? 16 : ((march_quality == 1) ? 6 : 0);
 
 	for (int i = 0; i < MAX_TORCHES; i++) {
@@ -121,7 +123,7 @@ void lighting_eval_torch_surface(
 
 		float vis = 1.0;
 		float unoccluded_steps = 1.0;
-		if (steps > 0 && has_grid) {
+		if (steps > 0 && has_grid && !above_occluders) {
 			vec2 torch_uv = (pos_rad.xz - grid_rect.xy) / grid_rect.zw;
 			vec2 ray_step = (torch_uv - start_uv) / float(steps + 1);
 			int clear_count = 0;
@@ -131,10 +133,6 @@ void lighting_eval_torch_surface(
 				}
 				vec2 sample_uv = start_uv + ray_step * float(s);
 				if (sample_uv.x < 0.0 || sample_uv.x > 1.0 || sample_uv.y < 0.0 || sample_uv.y > 1.0) {
-					clear_count++;
-					continue;
-				}
-				if (skip_self_cell && floor(sample_uv * tex_size) == frag_texel) {
 					clear_count++;
 					continue;
 				}
