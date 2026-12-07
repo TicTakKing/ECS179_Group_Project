@@ -152,7 +152,7 @@ func _update_editor_preview() -> void:
 	# upward from its offset, so the y offset is measured from the frame's bottom edge.
 	var frame_px := frame_size_px()
 	var body := body_px if body_px.has_area() else Rect2i(Vector2i.ZERO, frame_px)
-	var wanted_offset := Vector2(-(body.position.x + body.size.x * 0.5), body.end.y - frame_px.y - 15)
+	var wanted_offset := Vector2(-(body.position.x + body.size.x * 0.5), body.end.y - frame_px.y - 30)
 	if _preview.offset != wanted_offset:
 		_preview.offset = wanted_offset
 
