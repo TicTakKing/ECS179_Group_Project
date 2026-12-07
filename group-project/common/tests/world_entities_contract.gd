@@ -100,9 +100,17 @@ func run() -> void:
 	dialogue.choose(1)
 	dialogue.advance()
 	dialogue.choose(1)
-	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
-		and world_entities._npcs.has(Vector2i(11, 6)) and _fights.is_empty(),
-		"declining a tutorial recruit keeps their conversation available")
+	_expect(GameManager.is_state(GameManager.State.COMBAT) and _fights.size() == 1,
+		"turning a tutorial recruit down is a real choice, so it starts a fight with them")
+	# Leave that fight unresolved, so Rook stays on the map to recruit below
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(world_entities._npcs.has(Vector2i(11, 6)) and world_entities._met.has(&"rook")
+		and guidance._checklist[1] and not guidance._checklist[2],
+		"meeting Rook checks his row whatever was chosen, and an unfinished fight keeps him on the map")
+	# The counts below start from the first fight after the tutorial
+	_fights.clear()
 	_click(input, Vector2i(11, 6))
 	dialogue.choose_recruit()
 	_expect(PartyManager.members.size() == 2, "recruitment adds Rook to the party")

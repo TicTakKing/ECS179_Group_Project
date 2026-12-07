@@ -53,9 +53,9 @@ func _ready() -> void:
 	_waiting_icon.region = TurnOrderBar.WAITING_REGION
 	var steps := [
 		"Select %s (You)." % PartyManager.HERO.display_name,
-		"Talk to Rook and recruit him.",
-		"Talk to Mira and recruit her.",
-		"Talk to Vella and recruit her.",
+		"Talk to Rook.",
+		"Talk to Mira.",
+		"Talk to Vella.",
 		"Press Q or E to rotate.",
 		"Scroll to zoom.",
 	]
