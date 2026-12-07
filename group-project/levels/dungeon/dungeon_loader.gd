@@ -135,20 +135,38 @@ func _finish_generation() -> void:
 
 
 func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
-	var bounds := Rect2i(Vector2i.ZERO, output.get_size())
+	var size := output.get_size()
+	if size.x <= 0 or size.y <= 0:
+		return null
+	var image := output
+	if image.get_format() != Image.FORMAT_RGBAF:
+		image = output.duplicate() as Image
+		image.convert(Image.FORMAT_RGBAF)
+	var pixels := image.get_data().to_color_array()
+	var regions := _unify_regions(pixels, size, palette[0])
+	var shifts := _mark_shifts(regions, size)
+
+	var bounds := Rect2i(Vector2i.ZERO, size * 2)
 	var floor_cells: Array[Vector2i] = []
 	var door_candidates: Array[Vector2i] = []
 	var remaining: Dictionary[Vector2i, bool] = {}
-	# WFC wraps when matching patterns, but exploration uses a bounded grid.
-	for y in bounds.size.y:
-		for x in bounds.size.x:
-			var cell := Vector2i(x, y)
-			var color := output.get_pixel(x, y)
-			if color.is_equal_approx(palette[0]) or color.is_equal_approx(palette[3]):
-				floor_cells.append(cell)
-				remaining[cell] = true
-			elif color.is_equal_approx(palette[2]):
-				door_candidates.append(cell)
+	# WFC wraps when matching patterns; shift boundary-touching regions before building a bounded grid.
+	for i in pixels.size():
+		var color := pixels[i]
+		var is_floor := color.is_equal_approx(palette[0]) or color.is_equal_approx(palette[3])
+		var is_door := not is_floor and color.is_equal_approx(palette[2])
+		if not is_floor and not is_door:
+			continue
+		var head := regions.find(i)
+		var x_offset := size.x if (shifts[head] & 1) == 1 else 0
+		var y_offset := size.y if (shifts[head] & 2) == 2 else 0
+		@warning_ignore("integer_division")
+		var cell := Vector2i((i % size.x) + x_offset, (i / size.x) + y_offset)
+		if is_floor:
+			floor_cells.append(cell)
+			remaining[cell] = true
+		else:
+			door_candidates.append(cell)
 	if floor_cells.is_empty():
 		return null
 	var doorways := _open_connecting_doors(floor_cells, remaining, door_candidates, bounds.size)
@@ -174,6 +192,88 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 
 	_place_encounters(data, _generating_second_floor)
 	return data
+
+
+static func _unify_regions(pixels: PackedColorArray, size: Vector2i, ext_path_color: Color) -> DisjointSet:
+	var width := size.x
+	var area := width * size.y
+	var regions := DisjointSet.new(area)
+	for i in area:
+		var left_edge := (i % width == 0)
+		var right_edge := (i % width == width - 1)
+		var lower_edge := (i + width >= area)
+		if not right_edge:
+			_merge_on_matching_pair(regions, i, i + 1, ext_path_color, pixels[i], pixels[i + 1])
+		elif not lower_edge:
+			_merge_along_edge(regions, pixels, i, i + width, i + 1 - width, i + 1, ext_path_color)
+
+		if not lower_edge:
+			_merge_on_matching_pair(regions, i, i + width, ext_path_color, pixels[i], pixels[i + width])
+		elif not right_edge:
+			_merge_along_edge(regions, pixels, i, i + 1, i + width - area, i + width + 1 - area, ext_path_color)
+
+		if not lower_edge and not right_edge:
+			_merge_on_matching_pair(regions, i, i + width + 1, ext_path_color, pixels[i], pixels[i + width + 1])
+
+		if not lower_edge and not left_edge:
+			_merge_on_matching_pair(regions, i, i + width - 1, ext_path_color, pixels[i], pixels[i + width - 1])
+	return regions
+
+
+static func _merge_on_matching_pair(
+	regions: DisjointSet, u: int, v: int, c1: Color, c2: Color, c3: Color
+) -> void:
+	var p := c1.is_equal_approx(c2)
+	var q := c2.is_equal_approx(c3)
+	var r := c3.is_equal_approx(c1)
+	if (p or q or r) and not (p and q):
+		regions.union(u, v)
+
+
+static func _merge_along_edge(
+	regions: DisjointSet, pixels: PackedColorArray,
+	u1: int, v1: int, u2: int, v2: int, c: Color
+) -> void:
+	var p := pixels[u1].is_equal_approx(c)
+	var q := pixels[v1].is_equal_approx(c)
+	var r := pixels[u2].is_equal_approx(c)
+	var s := pixels[v2].is_equal_approx(c)
+	if (p and q) and not (r and s):
+		regions.union(u1, v1)
+	elif (r and s) and not (p and q):
+		regions.union(u2, v2)
+
+
+static func _mark_shifts(regions: DisjointSet, size: Vector2i) -> PackedByteArray:
+	var width := size.x
+	var height := size.y
+	var area := width * height
+	var shifts := PackedByteArray()
+	shifts.resize(area)
+	shifts.fill(0)
+
+	for y in height:
+		shifts[regions.find(width * y)] |= 1
+		shifts[regions.find(width - 1 + width * y)] |= 4
+	for x in width:
+		shifts[regions.find(x)] |= 2
+		shifts[regions.find(x + area - width)] |= 8
+
+	for i in range(area - 2, -1, -1):
+		var head := regions.find(i)
+		if i + width < area:
+			var below := shifts[regions.find(i + width)]
+			if (shifts[head] & 10) == 0:
+				shifts[head] |= below & 10
+			if (shifts[head] & 5) == 0:
+				shifts[head] |= below & 5
+		if i % width < width - 1:
+			var right := shifts[regions.find(i + 1)]
+			if (shifts[head] & 10) == 0:
+				shifts[head] |= right & 10
+			if (shifts[head] & 5) == 0:
+				shifts[head] |= right & 5
+	return shifts
 
 
 ## Use the template's marked doorways before carving any additional corridors. Each opened

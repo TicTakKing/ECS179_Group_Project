@@ -16,6 +16,7 @@ func _run() -> void:
 	)
 	_check_disconnected_fixture()
 	_check_marked_doorways()
+	_check_boundary_shift()
 	var default_floor := await _check_shipped_world(11)
 	var other_floor := await _check_shipped_world(1)
 	_expect(default_floor != other_floor, "different seeds produce different floors")
@@ -29,14 +30,14 @@ func _run() -> void:
 
 
 func _check_disconnected_fixture() -> void:
-	var image := Image.create_empty(9, 2, false, Image.FORMAT_RGBAF)
+	var image := Image.create_empty(11, 4, false, Image.FORMAT_RGBAF)
 	image.fill(Color.BLACK)
 	var original: Array[Vector2i] = [
-		Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1),
-		Vector2i(7, 0), Vector2i(8, 0), Vector2i(7, 1), Vector2i(8, 1),
+		Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2),
+		Vector2i(8, 1), Vector2i(9, 1), Vector2i(8, 2), Vector2i(9, 2),
 	]
 	for cell in original:
-		image.set_pixelv(cell, Color.WHITE)
+		image.set_pixelv(cell, Color.BLUE)
 	var palette := PackedColorArray([Color.WHITE, Color.BLACK, Color.RED, Color.BLUE])
 	var loader := DungeonLoader.new()
 	var data := loader._build_layout(image, palette)
@@ -44,18 +45,23 @@ func _check_disconnected_fixture() -> void:
 	_expect(data != null, "the two disconnected floor components build a playable layout")
 	if data == null:
 		return
+	var shift := image.get_size()
 	_expect(data.rooms.size() == 2 and data.walkable_cells.size() == original.size() + 5,
 		"the two original components are joined by a shortest corridor")
-	_expect(original.all(func(cell: Vector2i) -> bool: return data.walkable_cells.has(cell)),
+	_expect(original.all(func(cell: Vector2i) -> bool: return data.walkable_cells.has(cell + shift)),
 		"corridor construction preserves every original floor cell")
 	_check_layout(data, image.get_size())
 
 
 func _check_marked_doorways() -> void:
-	var image := Image.create_empty(5, 2, false, Image.FORMAT_RGBAF)
-	image.fill(Color.WHITE)
-	var upper_door := Vector2i(2, 0)
-	var lower_door := Vector2i(2, 1)
+	var image := Image.create_empty(7, 4, false, Image.FORMAT_RGBAF)
+	image.fill(Color.BLACK)
+	for y in range(1, 3):
+		for x in [1, 2, 4, 5]:
+			image.set_pixel(x, y, Color.BLUE)
+	var shift := image.get_size()
+	var upper_door := Vector2i(3, 1)
+	var lower_door := Vector2i(3, 2)
 	image.set_pixelv(upper_door, Color.RED)
 	image.set_pixelv(lower_door, Color.RED)
 	var palette := PackedColorArray([Color.WHITE, Color.BLACK, Color.RED, Color.BLUE])
@@ -66,7 +72,9 @@ func _check_marked_doorways() -> void:
 	_expect(data != null and repeat != null, "marked doorways create a playable layout")
 	if data == null or repeat == null:
 		return
-	_expect(data.walkable_cells.has(upper_door) != data.walkable_cells.has(lower_door),
+	var shifted_upper := upper_door + shift
+	var shifted_lower := lower_door + shift
+	_expect(data.walkable_cells.has(shifted_upper) != data.walkable_cells.has(shifted_lower),
 		"one marked edge doorway connects the regions without opening a redundant door")
 	_expect(data.walkable_cells.size() == 9 and data.rooms.size() == 1,
 		"the doorway joins both regions before corridor repair")
@@ -77,6 +85,48 @@ func _check_marked_doorways() -> void:
 		_expect(data.doorways[cell] == Vector2i.RIGHT and data.walkable_cells.has(cell),
 			"the doorway records its east/west passage axis and stays walkable")
 	_check_layout(data, image.get_size())
+
+
+func _check_boundary_shift() -> void:
+	var palette := PackedColorArray([Color.WHITE, Color.BLACK, Color.RED, Color.BLUE])
+	var loader := DungeonLoader.new()
+
+	# Horizontal seam wrap on a rectangular (width > height) output.
+	var wide := Image.create_empty(7, 3, false, Image.FORMAT_RGBAF)
+	wide.fill(Color.BLACK)
+	var wide_cells: Array[Vector2i] = [
+		Vector2i(0, 1), Vector2i(0, 2),
+		Vector2i(5, 1), Vector2i(6, 1), Vector2i(6, 2),
+		Vector2i(2, 0), Vector2i(2, 1), Vector2i(3, 0),
+	]
+	for cell in wide_cells:
+		wide.set_pixelv(cell, Color.BLUE)
+	var wide_data := loader._build_layout(wide, palette)
+	_expect(wide_data != null and wide_data.rooms.size() == 2
+		and wide_data.walkable_cells.has(Vector2i(7, 1))
+		and wide_data.walkable_cells.has(Vector2i(6, 1)),
+		"rectangular wide output shifts left-edge cells to rejoin right-edge room")
+	if wide_data != null:
+		_check_layout(wide_data, wide.get_size())
+
+	# Vertical seam wrap on a rectangular (height > width) output.
+	var tall := Image.create_empty(3, 7, false, Image.FORMAT_RGBAF)
+	tall.fill(Color.BLACK)
+	var tall_cells: Array[Vector2i] = [
+		Vector2i(1, 0), Vector2i(2, 0),
+		Vector2i(1, 5), Vector2i(1, 6), Vector2i(2, 6),
+		Vector2i(0, 2), Vector2i(1, 2), Vector2i(0, 3),
+	]
+	for cell in tall_cells:
+		tall.set_pixelv(cell, Color.BLUE)
+	var tall_data := loader._build_layout(tall, palette)
+	_expect(tall_data != null and tall_data.rooms.size() == 2
+		and tall_data.walkable_cells.has(Vector2i(1, 7))
+		and tall_data.walkable_cells.has(Vector2i(1, 6)),
+		"rectangular tall output shifts top-edge cells to rejoin bottom-edge room")
+	if tall_data != null:
+		_check_layout(tall_data, tall.get_size())
+	loader.free()
 
 
 func _check_random_launch() -> int:
@@ -130,13 +180,18 @@ func _check_shipped_world(seed_override: int) -> Array[Vector2i]:
 	if data == null:
 		main.queue_free()
 		return []
-	_check_layout(data, Vector2i(loader.map_width, loader.map_height))
+	var template_size := Vector2i(loader.map_width, loader.map_height)
+	_check_layout(data, template_size)
+	_check_shifted_footprint(data, template_size)
 	var palette := loader.color_palette.duplicate() as Image
 	palette.convert(Image.FORMAT_RGBAF)
 	var marked_door_color := palette.get_data().to_color_array()[2]
-	_expect(not outputs.is_empty() and outputs[0] != null and data.walkable_cells.any(
-		func(cell: Vector2i) -> bool: return outputs[0].get_pixelv(cell).is_equal_approx(marked_door_color)
-	), "the shipped template opens a marked doorway")
+	var output_size := outputs[0].get_size() if not outputs.is_empty() and outputs[0] != null else Vector2i.ZERO
+	_expect(output_size == template_size and not data.doorways.is_empty() and data.doorways.keys().all(
+		func(cell: Vector2i) -> bool:
+			var wrapped := Vector2i(cell.x % output_size.x, cell.y % output_size.y)
+			return data.walkable_cells.has(cell) and outputs[0].get_pixelv(wrapped).is_equal_approx(marked_door_color)
+	), "the shipped template opens marked doorways aligned with the shifted layout")
 
 	var tiles := main.get_node("World/TileController") as TileController
 	_check_doorway_art(tiles, data)
@@ -284,7 +339,9 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		and rig.bounds == tiles.model.rect and rig.follow_target() == hero
 		and not rig.focus.is_equal_approx(exit_focus),
 		"the camera follows Hero into the distinct final floor")
-	_check_layout(final_floor, Vector2i(loader.map_width, loader.map_height))
+	var template_size := Vector2i(loader.map_width, loader.map_height)
+	_check_layout(final_floor, template_size)
+	_check_shifted_footprint(final_floor, template_size)
 	_check_encounter_spacing(final_floor)
 	for target in final_floor.encounter_cells:
 		await _walk_to(main, final_floor, target, hero)
@@ -367,13 +424,13 @@ func _visible_waypoint(camera: Camera3D, grid: GridModel, path: Array[Vector2i])
 
 
 func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
-	var bounds := Rect2i(Vector2i.ZERO, dimensions)
+	var bounds := Rect2i(Vector2i.ZERO, dimensions * 2)
 	var grid := PathGrid.new(data.walkable_cells)
 	var distances := grid.steps_from([data.player_spawn], {})
 	_expect(grid.is_walkable(data.player_spawn) and distances.size() == data.walkable_cells.size(),
 		"all generated floor is reachable from its spawn with no duplicate cells")
 	_expect(data.walkable_cells.all(func(cell: Vector2i) -> bool: return bounds.has_point(cell)),
-		"all generated floor stays inside the output dimensions")
+		"all generated floor stays inside the shifted bounds")
 	var final_cell := data.exit_cell if data.exit_cell.x >= 0 else data.boss_cell
 	_expect(distances.get(final_cell, -1) == distances.values().max(),
 		"the exit or boss is at maximum reachable distance from spawn")
@@ -387,6 +444,25 @@ func _check_layout(data: DungeonData, dimensions: Vector2i) -> void:
 			seen[cell] = true
 	_expect(data.npc_spawns.size() == 3 and data.encounter_cells.size() >= 2
 		and seen.size() == markers.size(), "all generated markers are distinct and reachable")
+
+
+func _check_shifted_footprint(data: DungeonData, dimensions: Vector2i) -> void:
+	var low := data.walkable_cells[0]
+	var high := low
+	for cell in data.walkable_cells:
+		low = low.min(cell)
+		high = high.max(cell)
+	var span := high - low + Vector2i.ONE
+	var unshifted := Rect2i(Vector2i.ZERO, dimensions)
+	var has_shifted := data.walkable_cells.any(func(cell: Vector2i) -> bool:
+		return not unshifted.has_point(cell)
+	)
+	print("Seed %d footprint: origin=%s span=%s walkable=%d" % [
+		data.seed_value, low, span, data.walkable_cells.size(),
+	])
+	_expect(has_shifted, "shifted rooms extend outside the unshifted %s square" % dimensions)
+	_expect(span != dimensions and (span.x != span.y or data.walkable_cells.size() < span.x * span.y),
+		"shifted layout forms an irregular non-square footprint")
 
 
 func _check_encounter_spacing(data: DungeonData) -> void:
