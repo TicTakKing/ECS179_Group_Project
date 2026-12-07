@@ -306,6 +306,13 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	_expect(party_follow.followers.size() == 3, "all three recruits follow before traversal")
 	var roster := PartyManager.members.duplicate()
 	var recruit := party_follow.followers[0] if not party_follow.followers.is_empty() else null
+	# Where the line stood before anyone walked. A follower that never moves still sits on a
+	# distinct cell and still belongs to the roster, so the later checks cannot tell it apart
+	# from one that trailed the hero across the floor.
+	var start_cells: Array[Vector2i] = []
+	for follower: Node in party_follow.followers:
+		start_cells.append(follower.cell)
+	var checked_trail := false
 	for target in data.encounter_cells:
 		await _walk_to(main, data, target, hero)
 		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell == target,
@@ -315,10 +322,30 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		if target == data.encounter_cells[0]:
 			_expect(encounters.size() == 1 and encounters[0] == EncounterData.slime_default().to_dict(),
 				"the generated trail reaches the original single Slime as the first fight")
+			checked_trail = true
+			var moved := 0
+			var trailing := 0
+			# Followers walk a cell apart in marching order, so the last one is at most
+			# followers.size() cells back, plus a cell of slack for a walk cut short by combat.
+			var reach := party_follow.followers.size() + 1
+			for i in party_follow.followers.size():
+				var follower: Node = party_follow.followers[i]
+				if follower.cell != start_cells[i]:
+					moved += 1
+				if PathGrid.distance(follower.cell, hero.cell) <= reach:
+					trailing += 1
+			_expect(moved == party_follow.followers.size(),
+				"every recruit left its pickup cell while the hero crossed the floor (%d of %d)"
+				% [moved, party_follow.followers.size()])
+			_expect(trailing == party_follow.followers.size(),
+				"and is still within %d cells of the hero at the fight (%d of %d)"
+				% [reach, trailing, party_follow.followers.size()])
 		combat._finish(true, false)
 		await get_tree().process_frame
 		_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
 			"returning from combat restores the world camera, hero tracking, and dungeon bounds")
+
+	_expect(checked_trail, "the traversal reached the first encounter, so the trail was checked")
 
 	var loader := main.get_node("World/DungeonLoader") as DungeonLoader
 	var exit_focus := rig.focus
@@ -343,8 +370,38 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 	_check_layout(final_floor, template_size)
 	_check_shifted_footprint(final_floor, template_size)
 	_check_encounter_spacing(final_floor)
+	# Carrying over onto the new floor is not the same as still following on it: PartyFollow
+	# restarts on grid_ready, so a line that never picks the leader back up stands where the
+	# floor change left it while the hero walks away.
+	var landed_cells: Array[Vector2i] = []
+	for follower: Node in party_follow.followers:
+		landed_cells.append(follower.cell)
+	var checked_second_floor := false
 	for target in final_floor.encounter_cells:
 		await _walk_to(main, final_floor, target, hero)
+		if not checked_second_floor:
+			checked_second_floor = true
+			var moved := 0
+			var trailing := 0
+			var reach := party_follow.followers.size() + 1
+			for i in party_follow.followers.size():
+				var follower: Node = party_follow.followers[i]
+				if follower.cell != landed_cells[i]:
+					moved += 1
+				if PathGrid.distance(follower.cell, hero.cell) <= reach:
+					trailing += 1
+			var placed := ""
+			for i in party_follow.followers.size():
+				var f: Node = party_follow.followers[i]
+				placed += " [%s landed %s now %s d=%d]" % [
+					f.name, landed_cells[i], f.cell, PathGrid.distance(f.cell, hero.cell)
+				]
+			_expect(moved == party_follow.followers.size(),
+				"every recruit follows the hero on the second floor too (%d of %d moved), hero %s:%s"
+				% [moved, party_follow.followers.size(), hero.cell, placed])
+			_expect(trailing == party_follow.followers.size(),
+				"and stays within %d cells of them there (%d of %d)"
+				% [reach, trailing, party_follow.followers.size()])
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			_expect(false, "normal movement reaches the final floor encounters")
 			return

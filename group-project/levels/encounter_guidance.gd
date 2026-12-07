@@ -91,7 +91,11 @@ func update_route(
 	_exit_cell = exit_cell
 	if ground_changed:
 		_rebuild_ground()
-	var visible_checklist: Array[bool] = [] if loading else checklist
+	# Not a ternary: `[] if loading else checklist` types as a plain Array, which throws on
+	# assignment to Array[bool] every frame a floor is loading.
+	var visible_checklist: Array[bool] = checklist
+	if loading:
+		visible_checklist = []
 	if visible_checklist != _checklist:
 		_checklist = visible_checklist.duplicate()
 		_instruction_width = 0.0

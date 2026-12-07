@@ -351,13 +351,47 @@ func _install(data: DungeonData) -> void:
 	parking.erase(spawn)
 	for cell in _npcs:
 		parking.erase(cell)
-	var spaces := parking.keys()
-	var index := 0
+	# Park the party in marching order rather than on whatever cells the flood returned first.
+	# PartyFollow steps a follower into the cell the unit ahead of it just left, and takes a
+	# longer route only during a catch-up, which a walk that ends in combat never runs. A
+	# follower parked off the line takes the one step that happens to be adjacent and then
+	# drops out for the rest of the floor.
+	var ahead := spawn
+	var taken: Dictionary[Vector2i, bool] = {}
 	for follower in party_follow.followers:
 		if not is_instance_valid(follower):
 			continue
-		follower.cell = spaces[index] if index < spaces.size() else spawn
-		index += 1
+		var spot := _parking_behind(ahead, spawn, parking, taken)
+		follower.cell = spot
+		taken[spot] = true
+		ahead = spot
+
+
+## Where the next unit in the line parks: a free cell next to `ahead`, preferring the one
+## furthest from the spawn so the line trails away from the hero rather than boxing them in.
+## Falls back to the nearest cell still open, then to the spawn, as the old placement did.
+func _parking_behind(
+	ahead: Vector2i, spawn: Vector2i,
+	parking: Dictionary[Vector2i, int], taken: Dictionary[Vector2i, bool]
+) -> Vector2i:
+	var best := spawn
+	var best_steps := -1
+	for dir: Vector2i in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+		var cell := ahead + dir
+		if taken.has(cell) or not parking.has(cell):
+			continue
+		if parking[cell] > best_steps:
+			best = cell
+			best_steps = parking[cell]
+	if best_steps >= 0:
+		return best
+	for cell: Vector2i in parking:
+		if taken.has(cell):
+			continue
+		if best_steps < 0 or parking[cell] < best_steps:
+			best = cell
+			best_steps = parking[cell]
+	return best
 
 
 func _can_spawn(cell: Vector2i) -> bool:
