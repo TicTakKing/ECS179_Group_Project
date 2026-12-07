@@ -709,18 +709,19 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 
 	var used_ids_before: Dictionary = world_entities._used_enemy_ids.duplicate()
 	world_entities.join_range = 2
-	var blocked_cells_arg: Array[Vector2i] = [Vector2i(5, 0), Vector2i(3, 0), Vector2i(2, 0)]
-	var blocked_pull: Array[Dictionary] = world_entities.pull_round_joiners(blocked_cells_arg)
+	var living_cells: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
+	var occupied_cells := living_cells.duplicate()
+	occupied_cells.append(Vector2i(5, 0))
+	var blocked_pull: Array[Dictionary] = world_entities.pull_round_joiners(living_cells, occupied_cells)
 	_expect(blocked_pull.is_empty()
 		and pack_body.visible
 		and tiles.model.occupant_at(Vector2i(6, 0)) == pack_body
 		and not world_entities._joined_group.has(pack_body)
 		and not world_entities._alert_timers.has(pack_body)
 		and world_entities._used_enemy_ids == used_ids_before,
-		"multi-enemy round joiner rolls back cleanly without mutating body or occupancy when fits == false")
+		"multi-enemy round joiner leaves the pack idle when a knocked-out fighter blocks the only spill cell")
 
-	var open_cells_arg: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
-	var spilled_pull: Array[Dictionary] = world_entities.pull_round_joiners(open_cells_arg)
+	var spilled_pull: Array[Dictionary] = world_entities.pull_round_joiners(living_cells, living_cells)
 	var spilled_cells: Array[Vector2i] = []
 	for entry in spilled_pull:
 		spilled_cells.append(entry["cell"])

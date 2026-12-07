@@ -84,7 +84,9 @@ func _on_encounter_started(encounter_data: Dictionary) -> void:
 func _on_combat_round_started(_round_number: int) -> void:
 	if not _encounter_in_place or _world_entities == null or combat == null or not combat.in_place:
 		return
-	var join_entries: Array = _world_entities.pull_round_joiners(combat.fighter_cells())
+	var join_entries: Array = _world_entities.pull_round_joiners(
+		combat.fighter_cells(), combat.fighter_cells(true),
+	)
 	if not join_entries.is_empty():
 		combat.join(join_entries)
 

@@ -958,9 +958,11 @@ func begin_in_place_combat() -> void:
 
 
 ## Pulls idle hostiles within `join_range` (with clear sight) of any living fighter on round 2+
-## of an in-place fight, hiding their exploration bodies until the fight ends.
-func pull_round_joiners(fighter_cells: Array[Vector2i]) -> Array[Dictionary]:
-	if _combat_bodies.is_empty() or fighter_cells.is_empty():
+## of an in-place fight. Both living and knocked-out fighters reserve space for spawns.
+func pull_round_joiners(
+	living_cells: Array[Vector2i], occupied_cells: Array[Vector2i],
+) -> Array[Dictionary]:
+	if _combat_bodies.is_empty() or living_cells.is_empty():
 		return []
 	var idle_hostiles: Array[Dictionary] = []
 	for record in _hostiles:
@@ -973,12 +975,12 @@ func pull_round_joiners(fighter_cells: Array[Vector2i]) -> Array[Dictionary]:
 	if idle_hostiles.is_empty():
 		return []
 	var path_grid := _sight_grid()
-	var pulled := AggroQuery.find_joiners(fighter_cells, idle_hostiles, path_grid, join_range)
+	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, join_range)
 	if pulled.is_empty():
 		return []
 
 	var base_taken: Dictionary[Vector2i, bool] = {}
-	for cell in fighter_cells:
+	for cell in occupied_cells:
 		base_taken[cell] = true
 	for cell in _npcs:
 		base_taken[cell] = true

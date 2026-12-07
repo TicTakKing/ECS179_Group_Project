@@ -218,12 +218,11 @@ func turn_order() -> Array[Character]:
 	return _queue.order()
 
 
-## Every living fighter's cell, the party's first then the enemies', in spawn order. The
-## bodies of the knocked out are left out: nobody is standing there any more.
-func fighter_cells() -> Array[Vector2i]:
+## Fighter cells in spawn order. Include knocked-out fighters when reserving spawn space.
+func fighter_cells(include_knocked_out: bool = false) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	for fighter in _all_combatants():
-		if is_instance_valid(fighter) and not fighter.is_knocked_out():
+		if is_instance_valid(fighter) and (include_knocked_out or not fighter.is_knocked_out()):
 			cells.append(fighter.cell)
 	return cells
 
