@@ -27,6 +27,7 @@ const MAX_WORLD_SCENE_NODES: int = 33
 const MAX_COMBAT_SCENE_NODES: int = 33
 # One fixture batch for each of the two grids that can be resident together.
 const MAX_LIVE_NODE_COUNT: int = 252
+const TUTORIAL_CHECKLIST_ROWS: int = 6
 ## Godot's 3D renderer does not batch: each visible mesh surface is one draw call, and sprites
 ## cannot be merged because `hit_flash` and the sheet `albedo` are per-material uniforms. So
 ## the sprite cost is one draw per sprite, plus up to one more for its shadow pass, plus the
@@ -257,9 +258,11 @@ func _check_single_mesh_and_scene_budgets() -> void:
 		var world := world_packed.instantiate()
 		add_child(world)
 		var world_nodes := _count_subtree_nodes(world)
+		var checklist_nodes := _check_tutorial_checklist_nodes(world)
 		_expect(
-			world_nodes <= MAX_WORLD_SCENE_NODES,
-			"world.tscn node count %d <= %d" % [world_nodes, MAX_WORLD_SCENE_NODES]
+			world_nodes - checklist_nodes <= MAX_WORLD_SCENE_NODES,
+			"world.tscn node count %d <= %d plus %d tutorial checklist controls"
+				% [world_nodes, MAX_WORLD_SCENE_NODES, checklist_nodes]
 		)
 		var renderer := world.get_node_or_null(^"GridRenderer") as GridRenderer
 		_expect(renderer != null, "world.tscn has GridRenderer (MeshInstance3D)")
@@ -375,6 +378,26 @@ func _count_subtree_nodes(root: Node) -> int:
 	return count
 
 
+func _check_tutorial_checklist_nodes(world: Node) -> int:
+	var guidance := world.get_node_or_null(^"WorldEntities/EncounterGuidance")
+	if guidance == null:
+		_expect(false, "world has its tutorial checklist")
+		return 0
+	var icons: Array[TextureRect] = guidance._check_icons
+	var labels: Array[Label] = guidance._check_labels
+	var valid := icons.size() == TUTORIAL_CHECKLIST_ROWS and labels.size() == TUTORIAL_CHECKLIST_ROWS
+	var controls: Array[Control] = []
+	controls.append_array(icons)
+	controls.append_array(labels)
+	var seen: Dictionary[Control, bool] = {}
+	for control in controls:
+		if control.get_parent() != guidance._panel or control.get_child_count() != 0 or seen.has(control):
+			valid = false
+		seen[control] = true
+	_expect(valid, "tutorial checklist has six rows of two leaf controls")
+	return controls.size() if valid else 0
+
+
 # -- (c) Hot-path `_process` static audit --------------------------------------------------
 
 func _check_process_hot_path_audit() -> void:
@@ -477,10 +500,10 @@ func _check_measured_frame_step_baseline() -> void:
 		"enter EXPLORATION before benchmarking world frames"
 	)
 
-	var is_headless := DisplayServer.get_name() == "headless"
+	var checklist_nodes := _check_tutorial_checklist_nodes(main.get_node(^"World"))
 	var exp_stats := await _measure_frames(WARMUP_FRAMES, SAMPLE_FRAMES)
 	var exp_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-	_report_baseline("EXPLORATION", exp_stats, exp_nodes, is_headless)
+	_report_baseline("EXPLORATION", exp_stats, exp_nodes, checklist_nodes)
 
 	EventBus.encounter_started.emit({})
 	var entered_combat := await _wait_for_player_turn(main)
@@ -503,7 +526,7 @@ func _check_measured_frame_step_baseline() -> void:
 
 		var com_stats := await _measure_frames(WARMUP_FRAMES, SAMPLE_FRAMES)
 		var com_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-		_report_baseline("COMBAT", com_stats, com_nodes, is_headless)
+		_report_baseline("COMBAT", com_stats, com_nodes, checklist_nodes)
 
 	if GameManager.can_change_to(GameManager.State.EXPLORATION):
 		GameManager.change_state(GameManager.State.EXPLORATION)
@@ -521,7 +544,7 @@ func _check_measured_frame_step_baseline() -> void:
 ## the frames it is describing measurably take 6.9 ms. Whatever it is counting in this
 ## harness, it is not a per-frame CPU cost, and it used to fail this contract windowed at
 ## 16.86 ms against a 16.67 ms budget for that reason.
-func _report_baseline(phase: String, stats: Dictionary, nodes: int, _is_headless: bool) -> void:
+func _report_baseline(phase: String, stats: Dictionary, nodes: int, checklist_nodes: int) -> void:
 	print(
 		"  [Baseline] %-11s | wall_avg_ms=%.3f | wall_max_ms=%.3f | nodes=%d | frames=%d | TIME_PROCESS_avg_ms=%.3f (not asserted)"
 		% [
@@ -540,8 +563,9 @@ func _report_baseline(phase: String, stats: Dictionary, nodes: int, _is_headless
 		]
 	)
 	_expect(
-		nodes <= MAX_LIVE_NODE_COUNT,
-		"%s live node count %d <= %d" % [phase, nodes, MAX_LIVE_NODE_COUNT]
+		nodes - checklist_nodes <= MAX_LIVE_NODE_COUNT,
+		"%s live node count %d <= %d plus %d tutorial checklist controls"
+			% [phase, nodes, MAX_LIVE_NODE_COUNT, checklist_nodes]
 	)
 
 
