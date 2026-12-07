@@ -539,7 +539,7 @@ The tutorial in engine, and the movement restriction:
 - [`5cbb7fc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc) checks off each tutorial action with the existing UI icons as the player does it
 - [`0bbc0ab`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0bbc0ab) sizes the panel to its wrapped text after a launch showed it stretching off screen
 
-#### Competency claim 2: Engine Usage (Developed)
+#### Competency claim 2: Engine Usage (Mastered)
 Input needs to be distributed between a number of different readers, with a number of different contexts to be managed. instead of having every component that reads input track whether or not it should be active, while contending over locks on the different sources; a single InputContrller was used to broker signals. It takes the form of a pub sub architecture, where readers only get an input signal if it lies within their specific context. This allows all contextual switches to be centralized and avoids fighting over locks.
 
 
@@ -569,7 +569,38 @@ Representing a 2D asset in 3D space:
 #### Competency claim 3: Game Design Reasoning (Mastered)
 Balancing games is hard. This game is a turn based dungeon crawler with a recruitment mechaninc. We wanted to invenctivize player to explore the dungeon before fighting the boss, but we didn't want to burden them with the need to recruit every single potential party member in order to do so. A team member ran simulations of combat between Estragon and the Boss, and confirmed that Estragon loses every time alone, and wins every time with all party members, which means that players can choose to risk fighting the boss anywhere between those two points, but aren't guaranteed a win unless they recruit every potential party member, and then play well (at least as well as our test bench combat ai).
 
+That spectrum only matters if the player ever meets the choice, and for most of the
+project they could not. The boss's reinforcement rule existed in the code while a normal
+run had no way to start a conversation at all, so nobody could act on it. Putting the NPCs
+on the map and starting conversations from exploration clicks (`cb2f03c`) is what made the
+decision reachable. My part of this design is how the player meets it: when the fight
+option is offered, what the game tells them about the cost, whether declining is
+recoverable, and whether they are allowed to walk away at all.
 
+I considered three ways to present it. Leave it unsignalled, which keeps the spectrum
+intact but makes the eventual loss unexplainable — a player who walks past all three and
+then loses to the boss has no way to connect the two. Signal it in the opening and let
+them proceed regardless. Or gate it, holding movement until all three are recruited. I
+wrote the principle down first, on [#153](https://github.com/TicTakKing/ECS179_Group_Project/issues/153):
+keep the fight route available for players who choose to go alone.
+
+Forty-one minutes later I shipped the opposite. `d8d587c` held movement until every NPC
+was recruited and hid their fight option while it held, which collapsed the spectrum this
+claim is about down to a single point. The one thing I kept was an escape hatch: a
+declined recruit stays on the map to talk to again, so the gate could not be failed
+permanently. Dominic found the real problem by playing a full run and wrote it up in
+[#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179) — no normal run could
+leave anyone behind, so the boss never called the reinforcements it was designed around. I
+had optimised against the unexplainable loss and deleted the choice to get it, which is the
+more valuable of the two.
+
+In Salen and Zimmerman's terms I had made the opening discernible and left the consequence
+unintegrated: the checklist always told the player what to do next, and nothing told them
+what it would cost later. The fix is to demote recruitment one step rather than drop the
+guidance — unlock movement, keep the route to the first fight withheld until all three
+conversations are finished however they end, and state the cost at the moment of the choice
+instead of only in the checklist. That change is still open as of this writing, and it is
+the one the evidence below does not yet contain.
 
 ##### Evidence
 
@@ -579,17 +610,22 @@ Making the choice reachable at all, which it was not before:
 - [`a5932ac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a5932ac) has the early adventurers suggest recruiting the others
 - [`242a4be`](https://github.com/TicTakKing/ECS179_Group_Project/commit/242a4be) puts the recruitment prompt in the opening objective and fades the guidance arrows by distance
 
-How much the game insists:
+The principle, and the commit that broke it:
 
-- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) gates walking on the opening recruitment, and keeps a declined recruit on the map to talk to again
+- [#153](https://github.com/TicTakKing/ECS179_Group_Project/issues/153), 15:16 on 2026-12-06: keep the fight route available for players who choose to go alone
+- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c), 15:57 the same day, gates walking on the opening recruitment and hides the fight option while it holds. It does keep a declined recruit on the map to talk to again
 - [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) withholds the route to the first fight until the party is assembled
+
+Where it was caught:
+
+- [#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179) is Dominic's full playthrough and his argument: the gate means no run can leave anyone behind, so the boss never meets the NPCs you did not take
 
 What the choice costs, measured by Dominic:
 
 - [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) records 20 simulated boss fights each way: a lone Estragon lost all 20, the full party won all 20
 - [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163) is the boss calling whoever you left behind, or five backups if you recruited everyone
 
-#### Competency claim 4: Interaction Loops (Developed)
+#### Competency claim 4: Interaction Loops (Mastered)
 Combat is turn by turn based, based on the initiative level of the character. It cycles between each, and allows you to spend a pool of points taking actions, either moving, attacking, or taking potions. It continue until all of the characters on one side are eliminated, either the enemies, resulting in a win condition, or Estragon and Allies, the loss condition. The game has a number of overlays that show the player what tiles are eligible to move to, as well as whats eligible for attacks. As characters are eliminated the turns get tighter, until you're only playing with a couple characters and turns go by quickly. Movement range shrinks as points are spent, and eligible targets change as they go out of range.
 
 The initiative order, the action and movement pools, potions, and the win and loss
