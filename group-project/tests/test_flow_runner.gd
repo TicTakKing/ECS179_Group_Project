@@ -46,6 +46,7 @@ func run(tree: SceneTree) -> int:
 	_test_dialogue_queue()
 	_test_dialogue_files()
 	_test_character_definitions()
+	_test_music_follows_state()
 	await _test_pause_mid_fight_resumes()
 	await _test_retry_refights_same_enemy()
 	await _test_menus_follow_state()
@@ -393,6 +394,31 @@ func _test_character_definitions() -> void:
 	party.reset()
 	_check(party.members[0].id == &"hero" and party.members[0].stats == CharacterDefinition.find(&"hero").stats,
 			"the starting party comes from hero.tres")
+
+
+## Each state picks its track, a boss encounter gets the boss track, and pause / dialogue duck it.
+func _test_music_follows_state() -> void:
+	var audio := _tree.root.get_node("AudioManager")
+	var states := {
+		gm.State.MAIN_MENU: &"menu", gm.State.EXPLORATION: &"exploration", gm.State.DIALOGUE: &"exploration",
+		gm.State.COMBAT: &"combat", gm.State.VICTORY: &"victory", gm.State.GAME_OVER: &"game_over",
+	}
+	audio._on_encounter_started({})
+	for state in states:
+		_check(audio.track_for_state(state) == states[state], "%s plays %s" % [gm.State.keys()[state], states[state]])
+	for key in [&"menu", &"exploration", &"combat", &"boss", &"victory", &"game_over"]:
+		_check(ResourceLoader.exists("res://audio/music/%s.ogg" % key), "audio/music/%s.ogg is in the project" % key)
+	audio._on_encounter_started({"is_boss": true})
+	_check(audio.track_for_state(gm.State.COMBAT) == &"boss", "a boss encounter plays the boss track")
+	audio._on_encounter_started({"is_boss": false})
+	_check(audio.track_for_state(gm.State.COMBAT) == &"combat", "a regular encounter plays the combat track")
+	audio._on_state_changed(gm.State.PAUSE)
+	_check(audio.current_level_db() < 0.0, "pause ducks the music")
+	audio._on_state_changed(gm.State.DIALOGUE)
+	_check(audio.current_level_db() < 0.0 and audio.current_track() == &"exploration", "dialogue keeps exploration, ducked")
+	audio._on_state_changed(gm.State.EXPLORATION)
+	_check(is_zero_approx(audio.current_level_db()), "exploring brings the music back up")
+	audio._on_state_changed(gm.current_state)
 
 
 func _test_pause_mid_fight_resumes() -> void:
