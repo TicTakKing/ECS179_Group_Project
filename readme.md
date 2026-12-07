@@ -497,6 +497,29 @@ The tutorial is also in engine, which keeps it seamless, this is better that a t
 
 ##### Evidence:
 
+Telling friends from enemies, the first thing play turned up:
+
+- [`27f4268`](https://github.com/TicTakKing/ECS179_Group_Project/commit/27f4268) makes combat targets and fighter sides readable
+- [`32d1dc0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/32d1dc0) marks Estragon as the player on the battlefield, since every ally read alike
+
+Illuminating the valid squares, in two shades:
+
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) tints the cells the active fighter can reach, the path a hover would walk, and the hovered cell itself, as named layers in one mesh
+- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) highlights legal attack targets when an ability is armed, read from the same checks that accept the command
+
+Tooltips instead of a busier panel:
+
+- [`550db11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/550db11) adds the combat HUD tooltips
+- [`4ece7c8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4ece7c8) wraps long refusal text and verifies the live ability tooltips
+- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f) moves the HUD onto `CombatManager`'s own APIs, so the panel never keeps a second copy of a rule
+
+The tutorial in engine, and the movement restriction:
+
+- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) holds walking until the opening recruitment is done
+- [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) reveals the route only after Estragon is selected and the party recruited
+- [`5cbb7fc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc) checks off each tutorial action with the existing UI icons as the player does it
+- [`0bbc0ab`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0bbc0ab) sizes the panel to its wrapped text after a launch showed it stretching off screen
+
 #### Competency claim 2: Engine Usage (Developed)
 Input needs to be distributed between a number of different readers, with a number of different contexts to be managed. instead of having every component that reads input track whether or not it should be active, while contending over locks on the different sources; a single InputContrller was used to broker signals. It takes the form of a pub sub architecture, where readers only get an input signal if it lies within their specific context. This allows all contextual switches to be centralized and avoids fighting over locks.
 
@@ -506,16 +529,69 @@ I pushed hard for us to go with a 3d world with 2d assets. The original game was
 There was a lot of debate over billboards vs sprite3d, both seemed like viable ways to represent a 2d asset in 3d space. The original character art was added using billboards, but we had to switch to Sprite3D in order to make use of animation trees. The result is significantly better because of the animation support.
 
 ##### Evidence
+
+One broker for input, rather than every reader deciding for itself:
+
+- [`61c4522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/61c4522) makes `InputController` the only thing that reads `Input`, publishes intent rather than actions, follows `GameManager` for context, and counts lock reasons so two holders of the same name cannot unlock each other
+- [`e51c806`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806) routes the gamepad cell cursor and menu intent through the same broker
+
+A 3D world drawn with 2D art, for the lighting it buys:
+
+- [`291cf2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/291cf2e) adds shaped lighting, normals derived for the sprites, and raymarched torches
+- [`46bb22e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/46bb22e) fixes the shadow pass, where Godot runs `vertex()` with light matrices instead of camera matrices and detached every sprite's shadow from its feet
+
+Representing a 2D asset in 3D space:
+
+- [`41c177c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/41c177c) carries a frame's sheet region to the shader as a uniform, because binding an `AtlasTexture` to a `sampler2D` silently binds the whole sheet
+- [`d7f82a7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d7f82a7) treats a padded sheet as the character inside it, so feet land on the cell
+- [`5ed7306`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5ed7306) draws combat characters as projected 2D sprites instead of camera-facing billboards
+- [`7bc0e95`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7bc0e95) clips those sprites behind foreground walls
+
 #### Competency claim 3: Game Design Reasoning (Mastered)
 Balancing games is hard. This game is a turn based dungeon crawler with a recruitment mechaninc. We wanted to invenctivize player to explore the dungeon before fighting the boss, but we didn't want to burden them with the need to recruit every single potential party member in order to do so. A team member ran simulations of combat between Estragon and the Boss, and confirmed that Estragon loses every time alone, and wins every time with all party members, which means that players can choose to risk fighting the boss anywhere between those two points, but aren't guaranteed a win unless they recruit every potential party member, and then play well (at least as well as our test bench combat ai).
 
 
 
 ##### Evidence
+
+Making the choice reachable at all, which it was not before:
+
+- [`cb2f03c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/cb2f03c) spawns the NPCs on the map and starts conversations from exploration clicks. Until this, a normal run could not begin a conversation, so nobody ever met the decision
+- [`a5932ac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a5932ac) has the early adventurers suggest recruiting the others
+- [`242a4be`](https://github.com/TicTakKing/ECS179_Group_Project/commit/242a4be) puts the recruitment prompt in the opening objective and fades the guidance arrows by distance
+
+How much the game insists:
+
+- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) gates walking on the opening recruitment, and keeps a declined recruit on the map to talk to again
+- [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) withholds the route to the first fight until the party is assembled
+
+What the choice costs, measured by Dominic:
+
+- [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) records 20 simulated boss fights each way: a lone Estragon lost all 20, the full party won all 20
+- [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163) is the boss calling whoever you left behind, or five backups if you recruited everyone
+
 #### Competency claim 4: Interaction Loops (Developed)
 
 
 ##### Evidence
+
+Deciding, with the board showing what the decision costs:
+
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) draws the reach, the hovered path and the hovered cell, and re-queries the reach after each step so the remaining budget is visible before the next move
+- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) swaps the walk preview for legal attack targets once an ability is armed
+
+Acting, and the response:
+
+- [`9ab791b`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9ab791b) shows the actual roll before the hit lands
+- [`2c1c778`](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c778) adds the hit flash, hitstop and floating numbers
+- [`8868c91`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8868c91) scales those numbers and their float distance with camera zoom
+- [`71625c1`](https://github.com/TicTakKing/ECS179_Group_Project/commit/71625c1) recovers from a stalled attack animation so one bad frame cannot block every later turn
+
+Handing the turn on:
+
+- [`6108918`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6108918) ends a player turn once the last movement point is spent
+- [`dd92f7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dd92f7c) keeps the camera's state-driven moves and its pause hover clears in step, so the handoff survives a pause
+
 ## Coen King
 
 **GitHub:** `TicTakKing`
