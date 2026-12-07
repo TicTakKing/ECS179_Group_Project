@@ -325,7 +325,7 @@ func _check_narrow_guidance() -> void:
 			visible_rows += 1
 			all_rows_fit = (all_rows_fit and row.get_visible_line_count() == row.get_line_count()
 				and panel.get_global_rect().encloses(row.get_global_rect()))
-	_expect(visible_rows == 6 and all_rows_fit and client.encloses(panel.get_global_rect()),
+	_expect(visible_rows == 3 and all_rows_fit and client.encloses(panel.get_global_rect()),
 		"narrow startup keeps all tutorial checklist rows inside the panel and viewport")
 	var starting_height := panel.size.y
 	var route: Array[Vector2i] = [Vector2i.ZERO, Vector2i.RIGHT]

@@ -53,9 +53,6 @@ func _ready() -> void:
 	_waiting_icon.region = TurnOrderBar.WAITING_REGION
 	var steps := [
 		"Select %s (You)." % PartyManager.HERO.display_name,
-		"Talk to Rook.",
-		"Talk to Mira.",
-		"Talk to Vella.",
 		"Press Q or E to rotate.",
 		"Scroll to zoom.",
 	]
@@ -84,7 +81,7 @@ func _ready() -> void:
 
 func update_route(
 	path: Array[Vector2i], target_name: String, exit_cell := Vector2i(-1, -1),
-	loading := false, setup_hint := "", checklist: Array[bool] = [],
+	loading := false, setup_hint := "", checklist: Array[bool] = [], tutorial_complete := false,
 ) -> void:
 	var ground_changed := route != path or _exit_cell != exit_cell
 	route = path
@@ -98,22 +95,25 @@ func update_route(
 	if visible_checklist != _checklist:
 		_checklist = visible_checklist.duplicate()
 		_instruction_width = 0.0
-	_panel.visible = (loading or not setup_hint.is_empty() or not route.is_empty()
-		or _exit_cell.x >= 0 or not _checklist.is_empty())
-	visible = _panel.visible
+	var has_exit := _exit_cell.x >= 0
+	var exit_without_route := has_exit and route.is_empty() and setup_hint.is_empty() and _checklist.is_empty()
+	var exit_prompt := target_name == "Exit to Floor 2" or exit_without_route
+	var fight_prompt := not route.is_empty() and not tutorial_complete
+	_panel.visible = loading or not setup_hint.is_empty() or not _checklist.is_empty() or exit_prompt or fight_prompt
+	visible = _panel.visible or not route.is_empty() or has_exit
 	var instructions := ""
 	var hero_name: String = PartyManager.HERO.display_name
 	if loading:
 		instructions = "Generating Floor 2..."
-	elif route.is_empty() and _exit_cell.x >= 0 and setup_hint.is_empty() and _checklist.is_empty():
+	elif exit_without_route:
 		instructions = "Move %s onto Exit to Floor 2." % hero_name
 	elif target_name == "Exit to Floor 2":
 		instructions = "Follow the arrows with %s.\nStep onto Exit to Floor 2." % hero_name
-	elif not route.is_empty():
+	elif fight_prompt:
 		instructions = "Follow the arrows with %s.\nStep onto %s to fight." % [hero_name, target_name]
 	if not setup_hint.is_empty() and not loading:
 		instructions = setup_hint if instructions.is_empty() else setup_hint + "\n" + instructions
-	if _panel.visible and not loading and _checklist.is_empty():
+	if _panel.visible and not loading and not tutorial_complete and _checklist.is_empty():
 		instructions += "\nPress Q or E to rotate the camera."
 		instructions += "\nScroll to zoom in or out."
 	_size_instructions(instructions)

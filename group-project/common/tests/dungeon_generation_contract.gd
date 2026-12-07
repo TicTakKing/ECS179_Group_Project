@@ -203,6 +203,7 @@ func _check_shipped_world(seed_override: int) -> Array[Vector2i]:
 		and world_entities._encounters.size() == data.encounter_cells.size()
 		and world_entities._boss == null and world_entities._exit_cell == data.exit_cell,
 		"the first floor spawns dialogue, regular encounters, and a marked exit")
+	_check_solo_opening_route(main, "seed %d" % seed_override)
 	_check_encounter_spacing(data)
 	for cell in data.encounter_cells:
 		_expect(_uses_hostile_art(world_entities._encounters.get(cell))
@@ -282,8 +283,34 @@ func _check_fallback() -> void:
 	for cell: Vector2i in world_entities._npcs:
 		var body: ExplorationCharacter = world_entities._npcs[cell]
 		fallback.npc_spawns.append({"id": body.get_meta(&"npc_id"), "cell": cell})
+	_check_solo_opening_route(main, "authored fallback")
 	await _recruit_starting_party(main, fallback)
 	main.queue_free()
+
+
+func _check_solo_opening_route(main: Node, layout: String) -> void:
+	var world_entities := main.get_node("World/WorldEntities")
+	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
+	var mover := main.get_node("World/UnitMover") as UnitMover
+	var grid := Pathfinder.get_grid()
+	var can_reach_encounter := false
+	for encounter_cell: Vector2i in world_entities._encounters:
+		for direction: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			var trigger := encounter_cell + direction
+			if trigger == hero.cell or world_entities._npcs.has(trigger):
+				continue
+			var route := mover._find_route(hero.cell, trigger, grid)
+			if route.size() < 2:
+				continue
+			var group := AggroQuery.find_group(trigger, world_entities._hostiles,
+				world_entities._sight_grid(), world_entities.aggro_range, world_entities.join_range)
+			if not group.is_empty():
+				can_reach_encounter = true
+				break
+		if can_reach_encounter:
+			break
+	_expect(world_entities._npcs.size() == 3 and PartyManager.members.size() == 1 and can_reach_encounter,
+		"%s has a walking route to an encounter with every recruit still on the map" % layout)
 
 
 func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharacter) -> void:
@@ -432,10 +459,10 @@ func _recruit_starting_party(main: Node, data: DungeonData) -> void:
 			"%s can be reached by clicking from the starting view" % npc["id"])
 		dialogue.choose_recruit()
 	_expect(PartyManager.members.size() == 4 and mover.tutorial_movement_locked,
-		"all recruits can join without walking and selection is still required")
+		"optional recruits can join before selecting the hero")
 	_click_world(camera, hero.cell)
 	_expect(mover.selected() == hero and not mover.tutorial_movement_locked,
-		"selecting the hero after recruitment unlocks movement")
+		"selecting the hero unlocks movement")
 
 
 func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: ExplorationCharacter) -> void:

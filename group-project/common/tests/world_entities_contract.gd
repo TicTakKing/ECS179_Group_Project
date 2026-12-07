@@ -45,21 +45,35 @@ func run() -> void:
 	await get_tree().process_frame
 	var guidance := world_entities.get_node(^"EncounterGuidance")
 	var hero_name := PartyManager.HERO.display_name
-	var unchecked: Array[bool] = [false, false, false, false, false, false]
+	var unchecked: Array[bool] = [false, false, false]
 	_expect(guidance.visible and guidance._checklist == unchecked
 		and guidance._check_labels[0].text.contains("Select %s" % hero_name)
 		and guidance.route.is_empty(),
-		"the opening objective shows both prerequisites and hides the route")
-	_expect(guidance._check_labels[4].text.contains("Q or E")
+		"the opening objective shows the checklist and hides the route")
+	_expect(guidance._check_labels[1].text.contains("Q or E")
 		and guidance._check_icons[0].texture.region == TurnOrderBar.WAITING_REGION,
 		"the opening checklist teaches rotation and uses the waiting icon from combat art")
+	var start_cell := hero.cell
+	var destination := start_cell + Vector2i.DOWN
+	_expect(tiles.model.is_walkable(destination), "the movement fixture can normally be entered")
+	_click(input, destination)
+	await get_tree().process_frame
+	_expect(hero.cell == start_cell and not mover.is_walking(hero)
+		and not mover.walk(hero, destination),
+		"the tutorial blocks click movement and direct walks before selection")
 	_click(input, hero.cell)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(mover.selected() == hero and guidance.route.is_empty(),
-		"selecting the hero without all three recruits keeps the trail hidden")
+	_expect(mover.selected() == hero and not mover.tutorial_movement_locked
+		and not guidance.route.is_empty() and PartyManager.members.size() == 1,
+		"selecting the solo hero unlocks movement and reveals the trail before any conversations")
 	_expect(guidance._checklist[0] and guidance._check_icons[0].texture.region == TurnOrderBar.DONE_REGION,
 		"selecting the hero checks off the task with the existing artwork")
+	_click(input, destination)
+	await get_tree().create_timer(0.1).timeout
+	_expect(hero.cell == destination, "the solo hero can walk with both camera steps incomplete")
+	_click(input, start_cell)
+	await get_tree().create_timer(0.1).timeout
 	var rig := world.get_node("CameraRig") as CameraRig
 	var original_yaw := rig.yaw_steps
 	var original_zoom := rig.zoom
@@ -71,18 +85,12 @@ func run() -> void:
 	await rig.yaw_landed
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(guidance._checklist[4] and guidance._checklist[5] and mover.tutorial_movement_locked,
-		"actual camera rotation and zoom complete optional tasks without unlocking movement")
+	_expect(guidance._checklist.is_empty() and not guidance._panel.visible
+		and guidance.get_node(^"GroundTrail").visible and not guidance.route.is_empty()
+		and not mover.tutorial_movement_locked,
+		"finishing the camera steps hides the checklist panel and keeps the ground trail")
 	rig.yaw_steps = original_yaw
 	rig.zoom = original_zoom
-	var start_cell := hero.cell
-	var locked_destination := start_cell + Vector2i.DOWN
-	_expect(tiles.model.is_walkable(locked_destination), "the movement-lock fixture can normally be entered")
-	_click(input, locked_destination)
-	await get_tree().process_frame
-	_expect(hero.cell == start_cell and not mover.is_walking(hero)
-		and not mover.walk(hero, locked_destination),
-		"the tutorial blocks click movement and direct walks before recruitment")
 	_check_class_art(hero, "hero")
 	_check_class_art(world_entities._npcs[Vector2i(11, 6)], "archer")
 	_check_class_art(world_entities._npcs[Vector2i(13, 6)], "healer")
@@ -119,14 +127,22 @@ func run() -> void:
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(world_entities._npcs.has(Vector2i(11, 6)) and world_entities._met.has(&"rook")
-		and guidance._checklist[1] and not guidance._checklist[2],
-		"meeting Rook checks his row whatever was chosen, and an unfinished fight keeps him on the map")
+	_expect(world_entities._npcs.has(Vector2i(11, 6)) and not mover.tutorial_movement_locked,
+		"an unfinished fight keeps Rook on the map and movement unlocked")
 	# Loading the next floor hides the checklist, which once stopped the update partway with an untyped empty list
 	var no_route: Array[Vector2i] = []
-	var checked: Array[bool] = [true, false]
-	guidance.update_route(no_route, "", Vector2i(1, 1), true, "", checked)
-	_expect(guidance._checklist.is_empty() and guidance.visible, "a floor that is loading hides the checklist cleanly")
+	var checked: Array[bool] = [true, false, false]
+	var exit := hero.cell + Vector2i.DOWN
+	guidance.update_route(no_route, "", exit, true, "", checked, true)
+	_expect(guidance._checklist.is_empty() and guidance._panel.visible
+		and guidance._instructions.text.contains("Generating Floor 2"),
+		"floor loading opens the panel without bringing back the checklist")
+	var no_checklist: Array[bool] = []
+	guidance.update_route(no_route, "", exit, false, "", no_checklist, true)
+	await get_tree().process_frame
+	_expect(guidance._panel.visible and guidance._instructions.text.contains("Exit to Floor 2")
+		and guidance._exit_label.visible,
+		"the exit prompt and marker remain available after the checklist ends")
 	# The counts below start from the first fight after the tutorial
 	_fights.clear()
 	_click(input, Vector2i(11, 6))
@@ -135,24 +151,13 @@ func run() -> void:
 	_expect(party_follow.followers.size() == 2, "recruited Rook follows the hero")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(guidance._checklist[1] and not guidance._checklist[2] and not guidance._checklist[3],
-		"recruiting Rook checks off only his row")
+	_expect(guidance._checklist.is_empty(), "optional recruitment does not reopen the checklist")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "recruited Rook no longer triggers dialogue")
 	_click(input, Vector2i(13, 6))
 	dialogue.choose_recruit()
 	_expect(party_follow.followers.size() == 3, "recruited Mira follows the hero")
 	_check_class_art(party_follow.followers[-1], "healer")
-	# Complete the visible checklist on the opening floor without adding an extra
-	# follower body to the narrow authored fixture that follows.
-	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
-	await get_tree().process_frame
-	await get_tree().process_frame
-	_expect(guidance._checklist.size() == 6 and guidance._checklist.all(func(done: bool) -> bool: return done),
-		"the completed checklist remains visible next to the first fight instructions")
-	PartyManager.members.pop_back()
-	EventBus.party_changed.emit()
-
 	var partial := DungeonData.new()
 	partial.walkable_cells = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
 	partial.player_spawn = Vector2i(1, 0)
@@ -169,18 +174,13 @@ func run() -> void:
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
-	# The fixture retains only two follower bodies to test parking in a narrow map.
-	# Add Vella to the roster for the trail prerequisite, then remove her before her hostile fixture.
-	PartyManager.add_member(CharacterDefinition.find(&"vella").create_member())
-	await get_tree().process_frame
-	await get_tree().process_frame
 	_expect(mover.selected() == null and guidance.route.is_empty(),
-		"recruiting all three without selecting the hero keeps the trail hidden")
+		"the trail stays hidden while the hero is deselected")
 	_click(input, hero.cell)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
-		"the trail appears after recruitment and selection and bends around the wall")
+		"the trail appears after selection and bends around the wall")
 	_expect(not mover.tutorial_movement_locked, "movement unlocks after completing the tutorial")
 	var ground := guidance.get_node(^"GroundTrail") as MeshInstance3D
 	_expect(ground.visible and ground.mesh != null
@@ -211,8 +211,6 @@ func run() -> void:
 	_expect(guidance.visible and guidance.route.has(blocker.cell),
 		"the trail refreshes when that ally finishes stepping and can yield")
 	mover.seconds_per_step = 0.01
-	PartyManager.members.pop_back()
-	EventBus.party_changed.emit()
 
 	var terrain := DungeonData.new()
 	for x in range(7):
@@ -289,8 +287,7 @@ func run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(not world_entities._encounters.has(data.encounter_cells[0]), "victory removes the encounter marker")
-	_expect(guidance.route.is_empty(),
-		"winning while a recruit is missing does not reveal locked route arrows")
+	_expect(not mover.tutorial_movement_locked, "winning with an incomplete party keeps movement unlocked")
 
 	_click(input, hero.cell)
 	# Beside the hostile, not onto it: #184 stands it on its own cell.

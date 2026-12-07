@@ -45,9 +45,6 @@ var _guidance := ENCOUNTER_GUIDANCE.new()
 var _guidance_dirty := true
 var _last_ally_availability: Dictionary[Vector2i, bool] = {}
 var _tutorial_selected := false
-var _tutorial_complete := false
-## Opening recruits the player has finished a conversation with, whatever they chose
-var _met: Dictionary[StringName, bool] = {}
 var _tutorial_available := false
 var _tutorial_rotated := false
 var _tutorial_zoomed := false
@@ -71,7 +68,6 @@ func _ready() -> void:
 	EventBus.dialogue_finished.connect(_on_dialogue_finished)
 	EventBus.combat_ended.connect(_on_combat_ended)
 	EventBus.state_changed.connect(_on_state_changed)
-	EventBus.party_changed.connect(_update_tutorial)
 	mover.selection_changed.connect(_on_selection_changed)
 	var rig := get_parent().get_node_or_null(^"CameraRig") as CameraRig
 	if rig != null:
@@ -99,10 +95,7 @@ func _on_selection_changed(unit: Node) -> void:
 
 
 func _update_tutorial() -> void:
-	# Meeting each recruit is enough, since declining or fighting them is a choice the boss fight answers
-	if _tutorial_selected and TUTORIAL_ALLIES.all(_met_or_recruited):
-		_tutorial_complete = true
-	mover.tutorial_movement_locked = _tutorial_available and not _tutorial_complete
+	mover.tutorial_movement_locked = _tutorial_available and not _tutorial_selected
 	_guidance_dirty = true
 
 
@@ -119,15 +112,17 @@ func _on_tutorial_zoom(_zoom: float) -> void:
 
 
 func _tutorial_checklist() -> Array[bool]:
-	if not _tutorial_available or _intro_fight_started:
+	if not _tutorial_available or _intro_fight_started or _tutorial_checklist_complete():
 		return []
-	return [_tutorial_selected, _met_or_recruited(&"rook"), _met_or_recruited(&"mira"),
-		_met_or_recruited(&"vella"), _tutorial_rotated, _tutorial_zoomed]
+	return [_tutorial_selected, _tutorial_rotated, _tutorial_zoomed]
+
+
+func _tutorial_checklist_complete() -> bool:
+	return _tutorial_selected and _tutorial_rotated and _tutorial_zoomed
 
 
 func _check_tutorial_availability() -> void:
-	# An authored layout can omit recruits. Never lock movement on a layout
-	# where the player cannot complete the tutorial.
+	# The full opening roster identifies the tutorial layout.
 	var available := _npcs.values().map(func(body: Node) -> StringName:
 		return body.get_meta(&"npc_id"))
 	_tutorial_available = TUTORIAL_ALLIES.all(func(id: StringName) -> bool:
@@ -228,18 +223,16 @@ func _ally_availability() -> Dictionary[Vector2i, bool]:
 
 func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 	var hero_selected := mover.selected() == hero
-	var all_met := TUTORIAL_ALLIES.all(_met_or_recruited)
 	var checklist := _tutorial_checklist()
+	var hint := ""
+	if not checklist.is_empty() and not _npcs.is_empty():
+		hint = "Talk to nearby adventurers if you want allies. Anyone you don't recruit sides with the boss."
 	if mover.tutorial_movement_locked:
-		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "", checklist)
+		_guidance.update_route([], "", _exit_cell, _floor_change_pending, hint, checklist)
 		return
-	if not hero_selected or not all_met:
-		var steps := PackedStringArray()
-		if not hero_selected:
-			steps.append("Select %s (You) to follow the trail." % PartyManager.HERO.display_name)
-		if not all_met and not _npcs.is_empty():
-			steps.append("Talk to the three adventurers nearby to reveal the trail.\nAnyone you don't recruit sides with the boss.")
-		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "\n".join(steps), checklist)
+	if not hero_selected:
+		var selection_hint := "Select %s (You) to follow the trail." % PartyManager.HERO.display_name
+		_guidance.update_route([], "", _exit_cell, _floor_change_pending, selection_hint, checklist)
 		return
 	var passable_allies: Dictionary[Vector2i, bool] = {}
 	for cell in ally_availability:
@@ -273,7 +266,8 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 		if best_route.is_empty():
 			best_route = Pathfinder.find_path(hero.cell, _exit_cell, {}, passable_allies)
 		best_name = "Exit to Floor 2"
-	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending, "", checklist)
+	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending,
+		hint, checklist, _tutorial_checklist_complete())
 
 
 func _install_preview() -> void:
@@ -412,10 +406,6 @@ func _parking_behind(
 func _can_spawn(cell: Vector2i) -> bool:
 	return tiles.model.is_walkable(cell) and not tiles.model.is_occupied(cell) \
 			and not _npcs.has(cell) and not _encounters.has(cell)
-
-
-func _met_or_recruited(id: StringName) -> bool:
-	return _met.has(id) or _party_has(id)
 
 
 func _party_has(id: StringName) -> bool:
@@ -663,8 +653,7 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 		return
 	var body := _talking_to
 	_talking_to = null
-	_met[StringName(body.get_meta(&"npc_id"))] = true
-	_update_tutorial()
+	_guidance_dirty = true
 	match outcome:
 		&"recruit":
 			_npcs.erase(body.cell)

@@ -164,9 +164,9 @@ flowchart TB
       DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>Estragon’s exploration walks after recruitment tutorial"]
+      UM["UnitMover<br/>Estragon’s exploration walks after hero selection"]
       PFW["PartyFollow<br/>followers trail Hero"]
-      WE["WorldEntities<br/>spawn placement, dialogue and encounter triggers"]
+      WE["WorldEntities<br/>spawn placement, dialogue and line-of-sight encounters"]
       GUIDE["EncounterGuidance<br/>tutorial checklist, floor arrows and panel placement"]
       DL["DungeonLoader / WFCProcessor<br/>generates the randomly seeded first floor at the title screen"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
@@ -192,7 +192,7 @@ flowchart TB
     end
 
     subgraph hudlayer["UI: CanvasLayer"]
-      HUD["CombatHud<br/>turn order, abilities, hover and optional autoplay"]
+      HUD["CombatHud<br/>turn order, abilities, hover and dev-key autoplay"]
       PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu (with animated sky) / pause / game over / victory"]
       STATS["PauseMenu / PartyPanel<br/>live stats and selectable roster"]
@@ -214,7 +214,7 @@ flowchart TB
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
   WE -->|"places recruits and encounter markers on grid cells"| CHS
-  WE -->|"updates the route from Hero to the next fight"| GUIDE
+  WE -->|"updates tutorial guidance and the floor route"| GUIDE
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"plays and faces fighter animations"| CVS
@@ -248,11 +248,13 @@ flowchart TB
   CUR -->|"EventBus.cell_clicked(cell, info)"| WE["WorldEntities"]
   WE -->|"request_talk(npc_id)"| DR["DialogueRunner"]
   UM -->|"step_taken(unit, cell)"| WE
+  WE -->|"find_group() on a hero step"| AGGRO["AggroQuery"]
   WE -->|"start_boss_encounter()"| GM["GameManager"]
   WE -->|"encounter_started"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
   HUD -->|"move_current(cell)<br/>use_ability(ability, target) / use_ability_at(ability, cell)"| CM["CombatManager"]
+  IN -->|"party_autoplay_toggle_requested"| HUD
   HUD -->|"request_party_autoplay()"| CM
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
   CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
@@ -278,7 +280,7 @@ flowchart TB
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
-  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, Roll, ShaderLighting
+  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, Roll, ShaderLighting
   common/scripts/SHARED_INTERFACES.md   the contract between tracks (read before adding a signal)
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash, derived normals), iso_mesh.tres, lighting.gdshaderinc,
@@ -292,7 +294,7 @@ group-project/
   entities/                   Character, ExplorationCharacter, CharacterDefinition, visuals/ (CharacterVisuals, IsoSprite3D)
   entities/characters/*.tres  hero, rook, mira, vella, slime, boss
   entities/stats/*.tres       stat presets and their ability lists
-  dialogue/*.json             conversation trees; rook and mira are recruitable
+  dialogue/*.json             conversation trees for Rook, Mira and Vella
   ui/                         theme/, hud/, party/, menus, tooltip/, dice/, pause/
   */tests/*_contract.gd       headless (and windowed) contract suites (see tests/TESTING.md)
   ui/party/*_contract.gd      out-of-combat party HUD contract suite
@@ -305,7 +307,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `9d8cf52` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `17e9e21` and the changes in this commit on 2026-12-06.
 
 # External Code, Ideas, and Structure #
 
@@ -437,7 +439,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
   tester rig that hosts the real `main.tscn` and routes through `GameManager.TRANSITIONS`
   to reach every state, plus a viewer for the UI sheets
 - [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
-  and connects world clicks and movement to dialogue and combat.
+  and connects world clicks and movement to dialogue and combat. Selecting Estragon unlocks
+  tutorial movement. Players can talk to or recruit allies at their own pace.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 
