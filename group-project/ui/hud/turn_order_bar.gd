@@ -23,6 +23,14 @@ const STATUS_NOT_STARTED := 0
 const STATUS_IN_PROGRESS := 1
 const STATUS_DONE := 2
 
+## Room kept clear between the bar and each side of the screen
+const EDGE_MARGIN := 6.0
+## Narrowest a name shrinks to, so a crowded bar still shows the start of every name
+const MIN_NAME_WIDTH := 22.0
+
+## Widest the bar's panel may grow, 0 for the screen less EDGE_MARGIN at each side
+@export var max_width := 0.0
+
 ## Optional `(Character) -> int` callable returning `CombatManager.TurnStatus`.
 var status_query: Callable = Callable()
 
@@ -92,6 +100,7 @@ func set_combatants(combatants: Array[Character]) -> void:
 		_entries.append(_build_entry(raw))
 	_current = -1
 	mark_current(null)
+	_fit_names()
 
 
 ## Draws one more combatant at index, for a fighter joining a fight already under way
@@ -104,6 +113,7 @@ func add_combatant(actor: Character, index: int) -> void:
 	move_child(entry, at)
 	if _current >= at:
 		_current += 1
+	_fit_names()
 
 
 ## Marks whose turn it is, who has already had one this round, and who is still waiting,
@@ -199,8 +209,57 @@ func _build_entry(actor: Variant) -> Control:
 		)
 	else:
 		label.text = "—"
+	# Plain trim, since the pixel font has no ellipsis glyph
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_CHAR
 	entry.add_child(icon)
 	entry.add_child(side)
 	entry.add_child(label)
 	add_child(entry)
 	return entry
+
+
+## Gives every name its full width while the bar fits, and otherwise trims the longest names to a shared width
+## A boss with its reinforcements can bring ten fighters, more than the screen holds at full width
+func _fit_names() -> void:
+	var labels: Array[Label] = []
+	var natural: Array[float] = []
+	var fixed := float(get_theme_constant(&"separation")) * maxi(_entries.size() - 1, 0)
+	for entry in _entries:
+		var label := entry.get_node("Name") as Label
+		var font := label.get_theme_font(&"font")
+		var font_size := label.get_theme_font_size(&"font_size")
+		var width := ceilf(font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+		labels.append(label)
+		natural.append(width)
+		label.custom_minimum_size.x = width
+		fixed += float(entry.get_theme_constant(&"separation")) * (entry.get_child_count() - 1)
+		for part in entry.get_children():
+			if part != label:
+				fixed += (part as Control).get_combined_minimum_size().x
+	var panel := get_parent() as Control
+	if panel != null and panel.has_theme_stylebox(&"panel"):
+		fixed += panel.get_theme_stylebox(&"panel").get_minimum_size().x
+	var limit := max_width if max_width > 0.0 else get_viewport_rect().size.x - 2.0 * EDGE_MARGIN
+	var room := limit - fixed
+	var total := 0.0
+	for width in natural:
+		total += width
+	if total <= room:
+		return
+	# Whole pixels, since a label rounds its width up and half a pixel per name adds up across ten
+	var cap := floorf(_shared_cap(natural, room))
+	for i in labels.size():
+		labels[i].custom_minimum_size.x = maxf(minf(natural[i], cap), MIN_NAME_WIDTH)
+
+
+## The cap that, applied to every width above it, brings their sum down to total
+static func _shared_cap(widths: Array[float], total: float) -> float:
+	var sorted := widths.duplicate()
+	sorted.sort()
+	var remaining := total
+	for i in sorted.size():
+		var share := remaining / (sorted.size() - i)
+		if sorted[i] >= share:
+			return share
+		remaining -= sorted[i]
+	return sorted[-1] if not sorted.is_empty() else 0.0
