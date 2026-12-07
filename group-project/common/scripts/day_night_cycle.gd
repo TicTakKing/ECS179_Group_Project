@@ -1,7 +1,7 @@
 class_name DayNightCycle
 extends Node
 
-const CYCLE_SECONDS := 180.0
+const CYCLE_SECONDS := 240.0
 const PREVIEW_CYCLE_SECONDS := 10.0
 const LIGHT_UPDATE_SECONDS := 0.15
 const FOG_COLOR_PARAMETER := &"dungeon_fog_color"
