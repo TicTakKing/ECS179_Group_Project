@@ -10,9 +10,6 @@ const SKY_SUN_HEIGHT_PARAMETER := &"dungeon_sky_sun_height"
 const SKY_SUN_DIRECTION_PARAMETER := &"dungeon_sky_sun_direction"
 const SKY_SUN_LIGHT_PARAMETER := &"dungeon_sky_sun_light"
 const SKY_AMBIENT_PARAMETER := &"dungeon_sky_ambient"
-## Cycle phase the daylight warp maps to sunrise, so elapsed 0 stays dawn
-## 0.739... solves x = cos(x), where phase - cos(phase * TAU) / TAU reaches 0
-const SUNRISE_PHASE := 0.7390851332151607 / TAU
 
 # RGB temperatures apply with the Compatibility renderer's default (nonphysical) lights.
 const LIGHT_COLORS := [
@@ -95,8 +92,7 @@ func _on_state_changed(state: int) -> void:
 
 
 func _apply_lighting() -> void:
-	# Warped phase then runs 0 to 1 from sunrise, so the color table and wrap stay seamless
-	var phase := elapsed / CYCLE_SECONDS + SUNRISE_PHASE
+	var phase := elapsed / CYCLE_SECONDS
 	# mess with the phase to give a briefer daylight period
 	phase -= cos(phase * TAU) / TAU
 	var sun_height := sin(phase * TAU)

@@ -2,9 +2,6 @@ extends Node
 
 const MAIN_SCENE := preload("res://common/scenes/main.tscn")
 const CYCLE_SCRIPT := preload("res://common/scripts/day_night_cycle.gd")
-# Noon and midnight fall where the warp input reaches 0.25 and 0.75, which the warp leaves fixed
-const NOON := (0.25 - CYCLE_SCRIPT.SUNRISE_PHASE) * CYCLE_SCRIPT.CYCLE_SECONDS
-const MIDNIGHT := NOON + CYCLE_SCRIPT.CYCLE_SECONDS * 0.5
 
 var failures := 0
 
@@ -19,10 +16,12 @@ func _ready() -> void:
 	var combat_light := main.get_node(^"Combat/SunLight") as DirectionalLight3D
 	var world_environment := main.get_node(^"World/WorldLighting") as WorldEnvironment
 	var combat_environment := main.get_node(^"Combat/CombatLighting") as WorldEnvironment
-	var dawn_color := world_light.light_color
-	var dawn_rotation := world_light.rotation_degrees
-	var dawn_ambient := world_environment.environment.ambient_light_color
-	var dawn_fog := world_environment.environment.fog_light_color
+	# The cycle starts at night, the warp holding sunrise back to about 28 s
+	var start_color := world_light.light_color
+	var start_rotation := world_light.rotation_degrees
+	var start_ambient := world_environment.environment.ambient_light_color
+	var start_fog := world_environment.environment.fog_light_color
+	var start_sun_height := _sky_sun_height()
 	var sky_viewport := main.get_node_or_null(^"UI/Menus/MainMenu/Sky/SkyViewport") as SubViewport
 	var can_render_sky := DisplayServer.get_name() != "headless" and sky_viewport != null
 	_expect(ProjectSettings.has_setting("shader_globals/dungeon_sky_sun_height")
@@ -39,9 +38,12 @@ func _ready() -> void:
 	if can_render_sky:
 		await RenderingServer.frame_post_draw
 		title_early_sky = sky_viewport.get_texture().get_image()
+	_expect(start_sun_height < 0.0, "the title opens at night")
 	cycle._process(fposmod(30.0 - cycle.elapsed, CYCLE_SCRIPT.CYCLE_SECONDS))
-	_expect(is_equal_approx(cycle.elapsed, 30.0) and not world_light.light_color.is_equal_approx(dawn_color),
+	_expect(is_equal_approx(cycle.elapsed, 30.0) and not world_light.light_color.is_equal_approx(start_color),
 		"title screen updates lighting as the clock advances")
+	# 30 s is just past sunrise, so the haze carries the twilight tint
+	var morning_fog := world_environment.environment.fog_light_color
 	if can_render_sky:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -59,16 +61,16 @@ func _ready() -> void:
 	cycle.set_process(false)
 	_check_fog_range(main)
 
-	cycle._process(fposmod(NOON - cycle.elapsed, CYCLE_SCRIPT.CYCLE_SECONDS))
+	cycle._process(fposmod(60.0 - cycle.elapsed, CYCLE_SCRIPT.CYCLE_SECONDS))
 	var noon_color := world_light.light_color
 	var noon_energy := world_light.light_energy
 	var noon_fog := world_environment.environment.fog_light_color
-	_expect(noon_color != dawn_color and world_light.rotation_degrees != dawn_rotation,
+	_expect(noon_color != start_color and world_light.rotation_degrees != start_rotation,
 		"noon moves the sun and changes color temperature")
 	_expect(is_equal_approx(_sky_sun_height(), 1.0), "noon sets the backdrop to full daylight")
 	_check_sky_light(world_light, world_environment.environment)
 	_expect(GameManager.change_state(GameManager.State.COMBAT), "exploration enters combat")
-	_expect(is_equal_approx(cycle.elapsed, NOON), "combat starts at the same phase")
+	_expect(is_equal_approx(cycle.elapsed, 60.0), "combat starts at the same phase")
 	cycle._process(120.0)
 	var night_color := world_light.light_color
 	_expect(night_color.b > night_color.r and world_light.light_energy < noon_energy,
@@ -77,10 +79,10 @@ func _ready() -> void:
 		and world_light.light_color.is_equal_approx(combat_light.light_color),
 		"both branches get the same light direction and color")
 	_expect(world_environment.environment == combat_environment.environment
-		and world_environment.environment.ambient_light_color != dawn_ambient,
+		and world_environment.environment.ambient_light_color != start_ambient,
 		"both branches share the changing ambient light")
 	var night_fog := world_environment.environment.fog_light_color
-	_expect(dawn_fog.r > dawn_fog.b and night_fog.b > night_fog.r
+	_expect(morning_fog.r > morning_fog.b and night_fog.b > night_fog.r
 		and not night_fog.is_equal_approx(noon_fog)
 		and combat_environment.environment.fog_light_color.is_equal_approx(night_fog),
 		"fog shifts from warm twilight to cool night in both branches")
@@ -98,7 +100,7 @@ func _ready() -> void:
 	var pre_pause_ambient_energy := world_environment.environment.ambient_light_energy
 	_expect(GameManager.request_pause(), "combat pauses")
 	cycle._process(30.0)
-	_expect(is_equal_approx(cycle.elapsed, MIDNIGHT), "pause holds the clock still")
+	_expect(is_equal_approx(cycle.elapsed, 180.0), "pause holds the clock still")
 	_expect(world_light.light_energy > 0.0 and is_equal_approx(world_light.light_energy, pre_pause_energy)
 		and world_light.light_color.is_equal_approx(night_color)
 		and is_equal_approx(combat_light.light_energy, pre_pause_energy)
@@ -109,13 +111,13 @@ func _ready() -> void:
 		"pause keeps directional lighting, environment fog, and sky shader globals active")
 	_check_sky_light(world_light, world_environment.environment)
 	_expect(GameManager.resume_from_pause(), "combat resumes")
-	cycle._process(CYCLE_SCRIPT.CYCLE_SECONDS - cycle.elapsed)
-	_expect(is_zero_approx(cycle.elapsed) and world_light.light_color.is_equal_approx(dawn_color)
-		and world_light.rotation_degrees.is_equal_approx(dawn_rotation),
-		"240 seconds wraps back to dawn")
-	_expect(world_environment.environment.fog_light_color.is_equal_approx(dawn_fog),
-		"fog color wraps back with the dawn lighting")
-	_expect(is_zero_approx(_sky_sun_height()), "wrapping the cycle returns the sky to the dawn gradient")
+	cycle._process(60.0)
+	_expect(is_zero_approx(cycle.elapsed) and world_light.light_color.is_equal_approx(start_color)
+		and world_light.rotation_degrees.is_equal_approx(start_rotation),
+		"240 seconds wraps back to the starting light")
+	_expect(world_environment.environment.fog_light_color.is_equal_approx(start_fog),
+		"fog color wraps back with the starting light")
+	_expect(is_equal_approx(_sky_sun_height(), start_sun_height), "wrapping the cycle returns the sky to its start")
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	_check_in_place_combat(main, cycle)
 	cycle._process(15.0)
@@ -138,13 +140,13 @@ func _ready() -> void:
 	await _press_preview()
 	GameManager.change_state(GameManager.State.MAIN_MENU)
 	_expect(is_zero_approx(cycle.elapsed) and not cycle.preview_enabled
-		and world_light.light_color.is_equal_approx(dawn_color)
-		and is_zero_approx(_sky_sun_height()),
-		"returning to title resets the clock, preview, and dawn sky")
+		and world_light.light_color.is_equal_approx(start_color)
+		and is_equal_approx(_sky_sun_height(), start_sun_height),
+		"returning to title resets the clock, preview, and night sky")
 	cycle.set_process(true)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(cycle.elapsed > 0.0, "returning to title resumes animating the sky from dawn")
+	_expect(cycle.elapsed > 0.0, "returning to title resumes animating the sky from its start")
 	main.queue_free()
 	await get_tree().process_frame
 	_expect(is_zero_approx(_sky_sun_height()), "freeing the run resets the backdrop sun height")
