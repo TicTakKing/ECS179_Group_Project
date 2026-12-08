@@ -909,7 +909,7 @@ func _check_ally_takes_the_lead(world: Node, world_entities: Node, input: InputC
 	var ally := party_follow.followers[0] as ExplorationCharacter
 	_click(input, ally.cell)
 	_expect(party_follow.leader == ally and mover.selected() == ally and party_follow.followers.has(hero)
-		and rig._follow_target == ally,
+		and rig.follow_target() == world.get_node(^"PartyCameraAnchor"),
 		"clicking an ally gives them the lead, the selection and the camera")
 
 	GameManager.load_dungeon(data)

@@ -106,10 +106,10 @@ mover = NodePath("../UnitMover")
 leader = NodePath("../Characters/Hero")
 followers = [NodePath("../Characters/Follower")]
 
-[node name="PartyCameraAnchor" type="Node3D" parent="PartyFollow" unique_id=850891128 node_paths=PackedStringArray("party_follow", "rig")]
+[node name="PartyCameraAnchor" type="Node3D" parent="." unique_id=850891128 node_paths=PackedStringArray("party_follow", "rig")]
 script = ExtResource("12_wrd2w")
-party_follow = NodePath("..")
-rig = NodePath("../../CameraRig")
+party_follow = NodePath("../PartyFollow")
+rig = NodePath("../CameraRig")
 
 [node name="DungeonLoader" type="Node" parent="." unique_id=758278720]
 script = ExtResource("11_dungeon")

@@ -642,6 +642,8 @@ func _check_camera_routing() -> void:
 		click_cells.append(cell)
 	)
 	var screen_center := get_viewport().get_visible_rect().size * 0.5
+	# These clicks aim at the middle of the screen and must not start a walk, so put the hero there
+	rig.follow(main.get_node(^"World/Characters/Hero"), true)
 
 	_tap_action(&"camera_rotate_right")
 	await get_tree().process_frame
@@ -769,6 +771,8 @@ func _check_camera_rotation_while_walking(
 	_expect(await _await_yaw_landing(rig), "E rotation finishes before the walk ends")
 	_expect(controller.active_locks() == [UnitMover.LOCK_REASON, PartyFollow.LOCK_REASON],
 		"yaw releases only its own lock")
+	# Look at open floor away from the walk's destination, so the click is a redirect
+	rig.focus_on_cell(Vector2i(8, 7))
 	_click_screen(get_viewport().get_visible_rect().size * 0.5)
 	await get_tree().process_frame
 

@@ -71,6 +71,7 @@ func _ready() -> void:
 	await _check_exploration_projection(world)
 	await _check_facing_follows_yaw(world)
 	await _check_bounds(world)
+	_check_party_anchor(world)
 	_check_follow_and_snap()
 	await _check_expanded_viewport()
 
@@ -548,6 +549,12 @@ func _check_bounds(world: Node) -> void:
 		return
 	var level: Rect2i = tiles.model.rect
 	_expect_true("the rig learns its bounds off grid_ready", rig.bounds == level)
+	_expect_true("the world rig ships unclamped", not rig.clamp_to_bounds)
+	rig.focus = Vector3(-50.0, 0.0, -50.0)
+	_expect_true("so a focus past the edge is honoured",
+			rig.focus.is_equal_approx(Vector3(-50.0, 0.0, -50.0)))
+	# The clamp is still there for rigs that want it, so the rest checks it switched on
+	rig.clamp_to_bounds = true
 
 	# The placeholder level is exactly one screenful, so at 1x there is no legal position
 	# other than its centre, on either axis.
@@ -605,6 +612,7 @@ func _check_bounds(world: Node) -> void:
 		"zooming back out to 1x reclamps focus to the level centre directly",
 		rig.focus.is_equal_approx(middle)
 	)
+	rig.clamp_to_bounds = false
 
 
 ## `focus_on_cell()` pixel snapping across yaws/zooms, damped `follow()`, and `teleport_distance`.
@@ -954,3 +962,61 @@ func _mark_clusters(image: Image, scale: float) -> Array[Rect2i]:
 			if not merged:
 				clusters.append(Rect2i(point, Vector2i.ZERO))
 	return clusters
+
+
+## The weighted middle, the mouse lean and the unclamped follow
+func _check_party_anchor(world: Node) -> void:
+	print("party camera anchor")
+	var anchor := world.get_node_or_null(^"PartyCameraAnchor") as PartyCameraAnchor
+	if anchor == null:
+		_failures += 1
+		printerr("  FAIL no PartyCameraAnchor directly under World, where Main looks for it")
+		return
+	var rig := anchor.rig
+	var party := anchor.party_follow
+	var start := party.leader.global_position
+	var kept_followers := party.followers.duplicate()
+	var kept_focus := rig.focus
+
+	var near := Node3D.new()
+	var far := Node3D.new()
+	world.add_child(near)
+	world.add_child(far)
+	near.global_position = start + Vector3(1, 0, 0)
+	far.global_position = start + Vector3(2, 0, 0)
+	party.followers.assign([near, far])
+	_expect_true("weights 3/1/1 put the centre 0.6 cells toward the followers",
+			anchor.party_centre().is_equal_approx(start + Vector3(0.6, 0, 0)))
+	far.global_position = start + Vector3(20, 0, 0)
+	_expect_true("a follower left behind only pulls from 3 cells",
+			anchor.party_centre().is_equal_approx(start + Vector3(0.8, 0, 0)))
+
+	var view := anchor.get_viewport().get_visible_rect().size
+	var reach := rig.screen_span() * 0.5 * anchor.lean_fraction
+	var right_edge := Vector2(view.x, view.y * 0.5)
+	_expect_true("a centred mouse does not lean", anchor.lean_for(view * 0.5) == Vector3.ZERO)
+	_expect_true("the right edge leans the full reach",
+			anchor.lean_for(right_edge).is_equal_approx(Vector3(reach.x, 0, 0)))
+	_expect_true("a corner leans no further than that",
+			anchor.lean_for(view).length() <= reach.x + 0.001)
+	rig.yaw_steps = 1
+	_expect_true("the lean turns with the view",
+			anchor.lean_for(right_edge).is_equal_approx(Vector3(0, 0, -reach.x)))
+	rig.yaw_steps = 0
+
+	near.global_position = IsoMetrics.cell_to_world(Vector2i.ZERO)
+	rig.follow_offset = Vector3.ZERO
+	rig.follow(near, true)
+	_expect_true("an unclamped rig centres on a target in the map corner",
+			rig.focus.is_equal_approx(near.global_position))
+	rig.follow_offset = Vector3(5, 0, 0)
+	rig._step_follow(0.016)
+	_expect_true("a big lean change pans rather than snaps",
+			rig.is_panning() and rig.focus.x < near.global_position.x + 5.0)
+
+	rig.clear_follow()
+	rig.follow_offset = Vector3.ZERO
+	rig.focus = kept_focus
+	party.followers.assign(kept_followers)
+	near.free()
+	far.free()

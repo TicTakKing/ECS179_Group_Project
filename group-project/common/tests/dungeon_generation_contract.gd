@@ -403,7 +403,7 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 				% [reach, trailing, party_follow.followers.size()])
 		combat._finish(true, false)
 		await get_tree().process_frame
-		_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
+		_expect(camera.is_current() and rig.follow_target() == main.get_node(^"World/PartyCameraAnchor") and rig.bounds == tiles.model.rect,
 			"returning from combat restores the world camera, hero tracking, and dungeon bounds")
 
 	_expect(checked_trail, "the traversal reached the first encounter, so the trail was checked")
@@ -424,7 +424,7 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		"the recruit and party roster carry over on distinct cells")
 	_expect(final_floor.exit_cell.x < 0 and tiles.model.is_walkable(final_floor.boss_cell)
 		and hero.cell == final_floor.player_spawn and camera.is_current()
-		and rig.bounds == tiles.model.rect and rig.follow_target() == hero
+		and rig.bounds == tiles.model.rect and rig.follow_target() == main.get_node(^"World/PartyCameraAnchor")
 		and not rig.focus.is_equal_approx(exit_focus),
 		"the camera follows Hero into the distinct final floor")
 	var template_size := Vector2i(loader.map_width, loader.map_height)
