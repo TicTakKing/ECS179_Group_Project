@@ -618,6 +618,8 @@ func _check_targeting() -> void:
 		"and the panel follows it without being told (%s)" % resources.text
 	)
 
+	_check_body_picking_with_nothing_armed(hero, enemy)
+
 	# Make the last blow deterministic. The prior move still has animation work queued.
 	enemy.data.hp = 1
 	sword_button.emit_signal("pressed")
@@ -993,6 +995,37 @@ func _check_hover_line_of_sight() -> void:
 
 ## A walkable, unoccupied cell next to `cell`, or null. Returns the cell itself rather than
 ## the direction, so the caller can step further along the same axis.
+## With nothing armed a reachable tile wins over whoever's sprite covers it, the acting
+## fighter's own head included, and any other pick on a body means that fighter. The camera is
+## turned all four ways so a free tile ends up behind the actor's head at least once.
+func _check_body_picking_with_nothing_armed(actor: Character, enemy: Character) -> void:
+	var input := _main.get_node("InputController") as InputController
+	var rig := get_viewport().get_camera_3d().get_parent() as CameraRig
+	var original_yaw := rig.yaw_steps
+	var moves := actor.moves_left
+	actor.moves_left = maxi(moves, 1)
+	var clicked_through := 0
+	for yaw in range(4):
+		rig.yaw_steps = yaw
+		for fighter: Character in [actor, enemy]:
+			var sprite := fighter.visuals.sprite
+			sprite._update_artwork()
+			var body := sprite.screen_body_rect()
+			var head := body.position + body.size * Vector2(0.5, 0.15)
+			var under: Variant = input._cell_at_screen(head)
+			var reachable: bool = _combat.reachable_cells().has(under)
+			var expected: Vector2i = under if reachable else fighter.cell
+			_expect(input._pointer_cell_at_screen(head) == expected,
+				"picking %s's head at yaw %d gives %s" % [fighter.name, yaw, expected])
+			if reachable and fighter == actor:
+				clicked_through += 1
+	_expect(clicked_through > 0, "a reachable tile behind the acting fighter's head is picked through them")
+	actor.moves_left = moves
+	rig.yaw_steps = original_yaw
+	enemy.visuals.sprite._update_artwork()
+	actor.visuals.sprite._update_artwork()
+
+
 func _free_cell_beside(cell: Vector2i) -> Variant:
 	for offset: Vector2i in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
 		var candidate: Vector2i = cell + offset

@@ -261,19 +261,30 @@ func occupant_of(cell: Vector2i) -> Character:
 	return null
 
 
-## An attack-marked floor cell is selectable even if another sprite overlaps it.
-## Above the floor, pick the frontmost visible body from the live canvas bounds.
+## A floor cell the current action can use wins, even under someone's sprite: a valid target
+## for the armed ability, or a reachable cell with nothing armed, so the acting fighter's own
+## head never blocks a move. Otherwise the frontmost visible body, so hovering or clicking a
+## fighter's upper body means that fighter. Abilities aimed at a cell always read the floor.
 func _fighter_cell_at_pointer(screen: Vector2) -> Variant:
+	var combat := _live_combat()
+	if combat == null:
+		return null
 	var ability := _ability_bar.armed
-	if ability == null or ability.target == AbilityData.Target.CELL or not _is_player_turn():
+	if ability != null and ability.target == AbilityData.Target.CELL:
 		return null
 	var floor_cell: Variant = _input._cell_at_screen(screen) if is_instance_valid(_input) else null
-	if floor_cell is Vector2i and _target_for(ability, floor_cell) != null:
-		return floor_cell
+	if floor_cell is Vector2i and _is_player_turn():
+		var usable := false
+		if ability != null:
+			usable = _target_for(ability, floor_cell) != null
+		else:
+			usable = combat.reachable_cells().has(floor_cell)
+		if usable:
+			return floor_cell
 	var highest_order := -INF
 	var closest_distance := INF
 	var picked: Variant = null
-	for fighter: Character in _live_combat().turn_order():
+	for fighter: Character in combat.turn_order():
 		if not is_instance_valid(fighter) or fighter.is_knocked_out() or fighter.visuals == null:
 			continue
 		var sprite := fighter.visuals.sprite

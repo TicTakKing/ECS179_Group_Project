@@ -75,6 +75,8 @@ func _ready() -> void:
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
 	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
 	_input = get_parent().get_node_or_null(^"../InputController") as InputController
+	if _input != null:
+		_input.exploration_pointer_picker = _body_cell_at_pointer
 	_aggro_overlay = get_parent().get_node_or_null(^"GridOverlay") as GridOverlay
 	if _input != null and _input.has_signal(&"aggro_overlay_toggle_requested"):
 		_input.aggro_overlay_toggle_requested.connect(toggle_aggro_overlay)
@@ -543,6 +545,34 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 		_dialogue.request_talk(npc_id)
 		if GameManager.is_state(GameManager.State.EXPLORATION):
 			_talking_to = null
+
+
+## The cell of the frontmost character whose body is under the pointer, null for none, so a click
+## on a head picks that character rather than the floor behind them. The selected character is
+## clicked straight through: they're already picked, and the tile behind their head is a move.
+func _body_cell_at_pointer(screen: Vector2) -> Variant:
+	var picked: Variant = null
+	var best_order := -INF
+	var best_distance := INF
+	for child in tiles.characters.get_children():
+		var body := child as ExplorationCharacter
+		if body == null or body == mover.selected() or not body.is_visible_in_tree():
+			continue
+		var rect := body.screen_body_rect()
+		if not rect.has_point(screen):
+			continue
+		var order := body.draw_order()
+		var distance := screen.distance_squared_to(rect.get_center())
+		if order > best_order or (order == best_order and distance < best_distance):
+			picked = body.cell
+			best_order = order
+			best_distance = distance
+	return picked
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_input) and _input.exploration_pointer_picker == _body_cell_at_pointer:
+		_input.exploration_pointer_picker = Callable()
 
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
