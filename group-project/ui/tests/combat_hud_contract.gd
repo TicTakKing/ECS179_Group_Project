@@ -63,6 +63,7 @@ func _ready() -> void:
 		await _check_fireball()
 	await _check_autoplay()
 	await _check_last_move_ends_turn()
+	await _check_last_ability_ends_turn()
 	_finish()
 
 
@@ -320,6 +321,13 @@ func _check_bar_reflects_the_rules() -> void:
 			_expect(not pips.visible, "an unlimited ability shows no pips at all")
 	_expect(found_limited, "the bar includes a limited ability to verify its pips")
 	_expect(found_unlimited, "the bar includes an unlimited ability to verify no pips")
+	hero.has_action = false
+	EventBus.combat_state_changed.emit()
+	var hint := _hud.get_node("UnitInfo/Fields/UnavailableAction") as Label
+	_expect(hint.is_visible_in_tree() and hint.text == "Sword: %s" % _combat.why_not(SWORD),
+		"the HUD shows why Sword is unavailable without waiting for a tooltip")
+	hero.has_action = true
+	EventBus.combat_state_changed.emit()
 
 
 func _check_freed_instances() -> void:
@@ -574,11 +582,16 @@ func _check_targeting() -> void:
 
 	sword_button.emit_signal("pressed")
 	_expect(_bar().armed == SWORD, "pressing an ability arms it rather than firing it")
+	_expect(not (_hud.get_node("UnitInfo") as Control).visible and not (_hud.get_node("TurnOrder") as Control).visible,
+		"aiming clears the unit and turn order panels from the board")
 
 	# Out of reach. The HUD does not check range -- it hands the command layer the move and
 	# lets it refuse, which is the only way the two can never disagree.
 	var distance := absi(hero.cell.x - enemy.cell.x) + absi(hero.cell.y - enemy.cell.y)
 	_expect(distance > SWORD.max_range, "the enemy starts outside sword reach (%d cells)" % distance)
+	_hud._on_cell_hover_cleared()
+	_expect(_hud.hover_text() == "Sword: No target in range",
+		"aiming Sword explains that there is no target before the player picks a cell")
 	var before_hp := enemy.data.hp
 	_hud._on_cell_selected(enemy.cell)
 	_expect(enemy.data.hp == before_hp, "an out-of-reach swing lands nothing")
@@ -593,6 +606,8 @@ func _check_targeting() -> void:
 	# the ability dropped first, which is what cancel is for.
 	_hud._on_cancel()
 	_expect(_bar().armed == null, "cancel disarms")
+	_expect((_hud.get_node("UnitInfo") as Control).visible and (_hud.get_node("TurnOrder") as Control).visible,
+		"cancel restores the unit and turn order panels")
 	var moves_before := hero.moves_left
 	_hud._on_cell_selected(step)
 	_expect(hero.cell == step, "with nothing armed, a picked cell is a move")
@@ -1106,3 +1121,24 @@ func _check_last_move_ends_turn() -> void:
 		EventBus.turn_started.disconnect(observe_next)
 	_expect(observed_turns.size() == 1 and observed_turns[0] != hero,
 		"the next fighter's turn starts without pressing End Turn")
+	_expect(_hud.hover_text() == "Turn ended: movement and actions spent",
+		"the auto-end notice remains visible after the next turn starts")
+
+
+func _check_last_ability_ends_turn() -> void:
+	if not await _wait_for_player_turn():
+		return
+	var actor := _hero()
+	var target := _enemy()
+	if target == null:
+		_fail("the final-ability check needs a living enemy")
+		return
+	actor.cell = Vector2i.ZERO
+	target.cell = Vector2i.RIGHT
+	target.data.hp = 100
+	actor.moves_left = 0
+	actor.has_bonus_action = false
+	var ability := SWORD if actor.data.abilities.has(SWORD) else actor.data.abilities[0]
+	_expect(_combat.use_ability(ability, target), "the player can spend their last action on an ability")
+	_expect(not _bar().is_visible_in_tree() and not _combat.has_manual_turn(),
+		"spending the last action on an ability ends the manual turn")

@@ -75,6 +75,14 @@ func toggle_preview() -> void:
 	preview_enabled = not preview_enabled
 
 
+func set_in_place_combat(active: bool) -> void:
+	combat_light.visible = not active
+	# A WorldEnvironment contributes even when its scene branch is hidden.
+	var arena_environment: Environment = null if active else _environment
+	if combat_environment.environment != arena_environment:
+		combat_environment.environment = arena_environment
+
+
 func _on_state_changed(state: int) -> void:
 	if state == GameManager.State.MAIN_MENU:
 		elapsed = 0.0

@@ -50,6 +50,7 @@ func _ready() -> void:
 	await _check_boxed_in_follower_gives_input_back()
 	await _check_recruit_joins_the_back()
 	await _check_freed_follower_drops_out()
+	_check_close_up_cells()
 	if _failures.is_empty():
 		print("party follow contract: OK")
 		get_tree().quit(0)
@@ -310,6 +311,53 @@ func _check_freed_follower_drops_out() -> void:
 		_fail("a freed follower is still in the line of %d" % _follow.followers.size())
 	if _first.cell != Vector2i(7, 7) or _second.cell != Vector2i(6, 7):
 		_fail("the line after a freed follower ended at %s and %s" % [_first.cell, _second.cell])
+
+
+func _check_close_up_cells() -> void:
+	# 1-wide corridor with an antechamber, an enemy ahead, and an NPC in the upper alcove.
+	var corridor_cells: Array[Vector2i] = [
+		Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 2), Vector2i(4, 2), Vector2i(5, 2), Vector2i(6, 2),
+		Vector2i(3, 1), Vector2i(3, 3), Vector2i(4, 1),
+	]
+	var corridor := PathGrid.new(corridor_cells)
+	var blocked: Dictionary[Vector2i, bool] = {
+		Vector2i(6, 2): true, # enemy ahead
+		Vector2i(4, 1): true, # bystander NPC beside corridor
+		Vector2i(3, 1): true, # NPC in upper alcove
+	}
+	var strung_out: Array[Vector2i] = [Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 2)]
+	var closed := FollowScript.close_up_cells(Vector2i(5, 2), strung_out, corridor, blocked)
+	var expected_corridor: Array[Vector2i] = [
+		Vector2i(5, 2), Vector2i(4, 2), Vector2i(3, 2), Vector2i(2, 2), Vector2i(3, 3),
+	]
+	if closed != expected_corridor:
+		_fail("corridor close-up returned %s, expected %s" % [closed, expected_corridor])
+
+	# With the upper alcove unblocked, equidistant antechamber cells tie-break by (y, x).
+	var alcove_closed := FollowScript.close_up_cells(
+		Vector2i(5, 2),
+		strung_out,
+		corridor,
+		{Vector2i(6, 2): true, Vector2i(4, 1): true}
+	)
+	var expected_alcove: Array[Vector2i] = [
+		Vector2i(5, 2), Vector2i(4, 2), Vector2i(3, 2), Vector2i(2, 2), Vector2i(3, 1),
+	]
+	if alcove_closed != expected_alcove:
+		_fail("alcove close-up returned %s, expected %s" % [alcove_closed, expected_alcove])
+
+	# Open room: followers already adjacent to the hero keep their real cells.
+	var room := PathGrid.from_size(7, 7)
+	var beside: Array[Vector2i] = [Vector2i(3, 4), Vector2i(2, 3)]
+	var room_closed := FollowScript.close_up_cells(Vector2i(3, 3), beside, room, {Vector2i(4, 3): true})
+	var expected_room: Array[Vector2i] = [Vector2i(3, 3), Vector2i(3, 4), Vector2i(2, 3)]
+	if room_closed != expected_room:
+		_fail("open room close-up moved adjacent followers to %s" % [room_closed])
+
+	# Null PathGrid fallback preserves [hero_cell] + follower_cells.
+	var fallback := FollowScript.close_up_cells(Vector2i(3, 3), beside, null, {})
+	if fallback != expected_room:
+		_fail("null PathGrid fallback returned %s" % [fallback])
 
 
 ## Puts the state machine in `state` by the legal route, as unit_mover_contract does

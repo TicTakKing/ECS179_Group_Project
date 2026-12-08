@@ -1,11 +1,9 @@
-# Gogo #
+# Dungeon à Gogo #
 
 <!-- SCAFFOLD. Adopted from the course template:
      https://github.com/dr-jam/GameplayProgramming/blob/master/ProjectTemplate-README.md
      The two worked example claims are not copied here; read them at that link.
      Everything in bold or in a comment is a prompt to be replaced, not content. -->
-
-Gogo is the working title, named after the Godot character because the game uses Godot.
 
 ## Summary ##
 
@@ -161,12 +159,13 @@ flowchart TB
     subgraph world["World: levels/world.tscn"]
       TC["TileController<br/>owns the world GridModel"]
       GR["GridRenderer<br/>batched tiles with a shared surface atlas, torches and sky"]
+      WGO["GridOverlay<br/>F9 debug aggro and join range overlay"]
       DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>Estragon’s exploration walks after hero selection"]
-      PFW["PartyFollow<br/>followers trail Hero"]
-      WE["WorldEntities<br/>spawn placement, dialogue and line-of-sight encounters"]
+      UM["UnitMover<br/>bounded exploration walks after hero selection"]
+      PFW["PartyFollow<br/>followers trail Hero, close up via close_up_cells() for in-place fights, and reset after combat"]
+      WE["WorldEntities<br/>spawn placement, dialogue, line-of-sight encounters, alert marks and round joiners"]
       GUIDE["EncounterGuidance<br/>tutorial checklist, first-fight arrows and floor-exit marker"]
       DL["DungeonLoader / WFCProcessor<br/>generates floors and spaces optional recruits by walking distance"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
@@ -174,25 +173,25 @@ flowchart TB
     end
 
     subgraph fight["Combat: combat/combat.tscn"]
-      CM["CombatManager<br/>turns, budgets, animation pacing, win/lose"]
+      CM["CombatManager<br/>turns, budgets, round_started / join(), animation pacing, win/lose"]
       TQ["TurnQueue"]
       CQ["CommandQueue<br/>Move / Ability / Wait"]
       AIP["AIPort → ai_controller"]
-      BF["Battlefield<br/>owns terrain-only GridModel and wall cover"]
+      BF["Battlefield<br/>builds the arena grid and its wall cover"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
-      CV["CombatView<br/>camera, movement and attack highlights, side labels"]
+      CV["CombatView<br/>frames fights and attaches highlights to the active grid"]
       CGR["GridRenderer<br/>battlefield tiles, torches, and a DungeonBackdrop child for sky past the board edge"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
-      HF["HitFeedback<br/>flash, hitstop, floating numbers"]
+      HF["HitFeedback<br/>flash, hitstop, strike shake, stronger defeat feedback, floating numbers"]
       CA["CombatAnimator<br/>queues fighter movement and attacks"]
       CVS["CharacterVisuals<br/>projected artwork lit by the same sun and torches as exploration, directional cast shadows, replaced at boss phases"]
-      DICE["DiceLayer / DiceOverlay<br/>shows the player roll before impact"]
+      DICE["DiceLayer / DiceOverlay<br/>shows the player roll and explains its total before impact"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 
     subgraph hudlayer["UI: CanvasLayer"]
-      HUD["CombatHud<br/>turn order, abilities, hover and dev-key autoplay"]
+      HUD["CombatHud<br/>turn order, abilities, targeting and turn-end notices, dev-key autoplay"]
       PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu (with animated sky) / pause / game over / victory"]
       STATS["PauseMenu / PartyPanel<br/>live stats and selectable roster"]
@@ -203,28 +202,38 @@ flowchart TB
   end
 
   GM -->|"state_changed"| MAIN
-  MAIN -->|"shown in EXPLORATION"| world
+  MAIN -->|"shown in exploration and in-dungeon combat"| world
   MAIN -->|"shown in COMBAT"| fight
   MAIN -->|"binds cursor, mover, follow, rig, and menus"| IN
   MAIN -->|"follows Hero and refreshes bounds on world grid_ready"| CR1
+  MAIN -->|"prepare_world_camera() before an in-dungeon fight"| CV
   UM -->|"move_started / step_taken / move_finished / ally_yielded"| PFW
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
-  WE -->|"places recruits and encounter markers on grid cells"| CHS
+  WE -->|"places recruits and markers, swaps bodies during combat"| CHS
+  WE -->|"shows aggro_range and join_range in EXPLORATION"| WGO
+  MAIN -->|"begin_in_place_combat() and end_in_place_combat()"| WE
+  CM -->|"round_started"| MAIN
+  MAIN -->|"pull_round_joiners() on round 2+"| WE
+  MAIN -->|"join() mid-fight hostiles"| CM
   WE -->|"updates tutorial, first-fight trail and floor-exit guidance"| GUIDE
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"plays and faces fighter animations"| CVS
+  HF -->|"strike shake during in-place combat"| CR1
+  HF -->|"strike shake during arena combat"| CR2
   CA -->|"presents ability_rolled before attack impact"| DICE
+  CM -->|"manual_turn_exhausted after command animation"| HUD
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
   IN -->|"confirm_pressed on the title screen"| MEN
+  IN -->|"aggro_overlay_toggle_requested"| WE
   IN -->|"day_night_preview_requested"| DNC
   DNC -->|"updates sun angle and ambient light"| WL
-  DNC -->|"updates sun angle and ambient light"| CL
+  DNC -->|"updates arena light, disabled for in-dungeon combat"| CL
   DNC -->|"sky, sun and torch globals reach the combat sprite shader"| CVS
   DNC -->|"the DungeonBackdrop reads the same sky globals"| CGR
   MEN -->|"opens the first occupied stat card on pause"| STATS
@@ -248,30 +257,38 @@ flowchart TB
   CUR -->|"EventBus.cell_clicked(cell, info)"| WE["WorldEntities"]
   WE -->|"request_talk(npc_id)"| DR["DialogueRunner"]
   UM -->|"step_taken(unit, cell)"| WE
-  WE -->|"find_group() on a hero step"| AGGRO["AggroQuery"]
-  WE -->|"start_boss_encounter()"| GM["GameManager"]
-  WE -->|"encounter_started"| EB["EventBus"]
+  IN -->|"aggro_overlay_toggle_requested"| WE
+  WE -->|"shows aggro_range and join_range in EXPLORATION"| WGO["World GridOverlay"]
+  WE -->|"find_group() / find_joiners() for aggro and round joiners"| AGGRO["AggroQuery"]
+  WE -->|"close_up_cells() before in-place combat"| PFW2["PartyFollow"]
+  WE -->|"start_boss_encounter(payload)"| GM["GameManager"]
+  WE -->|"encounter_started with party, enemy and blocker cells"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
   HUD -->|"move_current(cell)<br/>use_ability(ability, target) / use_ability_at(ability, cell)"| CM["CombatManager"]
   IN -->|"party_autoplay_toggle_requested"| HUD
   HUD -->|"request_party_autoplay()"| CM
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
-  CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
-  CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
-  CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
+  CQ -->|"find_path over the active grid, with fighter and blocker cells"| PF["Pathfinder"]
+  CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics"]
+  CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, strike shake, numbers"]
   CQ -->|"fighter_moved(path)<br/>ability_rolled / ability_resolving<br/>ability_used / ability_area_used / ability_resolved"| EB
   CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
   HIT --> HF
   HIT --> CVS
   EB --> CA["CombatAnimator<br/>step tweens, attack anims"]
   CA -->|"play(walk / attack / idle), face()"| CVS["CharacterVisuals"]
-  CM -->|"turn_started<br/>combat_state_changed"| EB
+  CM -->|"turn_started<br/>combat_state_changed<br/>fighters_joined"| EB
+  CM -->|"manual_turn_exhausted"| HUD
+  CM -->|"round_started"| MAIN["Main"]
+  MAIN -->|"pull_round_joiners()"| WE
+  MAIN -->|"join()"| CM
   EB --> HUD
   EB --> CV
   HUD -->|"ability_armed_changed"| CV
   CV -->|"movement reach, legal attack targets, hover, turn mark"| GO["GridOverlay"]
-  CV -->|"follow, teleport snap, zoom-to-fit"| CR2["Combat CameraRig"]
+  CV -->|"follow, teleport snap, zoom-to-fit"| CR2["World or arena CameraRig"]
+  HF -->|"brief camera offset at a damaging ability impact, stronger on defeat"| CR2
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
 
@@ -280,7 +297,7 @@ flowchart TB
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
-  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, Roll, ShaderLighting
+  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, EncounterData, Roll, ShaderLighting
   common/scripts/SHARED_INTERFACES.md   the contract between tracks (read before adding a signal)
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash, derived normals), iso_mesh.tres, lighting.gdshaderinc,
@@ -307,7 +324,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `7f44198` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `b9eb89b` and the changes in this commit on 2026-12-07.
 
 # External Code, Ideas, and Structure #
 
@@ -383,6 +400,9 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
   `gui/theme/custom`, so every Control inherits it and nothing needs a `theme_override_*`
 - [`group-project/ui/hud/`](group-project/ui/hud/): turn order bar, unit panel, ability
   bar with uses pips and gamepad focus ring, hover step-cost/target readout, End turn
+- The combat HUD explains unavailable actions, hides the unit and turn-order panels while
+  aiming, and confirms when the player spends the last of their movement and actions. The
+  first dice roll explains the total. [Playtest follow-up](https://github.com/TicTakKing/ECS179_Group_Project/issues/213)
 - [`group-project/ui/tooltip/`](group-project/ui/tooltip/): tooltips composed from live
   data, re-composing while open
 - [`group-project/ui/party/`](group-project/ui/party/): out-of-combat party list driven by
@@ -398,7 +418,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
 [`AGENTS.md`](AGENTS.md) for the area split.
 
 - [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd):
-  mouse, keyboard, and gamepad intents, named locks, and d-pad cell cursor stepping
+  mouse, keyboard, and gamepad intents, named locks, dev-key signals (`F6`-`F9`), and d-pad
+  cell cursor stepping
 - [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd): click a
   unit, click a cell, and it walks there
 - [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd): orthographic
@@ -427,7 +448,9 @@ Input handling, camera setup, character movement, graphics, and performance. See
   animations during a combat step
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
   [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
-  hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
+  hit flash, unscaled hitstop and strike shake, and `IsoMetrics`-projected floating damage/heal numbers.
+  A defeat adds a longer red flash on the defeated fighter and a stronger shake.
+  The shake restores the active camera's starting offset after the strike and when combat pauses or ends.
 - [`group-project/common/shaders/lighting.gdshaderinc`](group-project/common/shaders/lighting.gdshaderinc),
   [`group-project/common/shaders/tile.gdshader`](group-project/common/shaders/tile.gdshader),
   [`group-project/common/shaders/iso_mesh.gdshader`](group-project/common/shaders/iso_mesh.gdshader),
@@ -457,6 +480,11 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
   and connects world clicks and movement to dialogue and combat. Selecting Estragon unlocks
   tutorial movement. Players can talk to or recruit allies at their own pace.
+  Line-of-sight encounters close trailing allies up via `PartyFollow.close_up_cells()`, run
+  on the dungeon grid with its camera and lights, flash `"!"` alert marks over pulled or
+  round-2+ joining enemies (`CombatManager.round_started` / `join()`), and expose an `F9`
+  aggro/join range overlay on `World/GridOverlay`. On victory the party regroups at the
+  hero’s last combat cell.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 
@@ -539,7 +567,7 @@ The tutorial in engine, and the movement restriction:
 - [`5cbb7fc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc) checks off each tutorial action with the existing UI icons as the player does it
 - [`0bbc0ab`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0bbc0ab) sizes the panel to its wrapped text after a launch showed it stretching off screen
 
-#### Competency claim 2: Engine Usage (Developed)
+#### Competency claim 2: Engine Usage (Mastered)
 Input needs to be distributed between a number of different readers, with a number of different contexts to be managed. instead of having every component that reads input track whether or not it should be active, while contending over locks on the different sources; a single InputContrller was used to broker signals. It takes the form of a pub sub architecture, where readers only get an input signal if it lies within their specific context. This allows all contextual switches to be centralized and avoids fighting over locks.
 
 
@@ -569,7 +597,38 @@ Representing a 2D asset in 3D space:
 #### Competency claim 3: Game Design Reasoning (Mastered)
 Balancing games is hard. This game is a turn based dungeon crawler with a recruitment mechaninc. We wanted to invenctivize player to explore the dungeon before fighting the boss, but we didn't want to burden them with the need to recruit every single potential party member in order to do so. A team member ran simulations of combat between Estragon and the Boss, and confirmed that Estragon loses every time alone, and wins every time with all party members, which means that players can choose to risk fighting the boss anywhere between those two points, but aren't guaranteed a win unless they recruit every potential party member, and then play well (at least as well as our test bench combat ai).
 
+That spectrum only matters if the player ever meets the choice, and for most of the
+project they could not. The boss's reinforcement rule existed in the code while a normal
+run had no way to start a conversation at all, so nobody could act on it. Putting the NPCs
+on the map and starting conversations from exploration clicks (`cb2f03c`) is what made the
+decision reachable. My part of this design is how the player meets it: when the fight
+option is offered, what the game tells them about the cost, whether declining is
+recoverable, and whether they are allowed to walk away at all.
 
+I considered three ways to present it. Leave it unsignalled, which keeps the spectrum
+intact but makes the eventual loss unexplainable — a player who walks past all three and
+then loses to the boss has no way to connect the two. Signal it in the opening and let
+them proceed regardless. Or gate it, holding movement until all three are recruited. I
+wrote the principle down first, on [#153](https://github.com/TicTakKing/ECS179_Group_Project/issues/153):
+keep the fight route available for players who choose to go alone.
+
+Forty-one minutes later I shipped the opposite. `d8d587c` held movement until every NPC
+was recruited and hid their fight option while it held, which collapsed the spectrum this
+claim is about down to a single point. The one thing I kept was an escape hatch: a
+declined recruit stays on the map to talk to again, so the gate could not be failed
+permanently. Dominic found the real problem by playing a full run and wrote it up in
+[#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179) — no normal run could
+leave anyone behind, so the boss never called the reinforcements it was designed around. I
+had optimised against the unexplainable loss and deleted the choice to get it, which is the
+more valuable of the two.
+
+In Salen and Zimmerman's terms I had made the opening discernible and left the consequence
+unintegrated: the checklist always told the player what to do next, and nothing told them
+what it would cost later. The fix is to demote recruitment one step rather than drop the
+guidance — unlock movement, keep the route to the first fight withheld until all three
+conversations are finished however they end, and state the cost at the moment of the choice
+instead of only in the checklist. That change is still open as of this writing, and it is
+the one the evidence below does not yet contain.
 
 ##### Evidence
 
@@ -579,17 +638,22 @@ Making the choice reachable at all, which it was not before:
 - [`a5932ac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a5932ac) has the early adventurers suggest recruiting the others
 - [`242a4be`](https://github.com/TicTakKing/ECS179_Group_Project/commit/242a4be) puts the recruitment prompt in the opening objective and fades the guidance arrows by distance
 
-How much the game insists:
+The principle, and the commit that broke it:
 
-- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) gates walking on the opening recruitment, and keeps a declined recruit on the map to talk to again
+- [#153](https://github.com/TicTakKing/ECS179_Group_Project/issues/153), 15:16 on 2026-12-06: keep the fight route available for players who choose to go alone
+- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c), 15:57 the same day, gates walking on the opening recruitment and hides the fight option while it holds. It does keep a declined recruit on the map to talk to again
 - [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) withholds the route to the first fight until the party is assembled
+
+Where it was caught:
+
+- [#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179) is Dominic's full playthrough and his argument: the gate means no run can leave anyone behind, so the boss never meets the NPCs you did not take
 
 What the choice costs, measured by Dominic:
 
 - [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) records 20 simulated boss fights each way: a lone Estragon lost all 20, the full party won all 20
 - [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163) is the boss calling whoever you left behind, or five backups if you recruited everyone
 
-#### Competency claim 4: Interaction Loops (Developed)
+#### Competency claim 4: Interaction Loops (Mastered)
 Combat is turn by turn based, based on the initiative level of the character. It cycles between each, and allows you to spend a pool of points taking actions, either moving, attacking, or taking potions. It continue until all of the characters on one side are eliminated, either the enemies, resulting in a win condition, or Estragon and Allies, the loss condition. The game has a number of overlays that show the player what tiles are eligible to move to, as well as whats eligible for attacks. As characters are eliminated the turns get tighter, until you're only playing with a couple characters and turns go by quickly. Movement range shrinks as points are spent, and eligible targets change as they go out of range.
 
 The initiative order, the action and movement pools, potions, and the win and loss

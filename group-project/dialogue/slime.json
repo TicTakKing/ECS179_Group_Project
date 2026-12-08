@@ -1,0 +1,99 @@
+{
+  "start": [
+    {
+      "say": "Aye I'm da slime. I do slime stuff and look goopy."
+    },
+    {
+      "ask": "Ya want some goo?",
+      "choices": [
+        {
+          "label": "Accept Goo",
+          "goto": "Just a friendly Goo man"
+        },
+        {
+          "label": "Ew, you Stink",
+          "goto": "Chapter 2: Rage"
+        }
+      ]
+    }
+  ],
+  "The life story": [
+    {
+      "say": "Did anybody ever tell you you're a good listener?"
+    },
+    {
+      "say": "Well you are. My father was never a good listener. He used to morph into the corporeal form of his most fearsome enemies and scream in their native tongue. I tell ya...that man knew his goo..."
+    },
+    {
+      "say": "I could never get a word in, at least not with his warrior shouts echoing across the dungeon walls. He was all I had though. Sorry am I boring you? I didn't mean to talk your ear off. I hope it's no whammy-"
+    },
+    {
+      "say": "Oops I mean't no big deal! No whammy-"
+    },
+    {
+      "ask": "No whammy! NO WHAMMY! NO WHAMMY! NO WHAMMY! NO WHAMMY! NO WHAMMY! NO WHAMMY! STOP-",
+      "choices": [
+        {
+          "label": "walk away slowly",
+          "goto": "Survive"
+        },
+        {
+          "label": "kill",
+          "goto": "Chapter 2: Rage"
+        }
+      ]
+    }
+  ],
+  "Survive": [
+    {
+      "do": "leave"
+    }
+  ],
+  "Chapter 2: Rage": [
+    {
+      "do": "fight"
+    }
+  ],
+  "Just a friendly Goo man": [
+    {
+      "say": "No one's ever accepted the goo before. I really didn't expect that of you. Y'know...it's so nice to be treated with some decency. Everyone always looks at me. They say..."
+    },
+    {
+      "ask": "\"Hey slime\", they says, \"you stink\", they says. Y'know it's just so hurtful.",
+      "choices": [
+        {
+          "label": "*say nothing*",
+          "goto": "The life story"
+        },
+        {
+          "label": "Okay...but you do stink.",
+          "goto": "Chapter 2: Rage"
+        }
+      ]
+    }
+  ],
+  "_editor": {
+    "positions": {
+      "start": [
+        0,
+        0
+      ],
+      "The life story": [
+        1100,
+        -300
+      ],
+      "Survive": [
+        1626,
+        309
+      ],
+      "Chapter 2: Rage": [
+        1560,
+        660
+      ],
+      "Just a friendly Goo man": [
+        500,
+        -40
+      ]
+    }
+  }
+}

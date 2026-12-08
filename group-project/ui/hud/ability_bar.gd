@@ -180,6 +180,17 @@ func disarm() -> void:
 	ability_armed.emit(null)
 
 
+## Short explanation for the first greyed-out action. Detailed hover tooltips still
+## explain each action separately.
+func unavailable_hint() -> String:
+	for button in _buttons:
+		if button.disabled:
+			var reason := TooltipText.refusal(button.ability, _actor, _combat)
+			if not reason.is_empty():
+				return "%s: %s" % [button.text, reason]
+	return ""
+
+
 func _build_button(ability: AbilityData, actor: Character, index: int) -> AbilityButton:
 	var button := AbilityButton.new()
 	button.name = "Ability%d" % index

@@ -42,6 +42,7 @@ signal ability_armed_changed(ability: AbilityData)
 @onready var _ability_bar: AbilityBar = $Actions/Bar
 @onready var _hover_panel: PanelContainer = $HoverInfo
 @onready var _hover_label: Label = $HoverInfo/Label
+@onready var _unavailable_action: Label = $UnitInfo/Fields/UnavailableAction
 
 ## What autoplay would say if anything displayed it. There is no control for it any more:
 ## handing the party to the AI is a developer action on F8, not something a player at a
@@ -56,6 +57,7 @@ var _actor: Character = null
 var _bar_actor: Character = null
 var _hovered: Variant = null
 var _hover_info: Dictionary = {}
+var _turn_notice_timer: SceneTreeTimer
 
 
 func _ready() -> void:
@@ -69,6 +71,8 @@ func _ready() -> void:
 			_claim_player_turns()
 		if _combat.has_method(&"turn_status"):
 			_turn_order.status_query = Callable(_combat, &"turn_status")
+		if _combat.has_signal(&"manual_turn_exhausted"):
+			_combat.connect(&"manual_turn_exhausted", _on_manual_turn_exhausted)
 		_ability_bar.set_combat(_combat)
 	_input = get_node_or_null(input_path) as InputController
 	if _input != null:
@@ -168,6 +172,7 @@ func _clear() -> void:
 	_bar_actor = null
 	_hovered = null
 	_hover_info = {}
+	_turn_notice_timer = null
 	_ability_bar.show_actor(null)
 	_unit_info.show_actor(null)
 	_turn_order.set_combatants([])
@@ -312,6 +317,7 @@ func _is_player_turn() -> bool:
 		and combat != null
 		and combat.current_actor == actor
 		and not bool(combat.auto_play_party)
+		and (not combat.has_method(&"has_manual_turn") or combat.has_manual_turn())
 	)
 
 
@@ -471,20 +477,40 @@ func _after_command() -> void:
 	_refresh_hover()
 
 
+func _on_manual_turn_exhausted() -> void:
+	var timer := get_tree().create_timer(1.6, false)
+	_turn_notice_timer = timer
+	_refresh_hover()
+	await timer.timeout
+	if _turn_notice_timer == timer:
+		_turn_notice_timer = null
+		_refresh_hover()
+
+
 func _refresh_hover() -> void:
 	if _hover_panel == null or _hover_label == null:
 		return
-	if not visible or not _is_player_turn() or _hovered == null or _live_combat() == null:
-		_hover_panel.visible = false
-		_hover_label.text = ""
-		return
-	var cell: Vector2i = _hovered
-	var armed := _ability_bar.armed
-	var result: Array = (
-		_armed_hover_readout(armed, cell) if armed != null else _move_hover_readout(cell)
-	)
-	var text: String = result[0]
-	var variation: StringName = result[1]
+	var mine := visible and _is_player_turn()
+	var armed := _ability_bar.armed if mine else null
+	($UnitInfo as Control).visible = _live_actor() != null and armed == null
+	($TurnOrder as Control).visible = armed == null
+	_unavailable_action.text = _ability_bar.unavailable_hint() if mine and armed == null else ""
+	_unavailable_action.visible = not _unavailable_action.text.is_empty()
+	var text := ""
+	var variation := &"Figures"
+	if visible and _turn_notice_timer != null and armed == null:
+		text = "Turn ended: movement and actions spent"
+	elif mine and _hovered is Vector2i:
+		var cell: Vector2i = _hovered
+		var result := _armed_hover_readout(armed, cell) if armed != null else _move_hover_readout(cell)
+		text = result[0]
+		variation = result[1]
+	elif armed != null:
+		var refusal := TooltipText.refusal(armed, _live_actor(), _live_combat())
+		var name := armed.display_name if not armed.display_name.is_empty() else String(armed.id)
+		text = "%s: %s" % [name, refusal if not refusal.is_empty() else "choose a target"]
+		if not refusal.is_empty():
+			variation = &"Unavailable"
 	_hover_label.text = text
 	_hover_label.theme_type_variation = variation
 	_hover_panel.visible = text != ""

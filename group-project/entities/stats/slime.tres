@@ -6,7 +6,7 @@
 
 [resource]
 script = ExtResource("3_janqc")
-display_name = "Monster"
+display_name = "Enemy"
 base_hp = 8
 strength = 1
 intelligence = -2

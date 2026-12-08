@@ -364,8 +364,25 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			return
 		if target == data.encounter_cells[0]:
-			_expect(encounters.size() == 1 and encounters[0] == EncounterData.slime_default().to_dict(),
-				"the generated trail reaches the original single Slime as the first fight")
+			var opening: Dictionary = encounters[0] if encounters.size() == 1 else {}
+			var opening_enemies: Array = opening.get("enemies", [])
+			_expect(encounters.size() == 1 and EncounterData.payload_in_place(opening)
+				and opening_enemies.size() == 1
+				and opening_enemies[0].get("character") == EncounterData.SLIME_CHARACTER
+				and opening_enemies[0].get("cell") == target,
+				"the first fight places the original single Slime on its dungeon marker")
+			var battlefield := combat.get_node(^"Battlefield") as Battlefield
+			var combat_view := combat.get_node(^"CombatView") as CombatView
+			_expect(Pathfinder.get_grid() == tiles.model and battlefield.model == null
+				and combat_view.overlay.model == tiles.model and combat_view.cursor.grid_override == tiles.model,
+				"the in-place fight picks cells and draws highlights on the dungeon grid")
+			_expect(camera.is_current() and combat_view.camera() == camera
+				and rig.bounds == tiles.model.rect and rig.follow_target() == null,
+				"in-place combat keeps the world camera and dungeon bounds without following Hero")
+			GameManager.request_pause()
+			GameManager.resume_from_pause()
+			_expect(camera.is_current() and rig.follow_target() == null,
+				"pausing and resuming keeps the same in-place fight camera")
 			checked_trail = true
 			var moved := 0
 			var trailing := 0

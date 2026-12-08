@@ -64,6 +64,7 @@ func run(tree: SceneTree) -> int:
 	_test_aggro_corner_rule()
 	_test_aggro_chains()
 	_test_aggro_pulls_each_hostile_once()
+	_test_aggro_find_joiners()
 	print("AI tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	return 1 if _failures > 0 else 0
 
@@ -524,3 +525,34 @@ func _test_aggro_pulls_each_hostile_once() -> void:
 	_check(_pulled(Vector2i(0, 0), reachable_twice, room)
 		== [Vector2i(4, 0), Vector2i(0, 4), Vector2i(4, 4)],
 		"a hostile both seeds can see joins once, after the seeds")
+
+
+## The cells AggroQuery.find_joiners pulls, in discovery order
+func _joined(fighters: Array[Vector2i], cells: Array[Vector2i], paths: PathGrid,
+		join := 4) -> Array[Vector2i]:
+	var group := AggroQuery.find_joiners(fighters, _hostiles(cells), paths, join)
+	var out: Array[Vector2i] = []
+	for record in group:
+		out.append(record["cell"])
+	return out
+
+
+func _test_aggro_find_joiners() -> void:
+	var row := PathGrid.from_size(16, 1)
+	var hostiles: Array[Vector2i] = [Vector2i(5, 0), Vector2i(9, 0), Vector2i(14, 0)]
+	_check(_joined([Vector2i(0, 0)], hostiles, row).is_empty(),
+		"a fighter past join range pulls nothing")
+	_check(_joined([Vector2i(1, 0)], hostiles, row) == [Vector2i(5, 0), Vector2i(9, 0)],
+		"a fighter moving into join range pulls the hostile in sight and chains within join range")
+
+	var walled := PathGrid.from_size(16, 1, [Vector2i(2, 0)])
+	_check(_joined([Vector2i(0, 0)], [Vector2i(4, 0)], walled).is_empty(),
+		"a wall between fighter and idle hostile blocks joining")
+	_check(_joined([Vector2i(0, 0), Vector2i(3, 0)], [Vector2i(4, 0)], walled) == [Vector2i(4, 0)],
+		"another fighter on the open side of the wall still pulls the idle hostile")
+	_check(_joined([Vector2i(0, 0)], [Vector2i(4, 0)], null) == [Vector2i(4, 0)],
+		"with no grid handed over find_joiners treats sight as unobstructed")
+
+	var room := PathGrid.from_size(8, 8)
+	_check(_joined([Vector2i(0, 0), Vector2i(4, 4)], [Vector2i(4, 0)], room) == [Vector2i(4, 0)],
+		"an idle hostile seen by multiple fighters joins once")

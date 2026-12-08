@@ -324,6 +324,19 @@ func _step(unit: Node, to: Vector2i) -> void:
 	_update_marker()
 
 
+## A combat swap replaces the exploration sprite, so finish any visual catch-up
+## at its already-registered cell before taking the body off the board.
+func finish_step(unit: Node3D) -> void:
+	var id := unit.get_instance_id()
+	var tween: Tween = _steps.get(id)
+	if tween == null:
+		return
+	tween.kill()
+	_steps.erase(id)
+	unit.position = IsoMetrics.cell_to_world(unit.cell)
+	tween.finished.emit.call_deferred()
+
+
 ## One cell for a unit something else is moving, such as a follower, with the same facing, tween and marker as a walk
 func step(unit: Node, to: Vector2i) -> void:
 	await _step(unit, to)
