@@ -248,7 +248,7 @@ func _yielding_ally(grid: GridModel, cell: Vector2i) -> Node:
 	# The leader's steps can trigger encounters. Never move that unit as a side effect.
 	if ally == _party_leader:
 		return null
-	return ally if _is_party_member.is_valid() and _is_party_member.call(ally) and not is_stepping(ally) else null
+	return ally if _is_party_member.is_valid() and _is_party_member.call(ally) else null
 
 
 func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
@@ -267,7 +267,8 @@ func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
 		var grid := Pathfinder.get_grid()
 		var next := path[index]
 		if grid != null and grid.is_occupied(next):
-			if grid.is_occupied(destination):
+			# A follower on the destination makes room like one anywhere else, so only others end the walk
+			if grid.is_occupied(destination) and _yielding_ally(grid, destination) == null:
 				_show_notice(destination, "Occupied")
 				break
 			path = _find_route(unit.cell, destination, grid, steps_left)
@@ -282,6 +283,10 @@ func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
 			if ally == null:
 				_show_notice(destination, "No clear route")
 				break
+			# A follower still arriving is waited for, then the cell is looked at again
+			if is_stepping(ally):
+				await get_tree().process_frame
+				continue
 			# Both steps register their own destinations before their tweens start.
 			# Free the old cell first so the grid never reports stacked party members.
 			grid.remove_occupant(unit)

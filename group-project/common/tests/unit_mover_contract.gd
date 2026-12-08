@@ -43,6 +43,8 @@ func _ready() -> void:
 	await _check_click_mid_walk_redirects()
 	await _check_manual_control_is_leader_only()
 	await _check_occupied_passage()
+	await _check_waits_for_an_arriving_ally()
+	await _check_ally_moving_onto_the_destination()
 	await _check_context_gating()
 	await _check_pause_round_trip()
 	await _check_combat_turns_do_not_reach_the_world()
@@ -338,6 +340,39 @@ func _check_occupied_passage() -> void:
 		_fail("the non-party blocker did not cause a visible routing refusal")
 	stranger.free()
 	_grid.set_terrain(Vector2i(4, 9), TileType.Id.FLOOR)
+
+
+## A follower still stepping onto the way ahead is waited for rather than treated as a wall
+func _check_waits_for_an_arriving_ally() -> void:
+	var ally: Node = _units["other"]
+	_grid.set_terrain(Vector2i(4, 9), TileType.Id.WALL)
+	_reset_hero(Vector2i(2, 8))
+	ally.cell = Vector2i(5, 8)
+	_mover.seconds_per_step = 0.1
+	# Into the 1-wide gap, still mid-step when the hero sets off
+	_mover.step(ally, Vector2i(4, 8))
+	if _mover.walk(_hero(), Vector2i(6, 8)):
+		await _mover.move_finished
+		if _hero().cell != Vector2i(6, 8):
+			_fail("a walk stopped at %s behind an ally that was still arriving" % _hero().cell)
+	else:
+		_fail("refused a walk past an ally that was still arriving")
+	_mover.seconds_per_step = 0.01
+	_grid.set_terrain(Vector2i(4, 9), TileType.Id.FLOOR)
+
+
+## Followers move while the leader walks, so one can be standing on the destination by the time it gets there
+func _check_ally_moving_onto_the_destination() -> void:
+	var ally: Node = _units["other"]
+	_reset_hero(Vector2i(1, 8))
+	ally.cell = Vector2i(5, 7)
+	if not _mover.walk(_hero(), Vector2i(5, 8)):
+		_fail("refused a walk to an empty cell")
+		return
+	ally.cell = Vector2i(5, 8)
+	await _mover.move_finished
+	if _hero().cell != Vector2i(5, 8) or ally.cell == Vector2i(5, 8):
+		_fail("an ally on the destination stopped the walk at %s" % _hero().cell)
 
 
 ## The gesture is exploration's. In combat the same two clicks are `CombatHud`'s, spent

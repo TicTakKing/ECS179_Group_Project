@@ -58,7 +58,9 @@ func run() -> void:
 	var destination := start_cell + Vector2i.DOWN
 	_expect(tiles.model.is_walkable(destination), "the movement fixture can normally be entered")
 	_click(input, destination)
-	await get_tree().create_timer(0.1).timeout
+	await mover.move_finished
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_expect(hero.cell == destination, "one click walks the solo hero without selecting them first")
 	_expect(guidance._checklist[0] and guidance._check_icons[0].texture.region == TurnOrderBar.DONE_REGION,
 		"the first walk checks off the task with the existing artwork")

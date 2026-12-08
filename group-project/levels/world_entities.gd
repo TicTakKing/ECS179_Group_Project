@@ -399,11 +399,8 @@ func _install(data: DungeonData) -> void:
 	parking.erase(spawn)
 	for cell in _npcs:
 		parking.erase(cell)
-	# Park the party in marching order rather than on whatever cells the flood returned first.
-	# PartyFollow steps a follower into the cell the unit ahead of it just left, and takes a
-	# longer route only during a catch-up, which a walk that ends in combat never runs. A
-	# follower parked off the line takes the one step that happens to be adjacent and then
-	# drops out for the rest of the floor.
+	# Park the party as a line rather than on whatever cells the flood returned first, so a
+	# walk that ends straight in combat doesn't start it with followers strung across the room.
 	var ahead := spawn
 	var taken: Dictionary[Vector2i, bool] = {}
 	for follower in party_follow.followers:
