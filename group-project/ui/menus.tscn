@@ -92,6 +92,67 @@ horizontal_alignment = 1
 layout_mode = 2
 text = "Start"
 
+[node name="Settings" type="Button" parent="MainMenu/Box/VBox"]
+layout_mode = 2
+text = "Settings"
+
+[node name="SettingsBox" type="PanelContainer" parent="MainMenu"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="MainMenu/SettingsBox"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="MainMenu/SettingsBox/VBox"]
+layout_mode = 2
+theme_type_variation = &"TitleLabel"
+text = "Settings"
+horizontal_alignment = 1
+
+[node name="Volumes" type="GridContainer" parent="MainMenu/SettingsBox/VBox"]
+layout_mode = 2
+columns = 2
+
+[node name="MasterLabel" type="Label" parent="MainMenu/SettingsBox/VBox/Volumes"]
+layout_mode = 2
+text = "Master volume"
+
+[node name="Master" type="HSlider" parent="MainMenu/SettingsBox/VBox/Volumes"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+size_flags_vertical = 4
+max_value = 1.0
+step = 0.05
+value = 1.0
+
+[node name="MusicLabel" type="Label" parent="MainMenu/SettingsBox/VBox/Volumes"]
+layout_mode = 2
+text = "Music volume"
+
+[node name="Music" type="HSlider" parent="MainMenu/SettingsBox/VBox/Volumes"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+size_flags_vertical = 4
+max_value = 1.0
+step = 0.05
+value = 1.0
+
+[node name="Fullscreen" type="Button" parent="MainMenu/SettingsBox/VBox"]
+layout_mode = 2
+toggle_mode = true
+text = "Fullscreen: Off"
+
+[node name="Back" type="Button" parent="MainMenu/SettingsBox/VBox"]
+layout_mode = 2
+text = "Back"
+
 [node name="PauseMenu" type="Control" parent="."]
 visible = false
 layout_mode = 1

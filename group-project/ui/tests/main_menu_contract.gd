@@ -39,6 +39,7 @@ func _ready() -> void:
 	_check_transition_exists()
 	await _check_show_for()
 	await _check_fits()
+	await _check_settings()
 	await _check_sky_animation_on_title()
 	await _check_start_button()
 	await _check_pause_keeps_lighting()
@@ -72,6 +73,10 @@ func _check_structure() -> void:
 	_expect(
 		_menus.get_node_or_null("MainMenu/Box/VBox/Start") is Button,
 		"the main menu has a Start button"
+	)
+	_expect(
+		_menus.get_node_or_null("MainMenu/Box/VBox/Settings") is Button,
+		"the main menu has a Settings button"
 	)
 	var title := _menus.get_node_or_null("MainMenu/Box/VBox/Title") as Label
 	_expect(title != null and not title.text.is_empty(), "the main menu has a title")
@@ -210,6 +215,69 @@ func _check_fits() -> void:
 			rect.position.x, rect.position.y, rect.size.x, rect.size.y
 		]
 	)
+
+
+## The settings box swaps in for the title box, drives the Master and Music buses, and keeps
+## what it set. Runs on a scratch settings file so a developer's saved volumes survive.
+func _check_settings() -> void:
+	print("-- Settings sets and keeps the volumes")
+	if not GameManager.is_state(GameManager.State.MAIN_MENU):
+		_fail("the settings check needs the title screen")
+		return
+	var real_path: String = AudioManager.settings_path
+	AudioManager.settings_path = "user://main_menu_contract_settings.cfg"
+	var master_before := AudioManager.volume(&"Master")
+	var music_before := AudioManager.volume(AudioManager.MUSIC_BUS)
+	var master_bus := AudioServer.get_bus_index(&"Master")
+	var music_bus := AudioServer.get_bus_index(AudioManager.MUSIC_BUS)
+	_expect(music_bus > 0 and AudioServer.get_bus_send(music_bus) == &"Master", "a Music bus feeds Master")
+	var bgm := AudioManager._bgm as AudioStreamPlayer
+	_expect(bgm == null or bgm.bus == AudioManager.MUSIC_BUS, "the title music plays on the Music bus")
+
+	var title_box := _menus.get_node("MainMenu/Box") as Control
+	var settings_box := _menus.get_node("MainMenu/SettingsBox") as Control
+	var master := _menus.get_node("MainMenu/SettingsBox/VBox/Volumes/Master") as HSlider
+	var music := _menus.get_node("MainMenu/SettingsBox/VBox/Volumes/Music") as HSlider
+	_expect(not settings_box.visible, "the settings box starts hidden")
+	(_menus.get_node("MainMenu/Box/VBox/Settings") as Button).pressed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(settings_box.visible and not title_box.visible, "Settings swaps the title box for the settings box")
+	var view := Rect2(Vector2.ZERO, Vector2(UiDesign.DESIGN_SIZE))
+	_expect(view.grow(0.5).encloses(settings_box.get_global_rect()), "the settings box fits the design viewport")
+	_expect(absf(master.value - master_before) <= master.step and absf(music.value - music_before) <= music.step,
+		"the sliders open on the live volumes")
+	_expect(master.get_node(master.focus_neighbor_bottom) == music, "the pad steps down from Master to Music")
+
+	master.value = 0.5
+	music.value = 0.0
+	_expect(absf(AudioManager.volume(&"Master") - 0.5) < 0.001 and not AudioServer.is_bus_mute(master_bus),
+		"the Master slider sets the Master bus")
+	_expect(AudioServer.is_bus_mute(music_bus) and is_zero_approx(AudioManager.volume(AudioManager.MUSIC_BUS)),
+		"the Music slider at 0 mutes the Music bus")
+	_send_enter(true)
+	_send_enter(false)
+	_expect(GameManager.is_state(GameManager.State.MAIN_MENU),
+		"Enter with the settings box open leaves the game on the title screen")
+
+	_menus._on_cancel_pressed()
+	_expect(not settings_box.visible and title_box.visible, "cancel closes the settings box")
+	var config := ConfigFile.new()
+	_expect(config.load(AudioManager.settings_path) == OK
+		and absf(float(config.get_value("volume", "Master", -1.0)) - 0.5) < 0.001
+		and is_zero_approx(float(config.get_value("volume", "Music", -1.0))),
+		"closing the settings box saves both volumes")
+	AudioManager.set_volume(&"Master", 1.0)
+	AudioManager.set_volume(AudioManager.MUSIC_BUS, 1.0)
+	AudioManager.load_settings()
+	_expect(absf(AudioManager.volume(&"Master") - 0.5) < 0.001
+		and is_zero_approx(AudioManager.volume(AudioManager.MUSIC_BUS)),
+		"saved volumes load back")
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(AudioManager.settings_path))
+	AudioManager.settings_path = real_path
+	AudioManager.set_volume(&"Master", master_before)
+	AudioManager.set_volume(AudioManager.MUSIC_BUS, music_before)
 
 
 ## Pressing Start has to leave the game exploring. Driven through `emit_signal` rather
