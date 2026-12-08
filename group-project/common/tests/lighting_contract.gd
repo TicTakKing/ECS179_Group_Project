@@ -143,8 +143,9 @@ func _check_shader_lighting_api() -> void:
 	var torches := ShaderLighting.default_torches_for(layout)
 	var count := int(torches.get("count", -1))
 	_expect(
-		count > 6 and count <= ShaderLighting.MAX_AUTO_TORCHES,
-		"placeholder_layout generates %d torches (7..%d)" % [count, ShaderLighting.MAX_AUTO_TORCHES]
+		count > 0 and count <= ShaderLighting.MAX_AUTO_TORCHES and _lights_every_wall(layout, torches),
+		"placeholder_layout generates %d torches (1..%d) that light every wall"
+		% [count, ShaderLighting.MAX_AUTO_TORCHES]
 	)
 	_expect(
 		is_equal_approx(torches["color_energy"][0].w, ShaderLighting.DEFAULT_TORCH_ENERGY)
@@ -158,8 +159,10 @@ func _check_shader_lighting_api() -> void:
 	var dungeon_torches := ShaderLighting.default_torches_for(dungeon_grid)
 	var dungeon_count := int(dungeon_torches.get("count", -1))
 	_expect(
-		dungeon_count >= 40 and dungeon_count <= ShaderLighting.MAX_AUTO_TORCHES,
-		"44x44 dungeon generates %d torches (40..%d)" % [dungeon_count, ShaderLighting.MAX_AUTO_TORCHES]
+		dungeon_count > 0 and dungeon_count <= ShaderLighting.MAX_AUTO_TORCHES
+		and _lights_every_wall(dungeon_grid, dungeon_torches),
+		"44x44 dungeon generates %d torches (1..%d) that light every wall"
+		% [dungeon_count, ShaderLighting.MAX_AUTO_TORCHES]
 	)
 	var dungeon_pos: Array[Vector4] = dungeon_torches["pos_radius"]
 	var min_pair_dist: float = INF
@@ -319,6 +322,37 @@ func _build_test_dungeon_grid(width: int, height: int) -> GridModel:
 			if ry < 3:
 				grid.fill_rect(Rect2i(room.position.x + 3, room.end.y, 2, 3), TileType.Id.FLOOR)
 	return grid
+
+
+## Whether every floor cell beside a wall has a torch within MIN_TORCH_SPACING of its wall mount
+## Stops being guaranteed once placement runs into MAX_AUTO_TORCHES, so a capped set passes
+func _lights_every_wall(grid: GridModel, torches: Dictionary) -> bool:
+	var count := int(torches.get("count", 0))
+	if count >= ShaderLighting.MAX_AUTO_TORCHES:
+		return true
+	var positions: Array[Vector4] = torches["pos_radius"]
+	# Mounts sit a quarter cell from the floor cell's center
+	var reach := ShaderLighting.MIN_TORCH_SPACING + IsoMetrics.CELL * 0.25
+	for y: int in range(grid.rect.position.y, grid.rect.end.y):
+		for x: int in range(grid.rect.position.x, grid.rect.end.x):
+			var cell := Vector2i(x, y)
+			if grid.terrain_at(cell) != TileType.Id.FLOOR:
+				continue
+			var beside_wall := false
+			for dir: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				beside_wall = beside_wall or grid.terrain_at(cell + dir) == TileType.Id.WALL
+			if not beside_wall:
+				continue
+			var center := IsoMetrics.cell_to_world(cell)
+			var lit := false
+			for i: int in count:
+				var torch := positions[i]
+				if Vector2(torch.x - center.x, torch.z - center.z).length() < reach:
+					lit = true
+					break
+			if not lit:
+				return false
+	return true
 
 
 func _check_scene_wiring() -> void:
