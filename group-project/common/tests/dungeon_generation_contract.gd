@@ -357,7 +357,10 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		start_cells.append(follower.cell)
 	var checked_trail := false
 	for target in data.encounter_cells:
-		await _walk_to(main, data, target, hero)
+		# A pull can take this marker along with an earlier group
+		if not world_entities._encounters.has(target):
+			continue
+		await _walk_until_pulled(main, data, target, hero)
 		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell != target
 			and world_entities._pending_group.has(world_entities._encounters.get(target)),
 			"normal movement pulls encounter %s from another cell" % target)
@@ -439,7 +442,9 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		landed_cells.append(follower.cell)
 	var checked_second_floor := false
 	for target in final_floor.encounter_cells:
-		await _walk_to(main, final_floor, target, hero)
+		if not world_entities._encounters.has(target):
+			continue
+		await _walk_until_pulled(main, final_floor, target, hero)
 		if not checked_second_floor:
 			checked_second_floor = true
 			var moved := 0
@@ -468,17 +473,16 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 			return
 		combat._finish(true, false)
 		await get_tree().process_frame
+	var cleared_regulars: bool = world_entities._encounters.is_empty()
 	await _walk_to(main, final_floor, final_floor.boss_cell, hero)
 	var pulled_boss: bool = GameManager.is_state(GameManager.State.COMBAT) and hero.cell != final_floor.boss_cell \
 		and world_entities._pending_group.has(world_entities._boss)
 	if pulled_boss:
 		combat._finish(true, true)
 	EventBus.encounter_started.disconnect(record)
-	var expected_encounters := data.encounter_cells.size() + final_floor.encounter_cells.size() + 1
-	_expect(pulled_boss and encounters.size() == expected_encounters
-		and encounters[-1].get("is_boss", false)
+	_expect(cleared_regulars and pulled_boss and encounters[-1].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.VICTORY),
-		"normal movement reaches the final boss and winning declares victory")
+		"normal movement clears every regular encounter, then reaches the final boss and winning declares victory")
 	GameManager.change_state(GameManager.State.MAIN_MENU)
 
 
@@ -518,6 +522,19 @@ func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: Exploration
 			break
 		_click_world(camera, next)
 		await mover.move_finished
+		await get_tree().process_frame
+
+
+## Walks at an encounter, winning any other group's fight on the way, until one pulls it or the walk ends
+func _walk_until_pulled(main: Node, data: DungeonData, target: Vector2i, hero: ExplorationCharacter) -> void:
+	var world_entities := main.get_node("World/WorldEntities")
+	var combat := main.get_node("Combat")
+	var body: ExplorationCharacter = world_entities._encounters.get(target)
+	while true:
+		await _walk_to(main, data, target, hero)
+		if not GameManager.is_state(GameManager.State.COMBAT) or world_entities._pending_group.has(body):
+			return
+		combat._finish(true, false)
 		await get_tree().process_frame
 
 
@@ -596,20 +613,21 @@ func _check_shifted_footprint(data: DungeonData, dimensions: Vector2i) -> void:
 		"shifted layout forms an irregular non-square footprint")
 
 
+## Fights spread evenly over the whole floor in walking order from spawn, past the cells nearest it
 func _check_encounter_spacing(data: DungeonData) -> void:
-	var grid := PathGrid.new(data.walkable_cells)
-	var distances := grid.steps_from([data.player_spawn], {})
-	var end := data.exit_cell if data.exit_cell.x >= 0 else data.boss_cell
-	_expect(data.encounter_cells.size() >= 3 and data.encounter_cells.size() <= 4,
-		"the full-size dungeon floor has three or four regular encounters")
-	var previous_distance := 0
-	var encounter_route := data.encounter_cells.duplicate()
-	encounter_route.append(end)
-	for cell in encounter_route:
-		var distance: int = distances.get(cell, -1)
-		_expect(distance - previous_distance >= 8,
-			"regular encounters are separated from each other and the floor endpoints")
-		previous_distance = distance
+	var count := data.encounter_cells.size()
+	_expect(count > DungeonLoader.MIN_REGULAR_ENCOUNTERS and count <= DungeonLoader.MAX_REGULAR_ENCOUNTERS,
+		"the full-size dungeon floor has more regular encounters than the minimum, up to the cap (%d)" % count)
+	var order := PathGrid.new(data.walkable_cells).steps_from([data.player_spawn], {}).keys()
+	# Clearance edge and floor end as bookends, so the first and last fights get the same spacing
+	var positions: Array[int] = [DungeonLoader.SPAWN_CLEAR_CELLS]
+	for cell in data.encounter_cells:
+		positions.append(order.find(cell))
+	positions.append(order.size())
+	for i in range(1, positions.size()):
+		_expect(positions[i] - positions[i - 1] >= DungeonLoader.TARGET_ENCOUNTER_SPACING,
+			"regular encounters sit at least %d floor cells apart in walking order, past the spawn clearance"
+			% DungeonLoader.TARGET_ENCOUNTER_SPACING)
 
 
 func _expect(passed: bool, message: String) -> void:
