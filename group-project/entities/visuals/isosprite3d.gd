@@ -1,3 +1,4 @@
+@tool
 class_name IsoSprite3D
 extends Node3D
 ## A world-space anchor for a canvas sprite. The existing animation tracks address
@@ -20,15 +21,22 @@ const FLASH_SHADER := preload("res://entities/visuals/combat_sprite.gdshader")
 
 var artwork: Sprite2D
 var _shadow: ActorShadow
+## Editor-only stand-in so the sheet and frame show while animating. Never saved, never in the game.
+var _preview: Sprite3D
 
 
 func _enter_tree() -> void:
+	if Engine.is_editor_hint():
+		return
 	ShaderLighting.subscribe(_on_lighting_changed)
 	if artwork != null and artwork.material is ShaderMaterial:
 		ShaderLighting.apply_to(artwork.material as ShaderMaterial)
 
 
 func _ready() -> void:
+	if Engine.is_editor_hint():
+		_make_editor_preview()
+		return
 	_shadow = ActorShadow.new()
 	add_child(_shadow)
 	# Project after the camera and animation have updated.
@@ -48,10 +56,15 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if Engine.is_editor_hint():
+		return
 	ShaderLighting.unsubscribe(_on_lighting_changed)
 
 
 func _process(_delta: float) -> void:
+	if Engine.is_editor_hint():
+		_update_editor_preview()
+		return
 	_update_artwork()
 
 
@@ -101,6 +114,47 @@ func _update_artwork() -> void:
 	mat.set_shader_parameter(&"body_size_px", Vector2(body.size))
 	artwork.z_index = clampi(roundi(foot.y) - roundi(viewport_size.y), -4096, -1)
 
+## Editor only: a Sprite3D that shows the current sheet and frame, so animations
+## can be keyframed by eye. It is internal and has no owner, so it is never saved
+## into the scene and never exists in the running game.
+func _make_editor_preview() -> void:
+	_preview = Sprite3D.new()
+	_preview.centered = false
+	_preview.pixel_size = 1.0 / IsoMetrics.PX_PER_UNIT  # same scale as the game
+	_preview.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_preview.shaded = false
+	_preview.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_preview.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	add_child(_preview, false, Node.INTERNAL_MODE_FRONT)
+	_update_editor_preview()
+
+
+func _update_editor_preview() -> void:
+	if _preview == null:
+		return
+	_preview.visible = texture != null
+	if texture == null:
+		return
+	if _preview.texture != texture:
+		_preview.texture = texture
+	if _preview.hframes != maxi(hframes, 1):
+		_preview.hframes = maxi(hframes, 1)
+	if _preview.vframes != maxi(vframes, 1):
+		_preview.vframes = maxi(vframes, 1)
+	if _preview.region_enabled != region_enabled:
+		_preview.region_enabled = region_enabled
+	if _preview.region_rect != region_rect:
+		_preview.region_rect = region_rect
+	if _preview.frame_coords != frame_coords and frame_coords.x >= 0 and frame_coords.x < hframes \
+			and frame_coords.y >= 0 and frame_coords.y < vframes:
+		_preview.frame_coords = frame_coords
+	# Stand the body's bottom-centre on the node, as the game does. Sprite3D draws
+	# upward from its offset, so the y offset is measured from the frame's bottom edge.
+	var frame_px := frame_size_px()
+	var body := body_px if body_px.has_area() else Rect2i(Vector2i.ZERO, frame_px)
+	var wanted_offset := Vector2(-(body.position.x + body.size.x * 0.5), body.end.y - frame_px.y - 30)
+	if _preview.offset != wanted_offset:
+		_preview.offset = wanted_offset
 
 func frame_size_px() -> Vector2i:
 	if texture == null:

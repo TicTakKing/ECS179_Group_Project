@@ -1,13 +1,12 @@
-[gd_resource type="Resource" script_class="CharacterDefinition" format=3]
+[gd_resource type="Resource" script_class="CharacterDefinition" format=3 uid="uid://bgpvvvj8qr1mp"]
 
-[ext_resource type="Script" path="res://entities/character_definition.gd" id="1_def"]
+[ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://entities/stats/shaman.tres" id="2_stats"]
-
-[ext_resource type="PackedScene" path="res://entities/visuals/mage_visuals.tscn" id="3_visual"]
+[ext_resource type="PackedScene" uid="uid://d1gef04p2oxya" path="res://entities/visuals/s_enemy_visuals.tscn" id="3_f5ykb"]
 
 [resource]
 script = ExtResource("1_def")
 id = &"shaman"
 display_name = "Shaman"
+visual = ExtResource("3_f5ykb")
 stats = ExtResource("2_stats")
-visual = ExtResource("3_visual")
