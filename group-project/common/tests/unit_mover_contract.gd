@@ -39,8 +39,12 @@ func _ready() -> void:
 	await _check_steps_are_reported()
 	await _check_unreachable_is_refused()
 	await _check_selection_gesture()
+	await _check_long_route_says_too_far()
+	await _check_click_mid_walk_redirects()
 	await _check_manual_control_is_leader_only()
 	await _check_occupied_passage()
+	await _check_waits_for_an_arriving_ally()
+	await _check_ally_moving_onto_the_destination()
 	await _check_context_gating()
 	await _check_pause_round_trip()
 	await _check_combat_turns_do_not_reach_the_world()
@@ -116,7 +120,7 @@ func _hero() -> Node:
 
 func _reset_hero(cell: Vector2i) -> void:
 	_hero().cell = cell
-	_mover.select(null)
+	_mover.select(_hero())
 
 
 func _check_walk_distance() -> void:
@@ -215,16 +219,12 @@ func _check_unreachable_is_refused() -> void:
 		_fail("a refused walk moved the unit to %s" % _hero().cell)
 
 
-## Click a unit to select, click it again to put it down, click a floor cell to walk.
+## The leader starts selected, so a floor click walks at once and a click on them changes nothing.
 func _check_selection_gesture() -> void:
 	_reset_hero(Vector2i(1, 1))
 	_click(Vector2i(1, 1))
 	if _mover.selected() != _hero():
-		_fail("clicking a unit did not select it")
-	_click(Vector2i(1, 1))
-	if _mover.selected() != null:
-		_fail("clicking the selected unit again did not clear it")
-	_click(Vector2i(1, 1))
+		_fail("clicking the selected unit cleared it")
 	_click(Vector2i(4, 1))
 	await get_tree().process_frame
 	if _hero().cell != Vector2i(1, 1):
@@ -236,21 +236,53 @@ func _check_selection_gesture() -> void:
 		_fail("clicking a floor cell did not walk the selection there")
 
 
+## Two cells away as the crow flies, but a long way round the wall
+func _check_long_route_says_too_far() -> void:
+	_reset_hero(Vector2i(3, 1))
+	var previous_limit := _mover.max_walk_steps
+	_mover.max_walk_steps = 8
+	_click(Vector2i(5, 1))
+	var notice: Label = _mover.get_node(^"RouteNotice")
+	if _mover.is_walking(_hero()) or not notice.visible or notice.text != "Too far":
+		_fail("a route over the limit showed \"%s\", not \"Too far\"" % notice.text)
+	_mover.max_walk_steps = previous_limit
+
+
+func _check_click_mid_walk_redirects() -> void:
+	_reset_hero(Vector2i(1, 1))
+	_mover.seconds_per_step = 0.05
+	_click(Vector2i(1, 7))
+	_click(Vector2i(3, 1))
+	await _mover.move_finished
+	await get_tree().process_frame
+	if _hero().cell != Vector2i(3, 1):
+		_fail("a click mid-walk left the unit at %s, not the new destination" % _hero().cell)
+	if _mover.is_walking(_hero()) or _input.is_locked():
+		_fail("a redirected walk did not finish cleanly")
+	_mover.seconds_per_step = 0.01
+
+
 func _check_manual_control_is_leader_only() -> void:
 	_reset_hero(Vector2i(1, 1))
 	var ally: Node = _units["other"]
 	ally.cell = Vector2i(3, 3)
 	_click(_hero().cell)
+	var asked: Array[Node] = []
+	_mover.request_lead = func(unit: Node) -> void: asked.append(unit)
 	_click(Vector2i(3, 1))
 	_click(ally.cell)
-	if _mover.selected() != _hero() or not _mover.is_walking(_hero()):
-		_fail("clicking an ally changed the hero selection or interrupted its walk")
+	if _mover.selected() != _hero() or not _mover.is_walking(_hero()) or not asked.is_empty():
+		_fail("clicking an ally mid-walk changed the selection or interrupted the walk")
 	if _mover.walk(ally, Vector2i(3, 0)):
 		_fail("manually directed a follower during exploration")
 	while _mover.is_walking(_hero()):
 		await get_tree().process_frame
 	if _hero().cell != Vector2i(3, 1) or ally.cell != Vector2i(3, 3):
 		_fail("manual movement should only change the hero's cell")
+	_click(ally.cell)
+	if asked != [ally]:
+		_fail("clicking an ally at rest did not ask for them to lead, asked %s" % [asked])
+	_mover.request_lead = Callable()
 
 
 func _check_occupied_passage() -> void:
@@ -310,6 +342,39 @@ func _check_occupied_passage() -> void:
 	_grid.set_terrain(Vector2i(4, 9), TileType.Id.FLOOR)
 
 
+## A follower still stepping onto the way ahead is waited for rather than treated as a wall
+func _check_waits_for_an_arriving_ally() -> void:
+	var ally: Node = _units["other"]
+	_grid.set_terrain(Vector2i(4, 9), TileType.Id.WALL)
+	_reset_hero(Vector2i(2, 8))
+	ally.cell = Vector2i(5, 8)
+	_mover.seconds_per_step = 0.1
+	# Into the 1-wide gap, still mid-step when the hero sets off
+	_mover.step(ally, Vector2i(4, 8))
+	if _mover.walk(_hero(), Vector2i(6, 8)):
+		await _mover.move_finished
+		if _hero().cell != Vector2i(6, 8):
+			_fail("a walk stopped at %s behind an ally that was still arriving" % _hero().cell)
+	else:
+		_fail("refused a walk past an ally that was still arriving")
+	_mover.seconds_per_step = 0.01
+	_grid.set_terrain(Vector2i(4, 9), TileType.Id.FLOOR)
+
+
+## Followers move while the leader walks, so one can be standing on the destination by the time it gets there
+func _check_ally_moving_onto_the_destination() -> void:
+	var ally: Node = _units["other"]
+	_reset_hero(Vector2i(1, 8))
+	ally.cell = Vector2i(5, 7)
+	if not _mover.walk(_hero(), Vector2i(5, 8)):
+		_fail("refused a walk to an empty cell")
+		return
+	ally.cell = Vector2i(5, 8)
+	await _mover.move_finished
+	if _hero().cell != Vector2i(5, 8) or ally.cell == Vector2i(5, 8):
+		_fail("an ally on the destination stopped the walk at %s" % _hero().cell)
+
+
 ## The gesture is exploration's. In combat the same two clicks are `CombatHud`'s, spent
 ## through `CombatManager`, so this one has to be silent or a unit gets moved twice.
 func _check_context_gating() -> void:
@@ -332,6 +397,8 @@ func _check_context_gating() -> void:
 		if _hero().cell != Vector2i(1, 1):
 			_fail("a click moved a unit in state %s" % state)
 		_enter(GameManager.State.EXPLORATION)
+		if _mover.selected() != _hero():
+			_fail("the leader was not selected again after state %s" % state)
 
 
 ## A fight's turns are not this node's business (#68). This marker is under `World`, which
@@ -348,8 +415,8 @@ func _check_combat_turns_do_not_reach_the_world() -> void:
 		_fail("a combat turn marked %s in the world" % _mover.selected())
 	_enter(GameManager.State.EXPLORATION)
 	await get_tree().process_frame
-	if _mover.selected() != null:
-		_fail("a combat turn left a mark behind in exploration")
+	if _mover.selected() != _hero():
+		_fail("a combat turn moved the exploration mark to %s" % _mover.selected())
 
 
 ## The step speed is agreed in one place, so the hub and a fight walk at the same pace

@@ -489,7 +489,6 @@ func _recruit_starting_party(main: Node, data: DungeonData) -> void:
 	var hero := main.get_node("World/Characters/Hero") as ExplorationCharacter
 	var mover := main.get_node("World/UnitMover") as UnitMover
 	var dialogue := main.get_node("DialogueRunner")
-	_expect(mover.tutorial_movement_locked, "the generated floor starts with movement locked")
 	# Put each recruit in view without affecting the follower traversal that uses this fixture.
 	rig.follow(null)
 	for npc in data.npc_spawns:
@@ -499,13 +498,10 @@ func _recruit_starting_party(main: Node, data: DungeonData) -> void:
 		_expect(GameManager.is_state(GameManager.State.DIALOGUE),
 			"%s can be recruited by clicking when in view" % npc["id"])
 		dialogue.choose_recruit()
-	_expect(PartyManager.members.size() == 4 and mover.tutorial_movement_locked,
-		"optional recruits can join before selecting the hero")
+	_expect(PartyManager.members.size() == 4 and mover.selected() == hero,
+		"the hero stays selected while the optional recruits join")
 	rig.follow(hero, true)
 	await get_tree().process_frame
-	_click_world(camera, hero.cell)
-	_expect(mover.selected() == hero and not mover.tutorial_movement_locked,
-		"selecting the hero unlocks movement")
 
 
 func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: ExplorationCharacter) -> void:
@@ -520,8 +516,6 @@ func _walk_to(main: Node, data: DungeonData, target: Vector2i, hero: Exploration
 		if next == null:
 			_expect(false, "there is visible floor to click on the route to %s" % target)
 			break
-		if mover.selected() != hero:
-			input.cell_selected.emit(hero.cell)
 		_click_world(camera, next)
 		await mover.move_finished
 		await get_tree().process_frame

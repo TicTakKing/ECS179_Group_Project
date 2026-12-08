@@ -61,7 +61,7 @@ var aggro_overlay_enabled: bool = false
 var _guidance := ENCOUNTER_GUIDANCE.new()
 var _guidance_dirty := true
 var _last_ally_availability: Dictionary[Vector2i, bool] = {}
-var _tutorial_selected := false
+var _tutorial_walked := false
 var _tutorial_available := false
 var _tutorial_rotated := false
 var _tutorial_zoomed := false
@@ -103,20 +103,26 @@ func _ready() -> void:
 		_install_preview()
 
 
+## Whoever is at the head of the party line. Exits, aggro and the trail follow them.
+func leader() -> ExplorationCharacter:
+	return party_follow.leader as ExplorationCharacter
+
+
 func _connect_step_listener() -> void:
 	mover.step_taken.connect(_on_step_taken)
-	mover.move_finished.connect(func(_unit: Node, _cell: Vector2i) -> void: _guidance_dirty = true)
+	mover.move_finished.connect(_on_move_finished)
 
 
-func _on_selection_changed(unit: Node) -> void:
-	if unit == hero:
-		_tutorial_selected = true
-	_update_tutorial()
-
-
-func _update_tutorial() -> void:
-	mover.tutorial_movement_locked = _tutorial_available and not _tutorial_selected
+func _on_move_finished(_unit: Node, _cell: Vector2i) -> void:
+	_tutorial_walked = true
 	_guidance_dirty = true
+
+
+## A new leader moves the trail and the sight overlay to their cell
+func _on_selection_changed(unit: Node) -> void:
+	_guidance_dirty = true
+	if unit != null:
+		_refresh_aggro_overlay()
 
 
 func _on_tutorial_rotation(_yaw: int) -> void:
@@ -134,11 +140,11 @@ func _on_tutorial_zoom(_zoom: float) -> void:
 func _tutorial_checklist() -> Array[bool]:
 	if not _tutorial_available or _intro_fight_started or _tutorial_checklist_complete():
 		return []
-	return [_tutorial_selected, _tutorial_rotated, _tutorial_zoomed]
+	return [_tutorial_walked, _tutorial_rotated, _tutorial_zoomed]
 
 
 func _tutorial_checklist_complete() -> bool:
-	return _tutorial_selected and _tutorial_rotated and _tutorial_zoomed
+	return _tutorial_walked and _tutorial_rotated and _tutorial_zoomed
 
 
 func _check_tutorial_availability() -> void:
@@ -147,7 +153,7 @@ func _check_tutorial_availability() -> void:
 		return body.get_meta(&"npc_id"))
 	_tutorial_available = TUTORIAL_ALLIES.all(func(id: StringName) -> bool:
 		return _party_has(id) or available.has(id))
-	_update_tutorial()
+	_guidance_dirty = true
 
 
 func _process(delta: float) -> void:
@@ -259,18 +265,10 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 		_guidance.update_route([], "", _exit_cell, _floor_change_pending, "", [],
 			_tutorial_checklist_complete())
 		return
-	var hero_selected := mover.selected() == hero
 	var checklist := _tutorial_checklist()
 	var hint := ""
 	if not checklist.is_empty() and not _npcs.is_empty():
 		hint = "Talk to nearby adventurers if you want allies. Anyone you don't recruit sides with the boss."
-	if mover.tutorial_movement_locked:
-		_guidance.update_route([], "", _exit_cell, _floor_change_pending, hint, checklist)
-		return
-	if not hero_selected:
-		var selection_hint := "Select %s (You) to follow the trail." % PartyManager.HERO.display_name
-		_guidance.update_route([], "", _exit_cell, _floor_change_pending, selection_hint, checklist)
-		return
 	var passable_allies: Dictionary[Vector2i, bool] = {}
 	for cell in ally_availability:
 		if ally_availability[cell]:
@@ -285,11 +283,11 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 		# A hostile stands on its own cell now (#184), so only somebody else's occupant
 		# rules the trail out. Other hostiles block the route as ordinary occupants.
 		var occupant := _world_grid.occupant_at(target)
-		if occupant != null and occupant != body and target != hero.cell:
+		if occupant != null and occupant != body and target != leader().cell:
 			continue
-		var route := Pathfinder.find_path(hero.cell, target)
+		var route := Pathfinder.find_path(leader().cell, target)
 		if route.is_empty():
-			route = Pathfinder.find_path(hero.cell, target, {}, passable_allies)
+			route = Pathfinder.find_path(leader().cell, target, {}, passable_allies)
 		if route.is_empty():
 			continue
 		var is_boss: bool = record["is_boss"]
@@ -299,9 +297,9 @@ func _refresh_guidance(ally_availability: Dictionary[Vector2i, bool]) -> void:
 		best_route = route
 		best_name = "Boss" if is_boss else "Fight"
 	if best_route.is_empty() and _exit_cell.x >= 0 and not _world_grid.is_occupied(_exit_cell):
-		best_route = Pathfinder.find_path(hero.cell, _exit_cell)
+		best_route = Pathfinder.find_path(leader().cell, _exit_cell)
 		if best_route.is_empty():
-			best_route = Pathfinder.find_path(hero.cell, _exit_cell, {}, passable_allies)
+			best_route = Pathfinder.find_path(leader().cell, _exit_cell, {}, passable_allies)
 		best_name = "Exit to Floor 2"
 	_guidance.update_route(best_route, best_name, _exit_cell, _floor_change_pending,
 		hint, checklist, _tutorial_checklist_complete())
@@ -329,6 +327,8 @@ func _install_preview() -> void:
 
 func _install(data: DungeonData) -> void:
 	_clear_triggers()
+	# The hero leads onto every new floor, and the parking below is built around that
+	party_follow.set_leader(hero)
 	if is_instance_valid(placeholder_follower):
 		party_follow.remove_follower(placeholder_follower)
 		_remove_body(placeholder_follower)
@@ -399,11 +399,8 @@ func _install(data: DungeonData) -> void:
 	parking.erase(spawn)
 	for cell in _npcs:
 		parking.erase(cell)
-	# Park the party in marching order rather than on whatever cells the flood returned first.
-	# PartyFollow steps a follower into the cell the unit ahead of it just left, and takes a
-	# longer route only during a catch-up, which a walk that ends in combat never runs. A
-	# follower parked off the line takes the one step that happens to be adjacent and then
-	# drops out for the rest of the floor.
+	# Park the party as a line rather than on whatever cells the flood returned first, so a
+	# walk that ends straight in combat doesn't start it with followers strung across the room.
 	var ahead := spawn
 	var taken: Dictionary[Vector2i, bool] = {}
 	for follower in party_follow.followers:
@@ -534,7 +531,7 @@ func _remove_body(body: ExplorationCharacter) -> void:
 func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 	if _dialogue == null or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
-	if cell == _exit_cell and hero.cell == cell:
+	if cell == _exit_cell and leader().cell == cell:
 		_request_next_floor()
 		return
 	for unit in info.get("occupants", []):
@@ -550,14 +547,14 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 	_guidance_dirty = true
-	if unit != hero or _floor_change_pending or not GameManager.is_state(GameManager.State.EXPLORATION):
+	if unit != leader() or _floor_change_pending or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
 	if cell == _exit_cell:
 		_request_next_floor()
 		return
 	# Line of sight rather than the exact cell (#182). The old exact-cell check is the
 	# distance-0 case of the same rule. Aggro deliberately does not re-run when a fight or a
-	# conversation ends: it needs another hero step, which keeps a win from chaining into the
+	# conversation ends: it needs another leader step, which keeps a win from chaining into the
 	# next room's fight unprompted (#193).
 	var group := AggroQuery.find_group(cell, _hostiles, _sight_grid(), aggro_range, join_range)
 	if group.is_empty():
@@ -597,8 +594,8 @@ func _refresh_aggro_overlay() -> void:
 	_aggro_overlay.model = _world_grid
 	var paths := _sight_grid()
 	var aggro_set: Dictionary[Vector2i, bool] = {}
-	if is_instance_valid(hero):
-		_collect_sight_cells(hero.cell, aggro_range, paths, aggro_set)
+	if is_instance_valid(leader()):
+		_collect_sight_cells(leader().cell, aggro_range, paths, aggro_set)
 	var aggro_cells: Array[Vector2i] = []
 	aggro_cells.assign(aggro_set.keys())
 
@@ -862,12 +859,6 @@ func _group_payload(group: Array) -> Dictionary:
 	if path_grid == null:
 		return payload
 
-	var follower_cells: Array[Vector2i] = []
-	for member in PartyManager.members.slice(1):
-		for follower in party_follow.followers:
-			if is_instance_valid(follower) and follower.get_meta(&"npc_id", &"") == member.id:
-				follower_cells.append(follower.cell)
-				break
 	var blocked: Array[Vector2i] = []
 	blocked.assign(_npcs.keys())
 	for hostile in _hostiles:
@@ -876,10 +867,7 @@ func _group_payload(group: Array) -> Dictionary:
 	var closed_blocked: Dictionary[Vector2i, bool] = {}
 	for cell in blocked + anchors:
 		closed_blocked[cell] = true
-	var party_cells: Array[Vector2i] = [hero.cell]
-	party_cells.append_array(follower_cells)
-	if follower_cells.size() == PartyManager.members.size() - 1:
-		party_cells = PartyFollow.close_up_cells(hero.cell, follower_cells, path_grid, closed_blocked)
+	var party_cells := _party_combat_cells(path_grid, closed_blocked)
 	# Tiny authored fixtures or a roster without matching exploration bodies can
 	# still play the encounter in the arena.
 	if party_cells.size() != PartyManager.members.size() or not _valid_party_cells(party_cells, blocked, anchors):
@@ -899,6 +887,42 @@ func _group_payload(group: Array) -> Dictionary:
 		taken[cell] = true
 		enemy_cells.append(cell)
 	return EncounterData.with_cells(payload, party_cells, enemy_cells, blocked)
+
+
+## A cell for each party member, in `PartyManager` order, which is how the fight reads them.
+## The line closes up on the leader, whoever that is, since their step started the fight.
+## Shorter than the roster when a member has no exploration body.
+func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
+	var bodies: Array[ExplorationCharacter] = []
+	for member in PartyManager.members:
+		var body := _party_body(member.id)
+		if body != null:
+			bodies.append(body)
+	var result: Array[Vector2i] = []
+	for body in bodies:
+		result.append(body.cell)
+	if bodies.size() != PartyManager.members.size() or not bodies.has(leader()):
+		return result
+	var others: Array[ExplorationCharacter] = bodies.duplicate()
+	others.erase(leader())
+	var other_cells: Array[Vector2i] = []
+	for body in others:
+		other_cells.append(body.cell)
+	var closed := PartyFollow.close_up_cells(leader().cell, other_cells, paths, blocked)
+	for index in bodies.size():
+		# close_up_cells answers with the leader first, then the others as they were given
+		result[index] = closed[others.find(bodies[index]) + 1]
+	return result
+
+
+## The exploration body of a party member, null when they have none on this floor
+func _party_body(id: StringName) -> ExplorationCharacter:
+	if id == PartyManager.HERO.id:
+		return hero
+	for unit in [leader()] + party_follow.followers:
+		if is_instance_valid(unit) and unit.get_meta(&"npc_id", &"") == id:
+			return unit as ExplorationCharacter
+	return null
 
 
 func _valid_party_cells(cells: Array[Vector2i], blocked: Array[Vector2i], anchors: Array[Vector2i]) -> bool:
@@ -944,7 +968,7 @@ func begin_in_place_combat() -> void:
 			continue
 		for enemy in spec.enemies:
 			_unique_enemy_entry(enemy, _used_enemy_ids)
-	_combat_bodies.assign([hero] + party_follow.followers + _pending_group)
+	_combat_bodies.assign([leader()] + party_follow.followers + _pending_group)
 	for body in _combat_bodies:
 		if not is_instance_valid(body):
 			continue
@@ -1118,6 +1142,8 @@ func _on_combat_ended(won: bool) -> void:
 	if not won:
 		_joined_group.clear()
 		return
+	# The hero leads again after a win. Runs before Main regroups the party on their fighter.
+	party_follow.set_leader(hero)
 	var group: Array[ExplorationCharacter] = []
 	group.append_array(_pending_group)
 	group.append_array(_joined_group)

@@ -90,6 +90,11 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		"[Combat] start | party=%d enemies=%d boss=%s"
 		% [_party.size(), _enemies.size(), _is_boss]
 	)
+	# A shapeshifter opens the fight by laughing in its own body, then putting on its first form
+	_reveal_forms(_enemies)
+	await _forms_played(battle)
+	if not _running or battle != _battle_id:
+		return
 
 	while _running and battle == _battle_id:
 		if _living_count(_enemies) == 0:
@@ -157,6 +162,14 @@ func _forms_played(battle: int) -> void:
 		await get_tree().process_frame
 		if not get_tree().paused:
 			waited += get_process_delta_time()
+
+## Has every shapeshifter among fighters show its first disguise going on
+func _reveal_forms(fighters: Array[Character]) -> void:
+	for fighter in fighters:
+		if is_instance_valid(fighter.visuals) \
+				and fighter.visuals.has_form(fighter.data.stats.form_anim_prefix):
+			fighter.visuals.reveal()
+
 
 # Untyped, since an enemy in the list may already have been freed
 func _is_transforming(fighter: Variant) -> bool:
@@ -499,6 +512,8 @@ func join(specs_with_cells: Array) -> Array[Character]:
 			_last_position += 1
 		joined.append(actor)
 	if not joined.is_empty():
+		# Not awaited: this runs as a round starts, and the round reaches the joiner after it has played
+		_reveal_forms(joined)
 		EventBus.fighters_joined.emit(joined)
 	return joined
 

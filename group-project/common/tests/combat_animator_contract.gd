@@ -665,13 +665,30 @@ func _check_boss_form_art() -> void:
 	var art := boss.visuals
 	_expect(art.scene_file_path.ends_with("/boss_visuals.tscn") and art.form == &"hero",
 		"the boss starts in its own art, wearing the fighter form")
+	var played := []
+	# The player also reports "" each time a clip ends, before the next one starts
+	var record := func(clip: String) -> void:
+		if not clip.is_empty():
+			played.append(clip.get_file())
+	art.player.current_animation_changed.connect(record)
+	art.reveal()
+	_expect(art.state == &"transform" and art.form == &"hero", "the fight opens with the boss revealing its fighter form")
+	await art.animation_finished
+	_expect(played.slice(0, 2) == ["boss_laugh", "boss_to_hero"] and art.state == &"idle"
+		and String(art.player.current_animation).contains("hero_idle"),
+		"the reveal laughs, transforms, then idles as the fighter (played %s)" % [played])
 	for phase: Dictionary in EncounterData.boss_stub().enemies[0]["phases"]:
 		var form: CharacterStats = phase["stats"]
 		boss.data.hp = floori(boss.data.max_hp * 0.5)
 		var expected_hp := ceili(float(boss.data.hp) / boss.data.max_hp * form.max_hp())
+		var previous_form := art.form
+		played.clear()
 		boss.take_form(form)
 		_expect(art.state == &"transform", "%s starts with a transformation" % form.display_name)
 		await art.animation_finished
+		var expected_clips := ["boss_reset_%s" % previous_form, "boss_laugh", "boss_to_%s" % form.form_anim_prefix]
+		_expect(played.slice(0, 3) == expected_clips,
+			"%s drops the old form, laughs, then transforms (played %s)" % [form.display_name, played])
 		_expect(boss.visuals == art and art.form == form.form_anim_prefix,
 			"%s changes clips on the same artwork" % form.display_name)
 		var wanted := String(art.find(&"idle", art.shown_facing()))
@@ -679,6 +696,7 @@ func _check_boss_form_art() -> void:
 			and wanted.contains(String(form.form_anim_prefix)), "the new form idles while preserving facing")
 		_expect(boss.data == data and boss.data.hp == expected_hp and boss.cell == Vector2i(1, 3)
 			and not boss.is_player_side, "the boss keeps its identity, cell, side and HP share")
+	art.player.current_animation_changed.disconnect(record)
 	await _teardown_harness(harness)
 
 

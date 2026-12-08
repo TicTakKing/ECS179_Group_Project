@@ -1,6 +1,7 @@
 ## Holds the rules `PartyFollow` is built on (#52)
-##  - followers step one cell at a time into the cell the unit ahead of them just left
-##  - a follower out of line walks back into place once the leader stops, and the ones behind follow its steps
+##  - followers step one cell at a time, filling the cells the leader most recently left
+##  - a follower out of line walks back into place once the leader stops
+##  - in a 1-wide corridor the line reverses with the leader instead of jamming
 ##  - no two units ever stand on one cell
 ##  - catching up holds input still and gives it back, including when cut short or stuck
 ##  - a walk cut short by a change of state sets nobody off, then or afterwards, and a walk in line holds no input
@@ -41,6 +42,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	await _check_line_follows_the_trail()
+	await _check_new_leader_takes_the_line()
+	await _check_corridor()
 	await _check_far_follower_catches_up()
 	await _check_leaving_exploration_lets_go()
 	await _check_cut_short_walk_sets_nobody_off()
@@ -274,6 +277,87 @@ func _check_walk_in_line_holds_no_input() -> void:
 		await get_tree().process_frame
 	if not String(_first.animation).begins_with("idle") or not String(_second.animation).begins_with("idle"):
 		_fail("followers in line ended on %s and %s, not idle" % [_first.animation, _second.animation])
+
+
+## Handing the lead to the back of the line: they are selected, and the others walk in behind
+func _check_new_leader_takes_the_line() -> void:
+	_place(Vector2i(4, 4), Vector2i(3, 4), Vector2i(2, 4))
+	_follow.set_leader(_second)
+	if _follow.leader != _second or _follow.followers != [_leader, _first] or _mover.selected() != _second:
+		_fail("set_leader left %s leading %s" % [_follow.leader.name, _follow.followers])
+	if not _mover.walk(_second, Vector2i(2, 8)):
+		_fail("refused the new leader a walk to (2, 8)")
+		return
+	await _mover.move_finished
+	if not await _settled():
+		return
+	if _second.cell != Vector2i(2, 8) or not _is_line(_second, [_leader, _first]):
+		_fail("behind the new leader the line ended at %s, %s, %s" % [_second.cell, _leader.cell, _first.cell])
+	_follow.set_leader(_leader)
+	_follow.followers.assign([_first, _second])
+
+
+## A 1-wide hall with a dead end, where nobody can get past anybody
+func _check_corridor() -> void:
+	var walls: Array[Vector2i] = []
+	for x in 14:
+		walls.append_array([Vector2i(x, 4), Vector2i(x, 6)])
+	walls.append(Vector2i(11, 5))
+	for wall in walls:
+		_grid.set_terrain(wall, TileType.Id.WALL)
+	var third := _unit("third", Vector2i(0, 0))
+	_follow.add_follower(third)
+	third.cell = Vector2i(2, 5)
+	_place(Vector2i(5, 5), Vector2i(4, 5), Vector2i(3, 5))
+	_visited[third] = [third.cell]
+	var rest: Array = [_first, _second, third]
+	# Back through the line, forward into the dead end, out again, one more cell, then back through
+	for cell: Vector2i in [Vector2i(1, 5), Vector2i(10, 5), Vector2i(2, 5),
+			Vector2i(1, 5), Vector2i(7, 5)]:
+		if not await _walk_and_settle(cell):
+			break
+		if _leader.cell != cell or not _is_line(_leader, rest):
+			_fail("in the corridor, a walk to %s left the party at %s, %s, %s, %s"
+					% [cell, _leader.cell, _first.cell, _second.cell, third.cell])
+			break
+	# The same with the lead handed to whoever is in the middle of the line, once their last step lands
+	await get_tree().create_timer(_mover.seconds_per_step * 5).timeout
+	var middle: Node3D = _follow.followers.filter(func(unit: Node) -> bool:
+		return PathGrid.distance(unit.cell, _leader.cell) == 2)[0]
+	_follow.set_leader(middle)
+	for cell: Vector2i in [Vector2i(1, 5), Vector2i(9, 5)]:
+		var others: Array = [_leader, _first, _second, third].filter(func(unit: Node) -> bool: return unit != middle)
+		if not _mover.walk(middle, cell):
+			_fail("refused the new leader a walk along the corridor to %s" % cell)
+			break
+		await _mover.move_finished
+		if not await _settled():
+			break
+		if middle.cell != cell or not _is_line(middle, others):
+			_fail("behind a leader from mid-line, a walk to %s did not end in a line" % cell)
+			break
+	for unit: Node in [_first, _second, third]:
+		_check_steps_are_single_cells(unit)
+	_follow.set_leader(_leader)
+	_follow.remove_follower(third)
+	_follow.followers.assign([_first, _second])
+	_visited.erase(third)
+	third.free()
+	for wall in walls:
+		_grid.set_terrain(wall, TileType.Id.FLOOR)
+
+
+## Whether the others trail off head one neighbouring cell at a time, in whatever order
+func _is_line(head: Node, rest: Array) -> bool:
+	var at: Vector2i = head.cell
+	var waiting := rest.duplicate()
+	while not waiting.is_empty():
+		var next := waiting.filter(func(unit: Node) -> bool: return PathGrid.distance(unit.cell, at) == 1)
+		if next.is_empty():
+			return false
+		at = next[0].cell
+		waiting.erase(next[0])
+	return true
 
 
 func _check_boxed_in_follower_gives_input_back() -> void:

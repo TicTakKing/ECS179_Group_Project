@@ -52,7 +52,7 @@ func _ready() -> void:
 	_waiting_icon.atlas = TurnOrderBar.SHEET
 	_waiting_icon.region = TurnOrderBar.WAITING_REGION
 	var steps := [
-		"Select %s (You)." % PartyManager.HERO.display_name,
+		"Click a tile to walk.",
 		"Press Q or E to rotate.",
 		"Scroll to zoom.",
 	]
@@ -102,15 +102,14 @@ func update_route(
 	_panel.visible = loading or not setup_hint.is_empty() or not _checklist.is_empty() or exit_prompt or fight_prompt
 	visible = _panel.visible or not route.is_empty() or has_exit
 	var instructions := ""
-	var hero_name: String = PartyManager.HERO.display_name
 	if loading:
 		instructions = "Generating Floor 2..."
 	elif exit_without_route:
-		instructions = "Move %s onto Exit to Floor 2." % hero_name
+		instructions = "Move onto Exit to Floor 2."
 	elif target_name == "Exit to Floor 2":
-		instructions = "Follow the arrows with %s.\nStep onto Exit to Floor 2." % hero_name
+		instructions = "Follow the arrows.\nStep onto Exit to Floor 2."
 	elif fight_prompt:
-		instructions = "Follow the arrows with %s.\nApproach the enemies to start combat." % hero_name
+		instructions = "Follow the arrows.\nApproach the enemies to start combat."
 	if not setup_hint.is_empty() and not loading:
 		instructions = setup_hint if instructions.is_empty() else setup_hint + "\n" + instructions
 	if _panel.visible and not loading and not tutorial_complete and _checklist.is_empty():
