@@ -118,6 +118,15 @@ func _ready() -> void:
 	_expect(world_environment.environment.fog_light_color.is_equal_approx(start_fog),
 		"fog color wraps back with the starting light")
 	_expect(is_equal_approx(_sky_sun_height(), start_sun_height), "wrapping the cycle returns the sky to its start")
+	cycle.elapsed = CYCLE_SCRIPT.CYCLE_SECONDS - 0.1
+	cycle._apply_lighting()
+	var before_wrap := world_light.light_color
+	cycle.elapsed = 0.0
+	cycle._apply_lighting()
+	var after_wrap := world_light.light_color
+	_expect(absf(after_wrap.r - before_wrap.r) < 0.01 and absf(after_wrap.g - before_wrap.g) < 0.01
+		and absf(after_wrap.b - before_wrap.b) < 0.01,
+		"the sun color carries across the wrap without a jump")
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	_check_in_place_combat(main, cycle)
 	cycle._process(15.0)

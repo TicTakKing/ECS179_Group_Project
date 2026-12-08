@@ -97,7 +97,8 @@ func _apply_lighting() -> void:
 	phase -= cos(phase * TAU) / TAU
 	var sun_height := sin(phase * TAU)
 	var daylight := 0.5 + 0.5 * sun_height
-	var color_position := phase * 4.0
+	# The warp runs phase from below 0 to below 1, so wrap it or the color snaps where the clock does
+	var color_position := fposmod(phase, 1.0) * 4.0
 	var color_index := mini(floori(color_position), 3)
 	var blend := smoothstep(0.0, 1.0, color_position - color_index)
 	var temperature: Color = LIGHT_COLORS[color_index].lerp(LIGHT_COLORS[color_index + 1], blend)
