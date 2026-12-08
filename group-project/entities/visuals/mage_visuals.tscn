@@ -1,12 +1,16 @@
 [gd_scene format=3 uid="uid://btupfo4igtkm7"]
 
 [ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_03kij"]
-[ext_resource type="AnimationLibrary" path="res://entities/visuals/animation_libraries/mage_visuals.res" id="2_mage"]
+[ext_resource type="Texture2D" uid="uid://bdcyt8xw3gxkk" path="res://common/assets/characters/mage/sprite_sheets/mage_idle.png" id="2_12wyf"]
+[ext_resource type="AnimationLibrary" uid="uid://ut5i3yrbja55" path="res://entities/visuals/animation_libraries/mage_visuals.tres" id="3_8cwab"]
 
 [node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_03kij")]
 
 [node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
 body_px = Rect2i(16, 15, 32, 32)
+texture = ExtResource("2_12wyf")
+hframes = 12
+vframes = 4
 
 [node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
-libraries/mage_visuals = ExtResource("2_mage")
+libraries/mage_visuals = ExtResource("3_8cwab")
