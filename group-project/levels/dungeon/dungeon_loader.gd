@@ -387,14 +387,14 @@ static func _place_encounters(data: DungeonData, final_floor: bool) -> void:
 	if cells.size() >= 4:
 		# Distribute the encounters evenly among the walkable cells.
 		# Does not take shortest path, since it never touches non-boss rooms.
-		var steps := cells.size() - 1
+		var steps := maxi(cells.size() - 80, 5)
 		@warning_ignore("integer_division")
 		var count := clampi(steps / TARGET_ENCOUNTER_SPACING - 1,
 			MIN_REGULAR_ENCOUNTERS, MAX_REGULAR_ENCOUNTERS)
 		for encounter in range(1, count + 1):
 			@warning_ignore("integer_division")
 			var cell_index := encounter * steps / (count + 1)
-			data.encounter_cells.append(cells[cell_index])
+			data.encounter_cells.append(cells[min(cell_index + 80, cells.size() - 1)])
 	else:
 		data.encounter_cells = [cells[-3], cells[-2]]
 
