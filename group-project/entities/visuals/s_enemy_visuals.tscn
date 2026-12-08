@@ -1,5 +1,38 @@
 [gd_scene format=3 uid="uid://d1gef04p2oxya"]
 
 [ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_mgqr7"]
+[ext_resource type="Texture2D" uid="uid://6at1a08nnbry" path="res://common/assets/characters/spells_enemy/sprite_sheets/s_enemy_idle.png" id="2_dai74"]
+[ext_resource type="AnimationLibrary" uid="uid://j0ri5ed2ehn8" path="res://entities/visuals/animation_libraries/s_enemy_visuals.tres" id="4_npoyq"]
+
+[sub_resource type="Animation" id="Animation_bc7ak"]
+length = 0.001
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("IsoSprite3D:texture")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [ExtResource("2_dai74")]
+}
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_ul4ho"]
+_data = {
+&"RESET": SubResource("Animation_bc7ak")
+}
 
 [node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_mgqr7")]
+
+[node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
+texture = ExtResource("2_dai74")
+hframes = 6
+vframes = 4
+frame = 18
+frame_coords = Vector2i(0, 3)
+
+[node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
+libraries/ = SubResource("AnimationLibrary_ul4ho")
+libraries/s_enemy_visuals = ExtResource("4_npoyq")
