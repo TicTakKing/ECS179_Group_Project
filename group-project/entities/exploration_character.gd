@@ -134,7 +134,7 @@ func _update_occlusion(camera: Camera3D, foot: Vector2, pixel_scale: float) -> v
 		return
 	var right := basis.x.normalized()
 	var down := -basis.y.normalized() / IsoMetrics.STRETCH
-	var rounding := (_sprite.position - foot) / pixel_scale
+	var rounding := (_sprite.position - foot) / (pixel_scale * IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"anchor", global_position + right * rounding.x + down * rounding.y)
 	_occlusion.set_shader_parameter(&"pixel_right", right * artwork_scale / IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"pixel_down", down * artwork_scale / IsoMetrics.PX_PER_UNIT)
