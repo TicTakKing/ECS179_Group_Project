@@ -33,6 +33,10 @@ var _shown_facing: StringName = &"down"
 var _character: Character
 ## Animation prefix specifically for shape changing boss
 var form: StringName = &""
+## Clips a transformation still has to play, front first. Played one by one from
+## `_on_player_finished` rather than through `AnimationPlayer.queue()`, which reports the
+## clip it left only after starting the next one.
+var _transform_clips: Array[StringName] = []
 
 var _last_hp: int = -1
 
@@ -66,14 +70,19 @@ func play(new_state: StringName, new_facing: StringName = facing) -> void:
 		return
 	var animation := player.get_animation(wanted)
 	_apply_sheet(animation)
-	player.clear_queue()
+	_transform_clips.clear()
 	player.play(wanted)
 	_apply_cell_phase(animation)
 
 
 ## Turns to face a grid direction, keeping the current state.
 func face(direction: Vector2i) -> void:
-	play(state, FACING.get(direction, facing))
+	var new_facing: StringName = FACING.get(direction, facing)
+	# Transformation clips have a single row; the idle that follows picks this facing up.
+	if state == &"transform":
+		facing = new_facing
+		return
+	play(state, new_facing)
 
 
 ## The sheet row that shows `facing` through the camera drawing this character.
@@ -124,20 +133,40 @@ func has_form(a_form: StringName) -> bool:
 	return is_node_ready() and not _resolve(StringName("%s_idle_down" % a_form)).is_empty()
 
 
-## Drops the current disguise, takes the next one, then idles in it.
+## Drops the current disguise, laughs in the mimic's own body, then takes the next one, idling
+## in it once done. With no current form (the start of a fight) it begins at the laugh.
+## A scene without `boss_laugh` still transforms, just without laughing.
 func change_form(new_form: StringName) -> void:
-	var leave := _resolve(StringName("boss_reset_%s" % form))
+	var had_form := not form.is_empty()
+	var leave := _resolve(StringName("boss_reset_%s" % form)) if had_form else &""
+	var laugh := _resolve(&"boss_laugh")
 	var enter := _resolve(StringName("boss_to_%s" % new_form))
 	form = new_form
 	# The next hp_changed is the new form's HP share, not a blow, so it must not play hurt.
 	_last_hp = -1
-	if leave.is_empty() or enter.is_empty():
+	if enter.is_empty() or (had_form and leave.is_empty()):
 		play(&"idle")
 		return
+	var clips: Array[StringName] = []
+	for clip: StringName in [leave, laugh, enter]:
+		if not clip.is_empty():
+			clips.append(clip)
 	state = &"transform"
-	player.clear_queue()
-	player.play(leave)
-	player.queue(enter)
+	_transform_clips = clips
+	_play_next_transform_clip()
+
+
+func _play_next_transform_clip() -> void:
+	var clip: StringName = _transform_clips.pop_front()
+	_apply_sheet(player.get_animation(clip))
+	player.play(clip)
+
+
+## Opens a fight in the mimic's own body: it laughs, then puts on the form it is wearing.
+func reveal() -> void:
+	var wearing := form
+	form = &""
+	change_form(wearing)
 
 
 ## Called once by Character after it adds this scene as a child.
@@ -226,7 +255,10 @@ func _on_ability_impact_presented(hp_delta: int, lethal: bool) -> void:
 		play(&"death" if lethal else &"hurt")
 
 func _on_player_finished(anim: StringName) -> void:
-	# A queued pair (reset, then transform) only reports once the second one ends.
+	# A transformation reports once, when its last clip ends.
+	if state == &"transform" and not _transform_clips.is_empty():
+		_play_next_transform_clip()
+		return
 	if state in ONE_SHOTS or state == &"transform":
 		play(&"idle")
 	animation_finished.emit(anim)
