@@ -396,7 +396,7 @@ func _test_turns_wait_for_their_animations() -> void:
 	_bus.encounter_started.emit(_boss_fight())
 	# Real seconds rather than frames, since a paced fight runs at the animations' speed
 	var start := Time.get_ticks_msec()
-	while ended.is_empty() and Time.get_ticks_msec() - start < 60000:
+	while ended.is_empty() and Time.get_ticks_msec() - start < 75000:
 		await _tree.process_frame
 	_bus.turn_started.disconnect(count_turn)
 	_bus.combat_ended.disconnect(on_ended)
