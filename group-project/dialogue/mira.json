@@ -1,9 +1,9 @@
 {
   "start": [
-    {"say": "Careful where you step. The floor here remembers fire."},
-    {"ask": "I can lend you a spell or two. Ask the others nearby to join before you follow the gold trail into the first fight.", "choices": [
-      {"label": "Come with me", "do": "recruit"},
-      {"label": "Not now", "do": "leave"}
-    ]}
+	{"say": "Careful where you step. The floor here remembers fire."},
+	{"ask": "I can lend you a spell or two. Ask the others nearby to join before you follow the gold trail into the first fight.", "choices": [
+	  {"label": "Come with me", "do": "recruit"},
+	  {"label": "Not now", "do": "leave"}
+	]}
   ]
 }

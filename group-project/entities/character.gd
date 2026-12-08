@@ -164,18 +164,20 @@ func heal(amount: int) -> void:
 	data.heal(amount)
 	hp_changed.emit(data.hp, data.max_hp)
 
-
 ## Takes another class sheet mid-fight, keeping its share of HP, and reports the HP it lands on
 func take_form(form: CharacterStats) -> void:
 	if data == null:
 		return
 	var previous_stats := data.stats
 	data.take_form(form)
-	if data.stats != previous_stats and data.stats.form_visual != null:
-		var facing := visuals.facing if is_instance_valid(visuals) else &"down"
-		_mount_visual(data.stats.form_visual, facing)
+	if data.stats != previous_stats:
+		var prefix := data.stats.form_anim_prefix
+		if not prefix.is_empty() and is_instance_valid(visuals) and visuals.has_form(prefix):
+			visuals.change_form(prefix)
+		elif data.stats.form_visual != null:
+			var facing := visuals.facing if is_instance_valid(visuals) else &"down"
+			_mount_visual(data.stats.form_visual, facing)
 	hp_changed.emit(data.hp, data.max_hp)
-
 
 func start_turn() -> void:
 	has_action = true
@@ -214,6 +216,8 @@ func _mount_visual(scene: PackedScene, facing: StringName = &"down") -> void:
 		push_error("Character %s: visual scene root must be a CharacterVisuals" % name)
 		node.free()
 		return
+	if data != null:
+		visuals.form = data.stats.form_anim_prefix
 	visuals.play(&"idle", facing)
 	add_child(visuals)
 	visuals.bind(self)

@@ -30,7 +30,7 @@ const GROUND: Array[Vector2i] = [Vector2i(17, 2), Vector2i(18, 3)]  ## Cobble fl
 ## diagonal cutouts when copied onto wall tops.
 const RAISED: Array[Vector2i] = [Vector2i(29, 33), Vector2i(35, 33)]
 const WALL: Array[Vector2i] = [Vector2i(0, 10), Vector2i(1, 10)]  ## Brick courses, which
-                                                                  ## tile left to right.
+																  ## tile left to right.
 
 ## Atlas rows, top to bottom, and the layout they sit in.
 const ROW_GROUND: int = 0

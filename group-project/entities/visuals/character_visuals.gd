@@ -31,6 +31,8 @@ var facing: StringName = &"down"
 ## The sheet row actually playing: `facing` turned through the camera.
 var _shown_facing: StringName = &"down"
 var _character: Character
+## Animation prefix specifically for shape changing boss
+var form: StringName = &""
 
 var _last_hp: int = -1
 
@@ -64,6 +66,7 @@ func play(new_state: StringName, new_facing: StringName = facing) -> void:
 		return
 	var animation := player.get_animation(wanted)
 	_apply_sheet(animation)
+	player.clear_queue()
 	player.play(wanted)
 	_apply_cell_phase(animation)
 
@@ -116,6 +119,26 @@ func play_and_wait(new_state: StringName) -> void:
 func emit_hit() -> void:
 	hit.emit()
 
+## Whether this scene holds its own clips for a form.
+func has_form(a_form: StringName) -> bool:
+	return is_node_ready() and not _resolve(StringName("%s_idle_down" % a_form)).is_empty()
+
+
+## Drops the current disguise, takes the next one, then idles in it.
+func change_form(new_form: StringName) -> void:
+	var leave := _resolve(StringName("boss_reset_%s" % form))
+	var enter := _resolve(StringName("boss_to_%s" % new_form))
+	form = new_form
+	# The next hp_changed is the new form's HP share, not a blow, so it must not play hurt.
+	_last_hp = -1
+	if leave.is_empty() or enter.is_empty():
+		play(&"idle")
+		return
+	state = &"transform"
+	player.clear_queue()
+	player.play(leave)
+	player.queue(enter)
+
 
 ## Called once by Character after it adds this scene as a child.
 func bind(character: Character) -> void:
@@ -155,10 +178,18 @@ func _apply_sheet(anim: Animation) -> void:
 
 
 ## The full name the AnimationPlayer knows `<state>_<facing>` by: "idle_down" in the
-## default library, "archer_animations/idle_down" in a library loaded from a file. Empty
-## if no library has it.
+## default library, "archer_animations/idle_down" in a library loaded from a file. A
+## shapeshifter's `<form>_<state>_<facing>` clip wins. Empty if no library has either.
 func find(a_state: StringName, a_facing: StringName) -> StringName:
 	var bare := anim_name(a_state, a_facing)
+	if not form.is_empty():
+		var prefixed := _resolve(StringName("%s_%s" % [form, bare]))
+		if not prefixed.is_empty():
+			return prefixed
+	return _resolve(bare)
+
+
+func _resolve(bare: StringName) -> StringName:
 	if player.has_animation(bare):
 		return bare
 	for library in player.get_animation_library_list():
@@ -166,6 +197,7 @@ func find(a_state: StringName, a_facing: StringName) -> StringName:
 		if player.has_animation(full):
 			return full
 	return &""
+
 
 
 static func anim_name(a_state: StringName, a_facing: StringName) -> StringName:
@@ -193,8 +225,8 @@ func _on_ability_impact_presented(hp_delta: int, lethal: bool) -> void:
 	if hp_delta < 0:
 		play(&"death" if lethal else &"hurt")
 
-
 func _on_player_finished(anim: StringName) -> void:
-	if state in ONE_SHOTS:
+	# A queued pair (reset, then transform) only reports once the second one ends.
+	if state in ONE_SHOTS or state == &"transform":
 		play(&"idle")
 	animation_finished.emit(anim)

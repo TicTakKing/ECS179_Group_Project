@@ -1,10 +1,10 @@
-[gd_resource type="Resource" script_class="CharacterStats" format=3]
+[gd_resource type="Resource" script_class="CharacterStats" format=3 uid="uid://bbd6id5v8xv3n"]
 
-[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_ability"]
 [ext_resource type="Resource" path="res://combat/abilities/smite.tres" id="2_smite"]
 [ext_resource type="Resource" path="res://combat/abilities/mend.tres" id="3_mend"]
-[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_stats"]
-[ext_resource type="PackedScene" path="res://entities/visuals/healer_visuals.tscn" id="5_visual"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="4_stats"]
+[ext_resource type="PackedScene" uid="uid://brpeo8pg75lr2" path="res://entities/visuals/healer_visuals.tscn" id="5_visual"]
 
 [resource]
 script = ExtResource("4_stats")
@@ -14,8 +14,9 @@ dexterity = 1
 intelligence = 3
 move_range = 3
 armor = 2
-form_visual = ExtResource("5_visual")
 abilities = Array[ExtResource("1_ability")]([ExtResource("2_smite"), ExtResource("3_mend")])
 uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 3
 })
+form_visual = ExtResource("5_visual")
+form_anim_prefix = &"healer"

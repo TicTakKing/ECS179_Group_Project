@@ -865,7 +865,7 @@ func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
 	# Ending a walk away from the camera must never play the transparent idle padding.
 	var frames := artwork.sprite_frames
 	var up_frame_count := frames.get_frame_count(&"idle_up")
-	_expect(up_frame_count == 4, "%s has four up-facing idle frames" % body.name)
+	_expect(up_frame_count == 5, "%s has five keyed up-facing idle frames" % body.name)
 	var first_frame := frames.get_frame_texture(&"idle_up", 0) as AtlasTexture
 	if first_frame != null:
 		var sheet := first_frame.atlas.get_image()

@@ -35,6 +35,8 @@ const STAT_LABELS := {
 @export var ai_profile: AIProfile
 ## Artwork to mount when a fighter takes this form mid-battle.
 @export var form_visual: PackedScene
+## Prefix for boss transitions
+@export var form_anim_prefix: StringName
 
 
 func max_hp() -> int:

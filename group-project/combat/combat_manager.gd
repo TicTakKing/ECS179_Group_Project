@@ -140,10 +140,28 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		_call_adds()
 		# After the adds, which judge the threshold on the HP the blow left, before a new form's rounding moves it
 		_take_forms()
+		await _forms_played(battle)
+		if not _running or battle != _battle_id:
+			return
+
 		EventBus.combat_state_changed.emit()
 		# process_always=false: the timer freezes while the game is paused.
 		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
 
+## Holds the next turn until any shapeshifting has finished playing
+func _forms_played(battle: int) -> void:
+	if not pace_to_animations:
+		return
+	var waited := 0.0
+	while battle == _battle_id and waited < ANIMATION_WAIT_CAP_SEC and _enemies.any(_is_transforming):
+		await get_tree().process_frame
+		if not get_tree().paused:
+			waited += get_process_delta_time()
+
+# Untyped, since an enemy in the list may already have been freed
+func _is_transforming(fighter: Variant) -> bool:
+	return is_instance_valid(fighter) and is_instance_valid(fighter.visuals) \
+			and fighter.visuals.state == &"transform"
 
 ## Waits until the animator has shown everything queued, the cap and leaving the battle both ending the wait early
 func _animations_played(battle: int) -> void:

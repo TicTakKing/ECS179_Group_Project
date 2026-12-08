@@ -655,31 +655,32 @@ func _check_fighters_joined() -> void:
 
 
 func _check_boss_form_art() -> void:
-	print("-- boss forms replace the artwork on the same fighter")
+	print("-- boss forms change clips on the same artwork")
 	var harness := _make_harness()
 	var root := harness["root"] as Node3D
 	var def: CharacterDefinition = EncounterData.boss_stub().enemies[0]["character"]
 	var boss := _make_actor(root, def.id, def.display_name, def.stats, def.visual, Vector2i(1, 3), false)
 	var data := boss.data
 	boss.face(Vector2i.LEFT)
-	_expect(boss.visuals.scene_file_path.ends_with("/hero_visuals.tscn"), "fighter form starts in fighter art")
-	var phases: Array = EncounterData.boss_stub().enemies[0]["phases"]
-	var expected_art: Array[String] = ["archer_visuals.tscn", "mage_visuals.tscn", "healer_visuals.tscn"]
-	for i in phases.size():
-		var form: CharacterStats = phases[i]["stats"]
-		var previous := boss.visuals
+	var art := boss.visuals
+	_expect(art.scene_file_path.ends_with("/boss_visuals.tscn") and art.form == &"hero",
+		"the boss starts in its own art, wearing the fighter form")
+	for phase: Dictionary in EncounterData.boss_stub().enemies[0]["phases"]:
+		var form: CharacterStats = phase["stats"]
 		boss.data.hp = floori(boss.data.max_hp * 0.5)
 		var expected_hp := ceili(float(boss.data.hp) / boss.data.max_hp * form.max_hp())
 		boss.take_form(form)
-		_expect(boss.visuals != previous and boss.visuals.scene_file_path.ends_with(expected_art[i]),
-			"%s uses its own artwork" % form.display_name)
-		_expect(not previous.is_inside_tree() and boss.visuals.is_inside_tree(),
-			"only the new form's art stays in the scene")
-		_expect(boss.visuals.state == &"idle" and boss.visuals.facing == &"left",
-			"the new form idles while preserving facing")
+		_expect(art.state == &"transform", "%s starts with a transformation" % form.display_name)
+		await art.animation_finished
+		_expect(boss.visuals == art and art.form == form.form_anim_prefix,
+			"%s changes clips on the same artwork" % form.display_name)
+		var wanted := String(art.find(&"idle", art.shown_facing()))
+		_expect(art.state == &"idle" and art.facing == &"left" and art.player.current_animation == wanted
+			and wanted.contains(String(form.form_anim_prefix)), "the new form idles while preserving facing")
 		_expect(boss.data == data and boss.data.hp == expected_hp and boss.cell == Vector2i(1, 3)
 			and not boss.is_player_side, "the boss keeps its identity, cell, side and HP share")
 	await _teardown_harness(harness)
+
 
 
 func _check_abort_on_end_leave_pause_and_undo() -> void:
