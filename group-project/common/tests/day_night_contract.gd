@@ -2,6 +2,9 @@ extends Node
 
 const MAIN_SCENE := preload("res://common/scenes/main.tscn")
 const CYCLE_SCRIPT := preload("res://common/scripts/day_night_cycle.gd")
+# Noon and midnight fall where the warp input reaches 0.25 and 0.75, which the warp leaves fixed
+const NOON := (0.25 - CYCLE_SCRIPT.SUNRISE_PHASE) * CYCLE_SCRIPT.CYCLE_SECONDS
+const MIDNIGHT := NOON + CYCLE_SCRIPT.CYCLE_SECONDS * 0.5
 
 var failures := 0
 
@@ -56,7 +59,7 @@ func _ready() -> void:
 	cycle.set_process(false)
 	_check_fog_range(main)
 
-	cycle._process(fposmod(60.0 - cycle.elapsed, CYCLE_SCRIPT.CYCLE_SECONDS))
+	cycle._process(fposmod(NOON - cycle.elapsed, CYCLE_SCRIPT.CYCLE_SECONDS))
 	var noon_color := world_light.light_color
 	var noon_energy := world_light.light_energy
 	var noon_fog := world_environment.environment.fog_light_color
@@ -65,7 +68,7 @@ func _ready() -> void:
 	_expect(is_equal_approx(_sky_sun_height(), 1.0), "noon sets the backdrop to full daylight")
 	_check_sky_light(world_light, world_environment.environment)
 	_expect(GameManager.change_state(GameManager.State.COMBAT), "exploration enters combat")
-	_expect(is_equal_approx(cycle.elapsed, 60.0), "combat starts at the same phase")
+	_expect(is_equal_approx(cycle.elapsed, NOON), "combat starts at the same phase")
 	cycle._process(120.0)
 	var night_color := world_light.light_color
 	_expect(night_color.b > night_color.r and world_light.light_energy < noon_energy,
@@ -95,7 +98,7 @@ func _ready() -> void:
 	var pre_pause_ambient_energy := world_environment.environment.ambient_light_energy
 	_expect(GameManager.request_pause(), "combat pauses")
 	cycle._process(30.0)
-	_expect(is_equal_approx(cycle.elapsed, 180.0), "pause holds the clock still")
+	_expect(is_equal_approx(cycle.elapsed, MIDNIGHT), "pause holds the clock still")
 	_expect(world_light.light_energy > 0.0 and is_equal_approx(world_light.light_energy, pre_pause_energy)
 		and world_light.light_color.is_equal_approx(night_color)
 		and is_equal_approx(combat_light.light_energy, pre_pause_energy)
@@ -106,7 +109,7 @@ func _ready() -> void:
 		"pause keeps directional lighting, environment fog, and sky shader globals active")
 	_check_sky_light(world_light, world_environment.environment)
 	_expect(GameManager.resume_from_pause(), "combat resumes")
-	cycle._process(60.0)
+	cycle._process(CYCLE_SCRIPT.CYCLE_SECONDS - cycle.elapsed)
 	_expect(is_zero_approx(cycle.elapsed) and world_light.light_color.is_equal_approx(dawn_color)
 		and world_light.rotation_degrees.is_equal_approx(dawn_rotation),
 		"240 seconds wraps back to dawn")
