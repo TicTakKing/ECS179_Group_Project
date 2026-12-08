@@ -28,9 +28,6 @@ const PRIORITY_HOVER := 30
 ## the actor's own cell.
 const PRIORITY_ACTOR := 40
 
-## Margin from each viewport edge (in artwork pixels) inside which the active fighter stays
-## without moving the camera, keeping ordinary fights calm and non-swimming.
-const SAFE_EDGE_PX: float = 32.0
 
 ## Move range: cool blue so reachable cells read clearly over dark stone and warm UI accents.
 const COLOR_REACH := Color(0.28, 0.58, 0.96, 0.30)
@@ -54,6 +51,8 @@ const COLOR_ACTOR := Color(0.98, 0.94, 0.84, 0.38)
 ## Parent of the spawned fighters. `CombatManager` parents each one to itself, so this is
 ## normally the combat root.
 @export var fighters: Node
+## The point the camera follows during a fight
+@export var anchor: CombatCameraAnchor
 ## `Main` binds the world's `CellCursor` to the input controller because it owns both. It
 ## knows nothing about this one, so this one is bound from here rather than by reaching into
 ## `Main` for a second special case.
@@ -74,13 +73,6 @@ var _displaced_camera: Camera3D = null
 var _hud: CombatHud = null
 var _reach: Dictionary[Vector2i, int] = {}
 var _hovered_cell: Variant = null
-var _active_actor: Node3D = null
-var _last_actor_pos: Vector3 = Vector3.ZERO
-var _has_actor_pos: bool = false
-var _last_actor_cell: Vector2i = Vector2i.ZERO
-var _has_actor_cell: bool = false
-var _state_driven_move: bool = false
-var _panning_for_actor: bool = false
 var _context_state: int = GameManager.State.EXPLORATION
 var _next_world_rig: CameraRig
 var _world_fight_rig: CameraRig
@@ -107,6 +99,8 @@ func _ready() -> void:
 	if rig != null:
 		if input != null:
 			rig.bind_input(input)
+		if anchor != null and input != null:
+			anchor.bind_input(input)
 		if not rig.zoom_changed.is_connected(_on_rig_zoom_changed):
 			rig.zoom_changed.connect(_on_rig_zoom_changed)
 		rig.viewport_framing_changed.connect(_cover_the_view)
@@ -166,7 +160,6 @@ func frame_cells(cells: Array[Vector2i], with_cover := false) -> void:
 		push_warning("CombatView: no battlefield or camera rig to frame the fight with")
 		return
 	_framing = true
-	_panning_for_actor = false
 	var span := Battlefield.span_of(cells)
 	var fitted := _active_rig.zoom_to_fit(span.size)
 	if _in_place():
@@ -414,39 +407,9 @@ func _on_turn_started(actor: Node) -> void:
 	_track_turn_actor(actor)
 	refresh_highlights()
 
-
 func _on_combat_state_changed() -> void:
 	_frame_fight()
-	if _has_active_actor_moved():
-		_state_driven_move = true
 	refresh_highlights()
-
-
-func _has_active_actor_moved() -> bool:
-	if _active_actor == null or not is_instance_valid(_active_actor) or _active_rig == null:
-		return false
-	if _has_actor_pos and not _active_rig.local_position_of(_active_actor).is_equal_approx(_last_actor_pos):
-		return true
-	if _active_actor is Character:
-		var actor := _active_actor as Character
-		if _has_actor_cell and actor.cell != _last_actor_cell:
-			return true
-		if _is_actor_tween_running(actor):
-			return true
-	return false
-
-
-static func _is_actor_tween_running(actor: Character) -> bool:
-	return actor._move_tween != null and actor._move_tween.is_valid() and actor._move_tween.is_running()
-
-
-func _has_pending_actor_move() -> bool:
-	if not (_active_actor is Character):
-		return false
-	var actor := _active_actor as Character
-	if not actor.position.is_equal_approx(IsoMetrics.cell_to_world(actor.cell)):
-		return true
-	return _is_actor_tween_running(actor)
 
 
 func _on_grid_ready(grid: GridModel) -> void:
@@ -504,41 +467,10 @@ func _frame_fight() -> void:
 
 func _process(_delta: float) -> void:
 	if not _framed or not GameManager.is_state(GameManager.State.COMBAT) or _active_rig == null:
-		_state_driven_move = false
 		return
 	_update_side_labels()
-	if _active_actor == null or not is_instance_valid(_active_actor):
-		_active_actor = null
-		_has_actor_pos = false
-		_has_actor_cell = false
-		_state_driven_move = false
-		_panning_for_actor = false
-		return
-	var pos := _active_rig.local_position_of(_active_actor)
-	var jump := pos.distance_to(_last_actor_pos) if _has_actor_pos else 0.0
-	_last_actor_pos = pos
-	_has_actor_pos = true
-	if _active_actor is Character:
-		_last_actor_cell = (_active_actor as Character).cell
-		_has_actor_cell = true
-	else:
-		_has_actor_cell = false
-	var external_teleport := (not _state_driven_move) and jump >= _active_rig.teleport_distance
-	if jump > 0.0:
-		_state_driven_move = false
-	elif _state_driven_move and not _has_pending_actor_move():
-		_state_driven_move = false
-	if external_teleport:
-		if not _in_safe_view(pos) or _panning_for_actor or _active_rig.is_panning():
-			if battlefield != null and not _in_place():
-				battlefield.ensure_covers(pos, _active_rig.visible_tiles())
-			_active_rig.focus = pos
-			_panning_for_actor = false
-		return
-	if not _in_safe_view(pos) or (_panning_for_actor and _active_rig.is_panning() and jump > 0.0):
-		_pan_camera_to(pos)
-	elif not _active_rig.is_panning():
-		_panning_for_actor = false
+	_cover_the_view()
+
 
 
 func _update_side_labels() -> void:
@@ -613,60 +545,33 @@ func _on_rig_yaw_turning(_to_steps: int) -> void:
 	_cover_the_view()
 
 
-## Grows the board to cover whatever the camera can now see from where it is.
+## Grows the board to cover whatever the camera can now see, and where it's heading
 func _cover_the_view() -> void:
 	if _framing or not _framed or _in_place() or not GameManager.is_state(GameManager.State.COMBAT):
 		return
 	if battlefield != null and _active_rig != null:
 		var span := _active_rig.swept_tiles() if _active_rig.is_rotating() else _active_rig.visible_tiles()
 		battlefield.ensure_covers(_active_rig.focus, span)
+		if anchor != null:
+			battlefield.ensure_covers(anchor.global_position + _active_rig.follow_offset, span)
 
 
+## Points the camera at the fight's weighted middle, which leans heavily on whoever is acting
+## Following again on every turn is what makes a turn change pan rather than snap: the anchor
+## can move a long way when the turn passes, and the rig would take that for a teleport
 func _track_turn_actor(actor: Node) -> void:
-	_state_driven_move = false
 	if not _framed or not GameManager.is_state(GameManager.State.COMBAT):
 		return
-	_active_actor = actor as Node3D
-	_panning_for_actor = false
-	_has_actor_pos = false
-	_has_actor_cell = false
-	if _active_actor == null or not is_instance_valid(_active_actor) or _active_rig == null:
+	if anchor == null or _active_rig == null:
 		return
-	var pos := _active_rig.local_position_of(_active_actor)
-	_last_actor_pos = pos
-	_has_actor_pos = true
-	if _active_actor is Character:
-		_last_actor_cell = (_active_actor as Character).cell
-		_has_actor_cell = true
-	if not _in_safe_view(pos):
-		_pan_camera_to(pos)
-
-
-func _pan_camera_to(world_pos: Vector3) -> void:
-	if _active_rig == null:
-		return
-	if battlefield != null and not _in_place():
-		battlefield.ensure_covers(world_pos, _active_rig.visible_tiles())
-	_active_rig.pan_to(world_pos)
-	_panning_for_actor = true
-
+	anchor.actor = actor as Character
+	anchor.rig = _active_rig
+	anchor.refresh()
+	_active_rig.follow(anchor)
+	
 
 func _reset_camera_tracking() -> void:
-	_active_actor = null
-	_has_actor_pos = false
-	_has_actor_cell = false
-	_state_driven_move = false
-	_panning_for_actor = false
+	if anchor != null:
+		anchor.actor = null
 	if _active_rig != null:
 		_active_rig.clear_follow()
-
-
-func _in_safe_view(world_pos: Vector3) -> bool:
-	if _active_rig == null:
-		return true
-	var vis := _active_rig.screen_span()
-	var margin_cells: float = SAFE_EDGE_PX / (float(IsoMetrics.TILE_PX) * _active_rig.zoom)
-	var half_x: float = maxf(vis.x * 0.5 - margin_cells, 0.5)
-	var half_z: float = maxf(vis.y * 0.5 - margin_cells, 0.5)
-	var delta := (world_pos - _active_rig.focus).rotated(Vector3.UP, -_active_rig.rotation.y)
-	return absf(delta.x) <= half_x and absf(delta.z) <= half_z

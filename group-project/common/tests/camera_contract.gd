@@ -72,6 +72,7 @@ func _ready() -> void:
 	await _check_facing_follows_yaw(world)
 	await _check_bounds(world)
 	_check_party_anchor(world)
+	_check_combat_anchor()
 	_check_follow_and_snap()
 	await _check_expanded_viewport()
 
@@ -1020,3 +1021,36 @@ func _check_party_anchor(world: Node) -> void:
 	party.followers.assign(kept_followers)
 	near.free()
 	far.free()
+
+
+## The combat camera's weighting: mostly the actor, then the party, then the enemies
+func _check_combat_anchor() -> void:
+	print("combat camera anchor")
+	var fight := Node.new()
+	add_child(fight)
+	var actor := _fighter(fight, true, Vector2i(0, 0))
+	_fighter(fight, true, Vector2i(3, 0))
+	_fighter(fight, false, Vector2i(0, 3))
+	var anchor := CombatCameraAnchor.new()
+	anchor.fighters = fight
+	anchor.actor = actor
+	fight.add_child(anchor)
+	# Weights 6, 2, 1: the party member pulls 3 x 2/9 across, the enemy 3 x 1/9 down
+	_expect_true("weights 6/2/1 put the middle 2/3 cell toward the party and 1/3 toward the enemy",
+			(anchor.fight_centre() - actor.global_position).is_equal_approx(Vector3(2.0 / 3.0, 0, 1.0 / 3.0)))
+	_fighter(fight, false, Vector2i(0, 40))
+	_expect_true("a far enemy only pulls from 6 cells",
+			(anchor.fight_centre() - actor.global_position).is_equal_approx(Vector3(2.0 / 3.0, 0, 0.5)))
+	for child in fight.get_children():
+		if child is Character and child != actor and not child.is_player_side:
+			child.data.hp = 0
+	_expect_true("knocked-out fighters don't count",
+			(anchor.fight_centre() - actor.global_position).is_equal_approx(Vector3(2.0 / 3.0 * 9.0 / 8.0, 0, 0)))
+	fight.free()
+
+
+func _fighter(parent: Node, player_side: bool, cell: Vector2i) -> Character:
+	var fighter := Character.new()
+	parent.add_child(fighter)
+	fighter.setup(PartyMemberData.new(&"probe", "Probe"), cell, player_side)
+	return fighter

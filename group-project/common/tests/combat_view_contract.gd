@@ -72,7 +72,7 @@ func _ready() -> void:
 	await _check_the_view_turns_without_eating_input()
 	_check_the_camera_stays_on_the_board()
 	_check_wide_roster_fits_and_picks()
-	await _check_ordinary_fight_stays_calm()
+	await _check_turns_pan_to_the_actor()
 	await _check_damped_follow_tracks_walking_fighter()
 	await _check_teleport_snaps_instantly()
 	await _check_pause_and_terrain_preservation()
@@ -761,17 +761,22 @@ func _check_wide_roster_fits_and_picks() -> void:
 	_expect(is_equal_approx(rig.zoom, 1.0), "re-framing normal fight restores 1.0x zoom")
 
 
-func _check_ordinary_fight_stays_calm() -> void:
-	print("-- ordinary fight keeps calm framing")
+## The camera leans heavily on whoever is acting, so a new turn moves the view toward them
+func _check_turns_pan_to_the_actor() -> void:
+	print("-- a new turn moves the view toward whoever is acting")
 	var rig := _view.rig as CameraRig
-	var enemy := _other_fighter(_combat.current_actor as Character)
-	var before: Vector3 = rig.focus
+	var actor := _combat.current_actor as Character
+	var enemy := _other_fighter(actor)
 	EventBus.turn_started.emit(enemy)
-	for _i: int in 4:
+	await get_tree().process_frame
+	_expect(rig.follow_target() == _view.anchor, "the camera follows the fight's anchor")
+	var deadline := Time.get_ticks_msec() + roundi(PATIENCE_SEC * 1000.0)
+	while rig.is_panning() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	_expect(
-		rig.focus.is_equal_approx(before),
-		"switching turns within the safe view does not swim the camera"
+		rig.focus.is_equal_approx(_view.anchor.global_position)
+		and rig.focus.distance_to(enemy.global_position) < rig.focus.distance_to(actor.global_position),
+		"and settles nearer the fighter whose turn it is"
 	)
 	EventBus.turn_started.emit(_combat.current_actor)
 	await get_tree().process_frame
@@ -786,7 +791,7 @@ func _check_damped_follow_tracks_walking_fighter() -> void:
 		_fail("missing fighters for follow check")
 		return
 
-	# Place Hero just inside the right safe edge and let one frame settle `_last_actor_pos`.
+	# Place Hero to the right and let one frame settle.
 	var start_cell := Vector2i(8, 0)
 	var dest_cell := Vector2i(11, 0)
 	actor.cell = start_cell
@@ -879,76 +884,12 @@ func _check_teleport_snaps_instantly() -> void:
 	var teleport_cell := Vector2i(40, 40)
 	enemy.cell = teleport_cell
 	await get_tree().process_frame
-	var expected_focus := IsoMetrics.cell_to_world(teleport_cell)
 	_expect(
-		rig.focus.is_equal_approx(expected_focus),
-		"CombatView snapped immediately in one frame to %s" % teleport_cell
+		not rig.is_panning() and rig.focus.is_equal_approx(_view.anchor.global_position),
+		"CombatView snapped in one frame to the fight's new middle (%v)" % rig.focus
 	)
 	_expect(_on_screen(teleport_cell), "teleported fighter is immediately on screen")
 	_expect(_battlefield.model.is_walkable(teleport_cell), "with floor under it")
-
-	# Non-move combat_state_changed followed by a zero-jump frame must not suppress a
-	# subsequent external teleport snap.
-	EventBus.combat_state_changed.emit()
-	await get_tree().process_frame
-	var second_teleport := Vector2i(60, 60)
-	enemy.cell = second_teleport
-	await get_tree().process_frame
-	_expect(
-		rig.focus.is_equal_approx(IsoMetrics.cell_to_world(second_teleport)),
-		"non-move combat_state_changed does not suppress external teleport snap to %s" % second_teleport
-	)
-
-	# Conversely, a state-driven move exceeding teleport_distance that arrives after a
-	# zero-jump frame must still damp instead of falsely snapping.
-	actor.cell = Vector2i(0, 1)
-	enemy.cell = Vector2i(0, 3)
-	_view.frame_cells(_view.fighter_cells())
-	EventBus.turn_started.emit(actor)
-	await get_tree().process_frame
-	var far_step := Vector2i(14, 1)
-	_battlefield.ensure_covers(IsoMetrics.cell_to_world(far_step), rig.visible_tiles())
-	var focus_before_delayed := rig.focus
-	var saved_pos := actor.position
-	actor.cell = far_step
-	actor.position = saved_pos
-	EventBus.combat_state_changed.emit()
-	await get_tree().process_frame
-	_expect(
-		rig.focus.is_equal_approx(focus_before_delayed),
-		"zero-jump frame before a state-driven step leaves camera focus steady"
-	)
-	actor.position = IsoMetrics.cell_to_world(far_step)
-	await get_tree().process_frame
-	_expect(
-		rig.is_panning()
-		and rig.focus.x > focus_before_delayed.x + 0.01
-		and rig.focus.x < IsoMetrics.cell_to_world(far_step).x - 0.5,
-		"state-driven move > teleport_distance across a zero-jump frame damps instead of snapping (%.2f)"
-		% rig.focus.x
-	)
-
-	# A cancelled state-driven move (cell reverted before moving) must clear
-	# _state_driven_move on the zero-jump frame so a subsequent external teleport still snaps.
-	actor.cell = Vector2i(0, 1)
-	_view.frame_cells(_view.fighter_cells())
-	EventBus.turn_started.emit(actor)
-	await get_tree().process_frame
-	var cancel_start_cell := actor.cell
-	var cancel_saved_pos := actor.position
-	actor.cell = Vector2i(14, 1)
-	actor.position = cancel_saved_pos
-	EventBus.combat_state_changed.emit()
-	actor.cell = cancel_start_cell
-	await get_tree().process_frame
-	var post_cancel_teleport := Vector2i(35, 35)
-	actor.cell = post_cancel_teleport
-	await get_tree().process_frame
-	_expect(
-		rig.focus.is_equal_approx(IsoMetrics.cell_to_world(post_cancel_teleport)),
-		"cancelled state-driven move resets latch so subsequent external teleport snaps to %s"
-		% post_cancel_teleport
-	)
 
 	# Direct CameraRig.follow(): smooth motion damps, sudden cell jump snaps.
 	var probe_rig := CameraRig.new()
@@ -1018,6 +959,10 @@ func _check_pause_and_terrain_preservation() -> void:
 	EventBus.turn_started.emit(actor)
 	await get_tree().process_frame
 	rig.zoom = 1.25
+	# A new turn pans the camera to the fight's middle, so let it arrive first
+	var settle := Time.get_ticks_msec() + roundi(PATIENCE_SEC * 1000.0)
+	while rig.is_panning() and Time.get_ticks_msec() < settle:
+		await get_tree().process_frame
 	var focus_before_pause := rig.focus
 	var hover_target: Vector2i = _combat.reachable_cells().keys()[0]
 	_input.cell_hovered.emit(hover_target)

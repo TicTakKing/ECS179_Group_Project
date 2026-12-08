@@ -408,6 +408,8 @@ func follow(target: Node3D, snap: bool = false) -> void:
 	if target == null or not is_instance_valid(target):
 		clear_follow()
 		return
+	if target != _follow_target:
+		follow_offset = Vector3.ZERO  # A new target doesn't inherit the old one's lean
 	_follow_target = target
 	var pos := local_position_of(target)
 	_last_target_position = pos
@@ -437,8 +439,8 @@ func pan_to_cell(cell: Vector2i) -> void:
 
 func clear_follow() -> void:
 	_follow_target = null
+	follow_offset = Vector3.ZERO
 	_panning = false
-
 
 func follow_target() -> Node3D:
 	return _follow_target

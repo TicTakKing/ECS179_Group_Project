@@ -377,11 +377,11 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 				and combat_view.overlay.model == tiles.model and combat_view.cursor.grid_override == tiles.model,
 				"the in-place fight picks cells and draws highlights on the dungeon grid")
 			_expect(camera.is_current() and combat_view.camera() == camera
-				and rig.bounds == tiles.model.rect and rig.follow_target() == null,
-				"in-place combat keeps the world camera and dungeon bounds without following Hero")
+				and rig.bounds == tiles.model.rect and rig.follow_target() == combat.get_node(^"CombatCameraAnchor"),
+				"in-place combat keeps the world camera and dungeon bounds, following the fight")
 			GameManager.request_pause()
 			GameManager.resume_from_pause()
-			_expect(camera.is_current() and rig.follow_target() == null,
+			_expect(camera.is_current() and rig.follow_target() == combat.get_node(^"CombatCameraAnchor"),
 				"pausing and resuming keeps the same in-place fight camera")
 			checked_trail = true
 			var moved := 0
