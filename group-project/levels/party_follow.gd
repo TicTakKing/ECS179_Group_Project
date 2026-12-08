@@ -8,6 +8,8 @@ const LOCK_REASON := InputController.FOLLOW_LOCK
 ## Beats a catch-up may run, so followers that can't settle still give input back
 const MAX_BEATS := 64
 
+signal leader_changed(new_leader: Node3D)
+
 @export var mover: UnitMover
 @export var leader: Node3D
 ## In marching order: the first walks behind the leader, each next one behind the one before
@@ -38,6 +40,7 @@ func _ready() -> void:
 	mover.step_taken.connect(_on_step_taken)
 	mover.move_finished.connect(_on_move_finished)
 	mover.ally_yielded.connect(_on_ally_yielded)
+	mover.request_lead = set_leader
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.grid_ready.connect(func(_grid: GridModel) -> void: _restart())
 	_restart()
@@ -48,11 +51,24 @@ func bind_input(input: InputController) -> void:
 	_input = input
 
 
-## Puts unit at the back of the line, for an NPC recruited in the world
+## Puts unit at the head of the line, and the old leader first behind it
+func set_leader(unit: Node3D) -> void:
+	if unit == leader or not followers.has(unit):
+		return
+	_cancel_settle()
+	followers.erase(unit)
+	followers.push_front(leader)
+	leader = unit
+	mover.bind_exploration_party(_is_party_member, leader)
+	_restart()
+	leader_changed.emit(leader)
+
+
 func _is_party_member(unit: Node) -> bool:
 	return unit == leader or followers.has(unit)
 
 
+## Puts unit at the back of the line, for an NPC recruited in the world
 func add_follower(unit: Node3D) -> void:
 	if unit != leader and not followers.has(unit):
 		followers.append(unit)

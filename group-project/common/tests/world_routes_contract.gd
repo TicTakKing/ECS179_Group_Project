@@ -60,7 +60,6 @@ func _run() -> void:
 	var aggro: int = world_entities.aggro_range
 	_expect(tiles.model.occupant_at(BOSS_CELL) == world_entities._boss,
 		"the boss stands on the occupancy model instead of being walked through")
-	input.cell_selected.emit(hero.cell)
 	input.cell_selected.emit(WALK_TO)
 	await mover.move_finished
 	_expect(steps.has(NPC_CELL), "the hero crosses Mira's cell through the one-cell corridor")

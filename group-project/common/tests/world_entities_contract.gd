@@ -47,9 +47,10 @@ func run() -> void:
 	var hero_name := PartyManager.HERO.display_name
 	var unchecked: Array[bool] = [false, false, false]
 	_expect(guidance.visible and guidance._checklist == unchecked
-		and guidance._check_labels[0].text.contains("Select %s" % hero_name)
-		and guidance.route.is_empty(),
-		"the opening objective shows the checklist and hides the route")
+		and guidance._check_labels[0].text.contains("Click a tile")
+		and mover.selected() == hero and not guidance.route.is_empty()
+		and PartyManager.members.size() == 1,
+		"the solo hero starts selected, with the checklist and the trail before any conversations")
 	_expect(guidance._check_labels[1].text.contains("Q or E")
 		and guidance._check_icons[0].texture.region == TurnOrderBar.WAITING_REGION,
 		"the opening checklist teaches rotation and uses the waiting icon from combat art")
@@ -57,21 +58,10 @@ func run() -> void:
 	var destination := start_cell + Vector2i.DOWN
 	_expect(tiles.model.is_walkable(destination), "the movement fixture can normally be entered")
 	_click(input, destination)
-	await get_tree().process_frame
-	_expect(hero.cell == start_cell and not mover.is_walking(hero)
-		and not mover.walk(hero, destination),
-		"the tutorial blocks click movement and direct walks before selection")
-	_click(input, hero.cell)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	_expect(mover.selected() == hero and not mover.tutorial_movement_locked
-		and not guidance.route.is_empty() and PartyManager.members.size() == 1,
-		"selecting the solo hero unlocks movement and reveals the trail before any conversations")
-	_expect(guidance._checklist[0] and guidance._check_icons[0].texture.region == TurnOrderBar.DONE_REGION,
-		"selecting the hero checks off the task with the existing artwork")
-	_click(input, destination)
 	await get_tree().create_timer(0.1).timeout
-	_expect(hero.cell == destination, "the solo hero can walk with both camera steps incomplete")
+	_expect(hero.cell == destination, "one click walks the solo hero without selecting them first")
+	_expect(guidance._checklist[0] and guidance._check_icons[0].texture.region == TurnOrderBar.DONE_REGION,
+		"the first walk checks off the task with the existing artwork")
 	_click(input, start_cell)
 	await get_tree().create_timer(0.1).timeout
 	var rig := world.get_node("CameraRig") as CameraRig
@@ -86,8 +76,7 @@ func run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_expect(guidance._checklist.is_empty() and not guidance._panel.visible
-		and guidance.get_node(^"GroundTrail").visible and not guidance.route.is_empty()
-		and not mover.tutorial_movement_locked,
+		and guidance.get_node(^"GroundTrail").visible and not guidance.route.is_empty(),
 		"finishing the camera steps hides the checklist panel and keeps the ground trail")
 	rig.yaw_steps = original_yaw
 	rig.zoom = original_zoom
@@ -127,8 +116,8 @@ func run() -> void:
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_expect(world_entities._npcs.has(Vector2i(11, 6)) and not mover.tutorial_movement_locked,
-		"an unfinished fight keeps Rook on the map and movement unlocked")
+	_expect(world_entities._npcs.has(Vector2i(11, 6)) and mover.selected() == hero,
+		"an unfinished fight keeps Rook on the map and the hero selected")
 	# Loading the next floor hides the checklist, which once stopped the update partway with an untyped empty list
 	var no_route: Array[Vector2i] = []
 	var checked: Array[bool] = [true, false, false]
@@ -174,14 +163,9 @@ func run() -> void:
 		and not parking.has(partial.player_spawn) and not parking.has(partial.encounter_cells[0]),
 		"both followers park in distinct reachable cells without using the encounter")
 	_expect(world_entities._encounters.size() == 1, "an authored encounter list remains authoritative")
-	_expect(mover.selected() == null and guidance.route.is_empty(),
-		"the trail stays hidden while the hero is deselected")
-	_click(input, hero.cell)
-	await get_tree().process_frame
-	await get_tree().process_frame
+	_expect(mover.selected() == hero, "the hero is selected on a new floor without a click")
 	_expect(guidance.visible and guidance.route == [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)],
-		"the trail appears after selection and bends around the wall")
-	_expect(not mover.tutorial_movement_locked, "movement unlocks after completing the tutorial")
+		"the trail bends around the wall")
 	var ground := guidance.get_node(^"GroundTrail") as MeshInstance3D
 	_expect(ground.visible and ground.mesh != null
 		and (ground.material_override as ShaderMaterial).shader == GridOverlay.OVERLAY_SHADER,
@@ -253,6 +237,7 @@ func run() -> void:
 	_expect(world_entities._labels[hero].text == "%s (You)" % hero_name and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
 	await _check_leader_only_input(mover, hero, party_follow.followers)
+	await _check_ally_takes_the_lead(world, world_entities, input, mover, hero, combat)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
 
@@ -327,13 +312,13 @@ func run() -> void:
 	_expect(hero.visible and hero.cell == winning_hero_cell and tiles.model.occupant_at(hero.cell) == hero
 		and follower.visible and follower.cell != hero.cell and tiles.model.occupant_at(follower.cell) == follower,
 		"victory restores the party behind the fighter's final hero cell")
-	_expect(not mover.tutorial_movement_locked, "winning with an incomplete party keeps movement unlocked")
+	_expect(mover.selected() == hero, "the hero is selected again after a win")
 	var exit_vertices: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] \
 		if ground.mesh != null else PackedVector3Array()
 	_expect(guidance.route.is_empty() and ground.visible and not exit_vertices.is_empty()
 		and Array(exit_vertices).all(func(vertex: Vector3) -> bool:
 			return IsoMetrics.world_to_cell(vertex) == data.exit_cell)
-		and guidance._instructions.text.contains("Move %s onto Exit to Floor 2" % hero_name),
+		and guidance._instructions.text.contains("Move onto Exit to Floor 2"),
 		"the first regular victory retires the arrows and keeps the exit tile and prompt")
 
 	_click(input, hero.cell)
@@ -414,8 +399,7 @@ func run() -> void:
 	# Complete an in-place fight, then immediately trigger an arena dialogue fight.
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	await get_tree().process_frame
-	if mover.selected() != hero:
-		_click(input, hero.cell)
+	_expect(mover.selected() == hero, "the hero is selected again after a menu")
 	_click(input, Vector2i(4, 2))
 	await mover.move_finished
 	_click(input, Vector2i(3, 0))
@@ -890,7 +874,7 @@ func _check_leader_only_input(mover: UnitMover, hero: ExplorationCharacter, foll
 	_click_visible_cell(ally.cell)
 	await get_tree().process_frame
 	_expect(mover.selected() == hero and mover.is_walking(hero) and not mover.is_walking(ally),
-		"clicking a recruited ally keeps the hero selected and walking")
+		"clicking a recruited ally mid-walk keeps the hero selected and walking")
 	while mover.is_walking(hero):
 		await get_tree().process_frame
 		if hero.cell == ally.cell or hero.cell == other.cell or ally.cell == other.cell:
@@ -900,6 +884,64 @@ func _check_leader_only_input(mover: UnitMover, hero: ExplorationCharacter, foll
 	_expect(hero.cell == Vector2i(3, 2) and ally.cell != Vector2i(5, 2),
 		"the hero reaches the clicked destination and the ally follows automatically")
 	mover.seconds_per_step = speed
+
+
+## An ally given the lead is who walks, who starts fights, and who the camera follows.
+## A new floor or a won fight puts the hero back at the head.
+func _check_ally_takes_the_lead(world: Node, world_entities: Node, input: InputController,
+		mover: UnitMover, hero: ExplorationCharacter, combat: Node) -> void:
+	var party_follow := world.get_node("PartyFollow") as PartyFollow
+	var rig := world.get_node("CameraRig") as CameraRig
+	var fights_before := _fights.size()
+	var intro_before: bool = world_entities._intro_fight_started
+	var data := DungeonData.new()
+	data.seed_value = 1
+	for y in range(3):
+		for x in range(12):
+			data.walkable_cells.append(Vector2i(x, y))
+	data.player_spawn = Vector2i(2, 1)
+	data.encounter_cells = [Vector2i(11, 1)]
+	GameManager.load_dungeon(data)
+	await get_tree().process_frame
+	var ally := party_follow.followers[0] as ExplorationCharacter
+	_click(input, ally.cell)
+	_expect(party_follow.leader == ally and mover.selected() == ally and party_follow.followers.has(hero)
+		and rig._follow_target == ally,
+		"clicking an ally gives them the lead, the selection and the camera")
+
+	GameManager.load_dungeon(data)
+	await get_tree().process_frame
+	_expect(party_follow.leader == hero and mover.selected() == hero and hero.cell == data.player_spawn,
+		"the hero leads onto a new floor")
+
+	ally = party_follow.followers[0] as ExplorationCharacter
+	_click(input, ally.cell)
+	_click(input, Vector2i(10, 1))
+	await mover.move_finished
+	var started: bool = GameManager.is_state(GameManager.State.COMBAT) and combat.in_place
+	_expect(started, "an ally leading into sight of an enemy starts an in-place fight")
+	if started:
+		var cells: Dictionary[Vector2i, bool] = {}
+		var ally_fighter_cell := Vector2i(-1, -1)
+		for fighter in combat._party:
+			cells[fighter.cell] = true
+			if fighter.data.id == ally.get_meta(&"npc_id"):
+				ally_fighter_cell = fighter.cell
+		_expect(combat._party.size() == PartyManager.members.size() and cells.size() == combat._party.size()
+			and ally_fighter_cell == ally.cell,
+			"every member fights from their own cell, the leader from where they stood")
+		_expect(world_entities._combat_bodies.count(hero) == 1 and world_entities._combat_bodies.count(ally) == 1
+			and not hero.visible and not ally.visible,
+			"each exploration body is swapped out exactly once")
+		var final_cell: Vector2i = combat._party[0].cell
+		combat._finish(true)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_expect(party_follow.leader == hero and mover.selected() == hero and hero.cell == final_cell
+			and hero.visible and ally.visible and ally.cell != hero.cell,
+			"a win hands the lead back to the hero, regrouped on their fighter's cell")
+	_fights.resize(fights_before)
+	world_entities._intro_fight_started = intro_before
 
 
 func _click_visible_cell(cell: Vector2i) -> void:

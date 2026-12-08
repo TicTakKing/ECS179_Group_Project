@@ -781,11 +781,13 @@ func _check_camera_rotation_while_walking(
 	await get_tree().process_frame
 	_expect(rig.yaw_steps == 0 and rig.is_rotating(), "Q rotates again with only movement locks held")
 
-	var deadline := Time.get_ticks_msec() + 4000
+	var deadline := Time.get_ticks_msec() + 8000
 	while controller.active_locks().has(InputController.WALK_LOCK) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-	_expect(hero.cell == destination and controller.active_locks() == [PartyFollow.LOCK_REASON],
-		"the hero finishes the original walk and leaves the follower lock held")
+	var redirected: Vector2i = clicks[0] if not clicks.is_empty() else destination
+	_expect(redirected != destination and hero.cell == redirected
+			and controller.active_locks() == [PartyFollow.LOCK_REASON],
+		"the click mid-walk redirects the hero, and the follower lock stays held")
 	_tap_camera_key(KEY_E)
 	await get_tree().process_frame
 	_expect(rig.yaw_steps == 1 and rig.is_rotating(), "E rotates with only the follower lock held")

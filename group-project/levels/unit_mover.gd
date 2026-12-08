@@ -69,7 +69,11 @@ var _party_leader: Node
 var _walks: Dictionary[int, int] = {}
 var _steps: Dictionary[int, Tween] = {}
 var _walk_id: int = 0
-var tutorial_movement_locked := false
+## Where a click made mid-walk wants the walk to go instead, null for nowhere new
+var _redirect: Variant = null
+
+## Set by whoever owns the party line, so a click on an ally can hand it the lead
+var request_lead: Callable
 
 
 func _ready() -> void:
@@ -97,6 +101,7 @@ func bind_input(input: InputController) -> void:
 func bind_exploration_party(check: Callable, leader: Node) -> void:
 	_is_party_member = check
 	_party_leader = leader
+	_select_default()
 
 
 func is_controllable(unit: Node) -> bool:
@@ -136,6 +141,18 @@ func select(unit: Node) -> void:
 	selection_changed.emit(_selected)
 
 
+## The leader while exploring, nobody anywhere else
+func _select_default() -> void:
+	select(_party_leader if GameManager.is_state(GameManager.State.EXPLORATION) else null)
+
+
+func _take_lead(unit: Node) -> void:
+	if is_walking(_party_leader) or is_stepping(_party_leader):
+		return
+	if request_lead.is_valid():
+		request_lead.call(unit)  # Ends in bind_exploration_party, which selects the new leader
+
+
 func _update_marker() -> void:
 	var show := _selected != null and is_instance_valid(_selected)
 	_marker.visible = show
@@ -170,16 +187,25 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 		return
 	var occupants: Array = info.get("occupants", [])
 	for unit in occupants:
-		if is_controllable(unit):
-			select(null if unit == _selected else unit)
+		if _is_party_member.is_valid() and _is_party_member.call(unit):
+			if unit != _selected:
+				_take_lead(unit)
 			return
-	if tutorial_movement_locked or not occupants.is_empty() or _selected == null \
-			or is_walking(_selected) or is_stepping(_selected):
+	# A step with no walk behind it belongs to whoever else is moving the unit, so leave it be
+	if not occupants.is_empty() or _selected == null \
+			or (is_stepping(_selected) and not is_walking(_selected)):
 		return
 	if not info.get("walkable", false):
 		_show_notice(cell, "Blocked")
-	elif Pathfinder.distance(_selected.cell, cell) > max_walk_steps:
-		_show_notice(cell, "Too far")
+		return
+	var grid := Pathfinder.get_grid()
+	if _find_route(_selected.cell, cell, grid, max_walk_steps).size() < 2:
+		# Searched again without the cap, so a route that is only too long isn't reported as missing
+		var missing := _find_route(_selected.cell, cell, grid).size() < 2
+		_show_notice(cell, "No clear route" if missing else "Too far")
+	elif is_walking(_selected):
+		_route_notice.hide()
+		_redirect = cell
 	elif not walk(_selected, cell):
 		_show_notice(cell, "No clear route")
 
@@ -187,7 +213,7 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 ## Prefer an empty route. If an idle ally blocks the only route, they can make room
 ## for an intermediate step. An occupied destination still cannot be entered.
 func walk(unit: Node, to: Vector2i) -> bool:
-	if tutorial_movement_locked or not GameManager.is_state(GameManager.State.EXPLORATION) \
+	if not GameManager.is_state(GameManager.State.EXPLORATION) \
 			or not is_controllable(unit) \
 			or is_walking(unit) or is_stepping(unit):
 		return false
@@ -219,7 +245,7 @@ func _yielding_ally(grid: GridModel, cell: Vector2i) -> Node:
 	if occupants.size() != 1:
 		return null
 	var ally := occupants[0]
-	# The hero's steps can trigger encounters. Never move that unit as a side effect.
+	# The leader's steps can trigger encounters. Never move that unit as a side effect.
 	if ally == _party_leader:
 		return null
 	return ally if _is_party_member.is_valid() and _is_party_member.call(ally) and not is_stepping(ally) else null
@@ -230,6 +256,7 @@ func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
 	_walk_id += 1
 	var walk_id := _walk_id
 	_walks[id] = walk_id
+	_redirect = null
 	if _input != null:
 		_input.lock(LOCK_REASON)
 	move_started.emit(unit)
@@ -266,6 +293,17 @@ func _walk(unit: Node, destination: Vector2i, path: Array[Vector2i]) -> void:
 		steps_left -= 1
 		step_taken.emit(unit, next)
 		index += 1
+		# Taken between steps, so the unit is always on a whole cell when it changes course.
+		# The walk can have been cancelled by a step_taken listener, such as an encounter.
+		if _redirect != null and _walks.get(id) == walk_id:
+			destination = _redirect
+			_redirect = null
+			path = _find_route(unit.cell, destination, Pathfinder.get_grid(), max_walk_steps)
+			if path.size() < 2:
+				_show_notice(destination, "No clear route")
+				break
+			index = 1
+			steps_left = max_walk_steps
 	if _walks.get(id) == walk_id:
 		_walks.erase(id)
 		if _input != null:
@@ -363,12 +401,12 @@ func _face(unit: Node, prefix: StringName, direction: Vector2i) -> void:
 
 # -- Context -------------------------------------------------------------------
 
-## The selection is per-context and does not survive leaving it: a unit still marked on
-## return from a menu would be one the player did not choose.
+## The leader is selected whenever exploration is on screen, so one click walks after a fight,
+## a conversation or a menu. Nothing is marked anywhere else.
 func _on_state_changed(new_state: int) -> void:
 	# PAUSE leaves the world as it was underneath, so the selection outlives it -- and a
-	# pause is two state changes, not one. Guarding only the way in cleared the selection
-	# on the way back out, which is the opposite of what the guard was for. Coming back to
+	# pause is two state changes, not one. Guarding only the way in would drop the walk
+	# on the way back out, which is the opposite of what the guard is for. Coming back to
 	# the state we were already in is a round trip and nothing has moved; the walk is still
 	# in flight, having been held with the tree, and it goes on from where it stopped.
 	if new_state == GameManager.State.PAUSE or new_state == _context_state:
@@ -376,9 +414,7 @@ func _on_state_changed(new_state: int) -> void:
 	_context_state = new_state
 	_route_notice.hide()
 	_abandon_walk()
-	# Cleared on every change, not only on leaving exploration: a unit still marked on
-	# return from a fight or a menu is one the player did not choose.
-	select(null)
+	_select_default()
 
 
 ## A new grid is a new map: nothing on the old one is still standing where it was.
@@ -395,12 +431,13 @@ func _on_grid_ready(_grid: GridModel) -> void:
 		var resume_step := func() -> void: tween.finished.emit()
 		resume_step.call_deferred()
 	_steps.clear()
-	select(null)
+	_select_default()
 
 
 func _abandon_walk() -> void:
 	var count := _walks.size()
 	_walks.clear()
+	_redirect = null
 	if _input != null:
 		for _walk_index in count:
 			_input.release(LOCK_REASON)

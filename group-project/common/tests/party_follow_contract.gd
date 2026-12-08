@@ -41,6 +41,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	await _check_line_follows_the_trail()
+	await _check_new_leader_takes_the_line()
 	await _check_far_follower_catches_up()
 	await _check_leaving_exploration_lets_go()
 	await _check_cut_short_walk_sets_nobody_off()
@@ -274,6 +275,25 @@ func _check_walk_in_line_holds_no_input() -> void:
 		await get_tree().process_frame
 	if not String(_first.animation).begins_with("idle") or not String(_second.animation).begins_with("idle"):
 		_fail("followers in line ended on %s and %s, not idle" % [_first.animation, _second.animation])
+
+
+## Handing the lead to the back of the line: they are selected, and the others walk in behind
+func _check_new_leader_takes_the_line() -> void:
+	_place(Vector2i(4, 4), Vector2i(3, 4), Vector2i(2, 4))
+	_follow.set_leader(_second)
+	if _follow.leader != _second or _follow.followers != [_leader, _first] or _mover.selected() != _second:
+		_fail("set_leader left %s leading %s" % [_follow.leader.name, _follow.followers])
+	if not _mover.walk(_second, Vector2i(2, 8)):
+		_fail("refused the new leader a walk to (2, 8)")
+		return
+	await _mover.move_finished
+	if not await _settled():
+		return
+	if _second.cell != Vector2i(2, 8) or PathGrid.distance(_leader.cell, _second.cell) != 1 \
+			or PathGrid.distance(_first.cell, _leader.cell) != 1:
+		_fail("behind the new leader the line ended at %s, %s, %s" % [_second.cell, _leader.cell, _first.cell])
+	_follow.set_leader(_leader)
+	_follow.followers.assign([_first, _second])
 
 
 func _check_boxed_in_follower_gives_input_back() -> void:

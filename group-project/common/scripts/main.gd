@@ -10,6 +10,7 @@ extends Node
 @onready var _world_tiles := world.get_node_or_null(^"TileController") as TileController
 @onready var _world_entities: Node = world.get_node_or_null(^"WorldEntities")
 @onready var _hero := world.get_node_or_null(^"Characters/Hero") as ExplorationCharacter
+@onready var _party_follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}
@@ -35,9 +36,9 @@ func _ready() -> void:
 		# Main connects after WorldEntities, so the hero is already on the new floor.
 		EventBus.grid_ready.connect(_on_world_grid_ready)
 		_snap_world_camera()
-	var follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
-	if follow != null:
-		follow.bind_input(input_controller)
+	if _party_follow != null:
+		_party_follow.bind_input(input_controller)
+		_party_follow.leader_changed.connect(_on_party_leader_changed)
 	var dialogue_box := get_node_or_null(^"UI/DialogueBox") as DialogueBox
 	if dialogue_box != null:
 		dialogue_box.runner = dialogue_runner
@@ -142,7 +143,14 @@ func _snap_world_camera() -> void:
 	if _world_rig == null or _world_tiles == null or _world_tiles.model == null:
 		return
 	_world_rig.bounds = _world_tiles.model.rect
-	_world_rig.follow(_hero, true)
+	_world_rig.follow(_party_follow.leader if _party_follow != null else _hero, true)
+
+
+## Pans across to whoever the player picked. A change made during a fight or a floor load
+## is left to the snap on the way back, since the fight is using this camera.
+func _on_party_leader_changed(leader: Node3D) -> void:
+	if _world_rig != null and GameManager.is_state(GameManager.State.EXPLORATION):
+		_world_rig.follow(leader)
 
 
 func _apply_state(state: int) -> void:
