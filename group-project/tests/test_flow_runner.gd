@@ -52,6 +52,8 @@ func run(tree: SceneTree) -> int:
 	_test_healer_feats()
 	_test_mage_feats()
 	_test_any_class_feats()
+	_test_brainstorm_abilities()
+	_test_brainstorm_feats()
 	_test_snapshot_keeps_uses()
 	_test_dungeon_refills_uses()
 	_test_talk_ignored_outside_exploration()
@@ -476,6 +478,222 @@ func _test_area_affects_and_shapes() -> void:
 	pathfinder.set_grid(world_grid)
 	for fighter in everyone:
 		fighter.free()
+
+
+## Savage Attack, Medkit, Gust of Wind, Misty Step and Saving Grace
+func _test_brainstorm_abilities() -> void:
+	var world := _open_floor()
+
+	# Savage Attack: 1d8 plus STR, and the target bleeds 2 a turn for 3 turns
+	var hero := _fighter("Hero", Vector2i(0, 0))
+	var foe := _foe("Foe", Vector2i(0, 1))
+	var everyone: Array[Character] = [hero, foe]
+	var savage := _ability("savage_attack")
+	var hit = _cast(hero, foe, savage, everyone)
+	_check(hit.roll.total >= 3 and hit.roll.total <= 10, "Savage Attack rolls 1d8 plus STR, got %d" % hit.roll.total)
+	_check(foe.has_status(&"bleed"), "Savage Attack makes the target bleed")
+	var card: Unlockable = null
+	for entry: Unlockable in (load("res://entities/stats/fighter.tres") as CharacterStats).pool:
+		if entry.ability == savage:
+			card = entry
+	_check(card != null and card.uses == 3, "Savage Attack is limited to 3 uses per dungeon")
+	var after_hit := foe.data.hp
+	foe.tick_status_effects()
+	foe.tick_status_effects()
+	foe.tick_status_effects()
+	_check(after_hit - foe.data.hp == 6 and not foe.has_status(&"bleed"), "Bleed takes 2 a turn for 3 turns, then ends")
+	_free_all(everyone)
+
+	# Medkit: 1d10 on yourself or an ally one cell away, and no further
+	hero = _fighter("Hero", Vector2i(0, 0))
+	var near := _fighter("Near", Vector2i(0, 1))
+	var far := _fighter("Far", Vector2i(0, 2))
+	everyone = [hero, near, far]
+	var medkit := _ability("medkit")
+	hero.apply_damage(15)
+	near.apply_damage(15)
+	hero.has_action = true
+	_check(AbilityCommandScript.new(hero, near, medkit).can_execute(), "Medkit reaches an ally one cell away")
+	_check(not AbilityCommandScript.new(hero, far, medkit).can_execute(), "Medkit does not reach two cells away")
+	_cast(hero, hero, medkit, everyone)
+	_check(hero.data.hp >= 6 and hero.data.hp <= 15, "Medkit heals yourself 1d10, now %d" % hero.data.hp)
+	_cast(hero, near, medkit, everyone)
+	_check(near.data.hp >= 6 and near.data.hp <= 15, "Medkit heals an ally 1d10, now %d" % near.data.hp)
+	_free_all(everyone)
+
+	# Gust of Wind: shoves 5 cells down the line from the caster, and hurts more when something stops it
+	var mage := _fighter("Mage", Vector2i(0, 0))
+	foe = _foe("Foe", Vector2i(0, 1))
+	everyone = [mage, foe]
+	var gust := _ability("gust_of_wind")
+	var moved: Array = []
+	var on_moved := func(who: Node, path: Array[Vector2i]) -> void: moved.append([who, path])
+	bus.fighter_moved.connect(on_moved)
+	hit = _cast(mage, foe, gust, everyone)
+	_check(foe.cell == Vector2i(0, 6), "Gust of Wind pushes the target 5 cells, now at %s" % foe.cell)
+	_check(100 - foe.data.hp == hit.roll.total, "a full push adds no damage")
+	_check(moved.size() == 1 and moved[0][1].size() == 6 and moved[0][1][0] == Vector2i(0, 1), "the push is announced as a route from where it started")
+	bus.fighter_moved.disconnect(on_moved)
+	var blocker := _foe("Blocker", Vector2i(0, 4))
+	everyone.append(blocker)
+	foe.cell = Vector2i(0, 1)
+	foe.data.hp = 100
+	hit = _cast(mage, foe, gust, everyone)
+	var extra: int = 100 - foe.data.hp - hit.roll.total
+	_check(foe.cell == Vector2i(0, 3), "a fighter in the way stops the push beside it, at %s" % foe.cell)
+	_check(extra >= 1 and extra <= 6, "a stopped push adds 1d6, added %d" % extra)
+	# Out of reach at 5 cells, but in reach from closer, and then the map's edge stops it too
+	foe.cell = Vector2i(0, 5)
+	foe.data.hp = 100
+	blocker.cell = Vector2i(5, 5)
+	_check(not AbilityCommandScript.new(mage, foe, gust, null, everyone).can_execute(), "Gust of Wind reaches only 4 cells")
+	mage.cell = Vector2i(0, 3)
+	hit = _cast(mage, foe, gust, everyone)
+	extra = 100 - foe.data.hp - hit.roll.total
+	_check(foe.cell == Vector2i(0, 6) and extra >= 1 and extra <= 6, "the edge of the floor stops a push as well")
+	_free_all(everyone)
+
+	# Misty Step: warps up to 8 cells (a diamond) to an empty cell, and costs the bonus action
+	mage = _fighter("Mage", Vector2i(0, 0))
+	foe = _foe("Foe", Vector2i(2, 2))
+	var downed := _foe("Downed", Vector2i(3, 3), 1)
+	downed.apply_damage(5)
+	everyone = [mage, foe, downed]
+	var step := _ability("misty_step")
+	mage.has_action = true
+	mage.has_bonus_action = true
+	_check(not AbilityCommandScript.new(mage, null, step, Vector2i(2, 2), everyone).can_execute(), "Misty Step refuses a cell with a fighter in it")
+	_check(not AbilityCommandScript.new(mage, null, step, Vector2i(3, 3), everyone).can_execute(), "Misty Step refuses a cell with a downed fighter in it")
+	_check(not AbilityCommandScript.new(mage, null, step, Vector2i(5, 4), everyone).can_execute(), "Misty Step refuses a cell 9 steps away")
+	var warps: Array = []
+	var on_warp := func(who: Node, from: Vector2i, to: Vector2i) -> void: warps.append([who, from, to])
+	bus.fighter_teleported.connect(on_warp)
+	var warp = AbilityCommandScript.new(mage, null, step, Vector2i(4, 4), everyone)
+	_check(warp.can_execute(), "Misty Step reaches an empty cell 8 steps away")
+	warp.execute()
+	bus.fighter_teleported.disconnect(on_warp)
+	_check(mage.cell == Vector2i(4, 4), "Misty Step moves the caster to the cell")
+	_check(mage.has_action and not mage.has_bonus_action, "Misty Step costs the bonus action only")
+	_check(warps.size() == 1 and warps[0][1] == Vector2i(0, 0) and warps[0][2] == Vector2i(4, 4), "the warp is announced with where it left and landed")
+	_free_all(everyone)
+
+	# Saving Grace: a blow that would knock the ally out leaves them on 1 HP, for 10 turns
+	var healer := _fighter("Healer", Vector2i(0, 0))
+	var ward := _fighter("Ward", Vector2i(0, 6))
+	everyone = [healer, ward]
+	var grace := _ability("saving_grace")
+	_cast(healer, ward, grace, everyone)
+	_check(ward.has_status(&"saving_grace"), "Saving Grace blesses an ally 6 cells away")
+	_check(healer.has_action and not healer.has_bonus_action, "Saving Grace is a bonus action")
+	var dealt := ward.take_hit(500)
+	_check(ward.data.hp == 1 and not ward.is_knocked_out() and dealt == 19, "a lethal hit leaves them on 1 HP, taking %d" % dealt)
+	ward.take_hit(5)
+	_check(ward.data.hp == 1 and not ward.is_knocked_out(), "and the next hit does not knock them out either")
+	for turn in 10:
+		ward.tick_status_effects()
+	_check(not ward.has_status(&"saving_grace"), "Saving Grace lasts 10 turns")
+	ward.take_hit(5)
+	_check(ward.is_knocked_out(), "and once it ends a hit knocks them out")
+	_free_all(everyone)
+	pathfinder.set_grid(world)
+
+
+## Stunner, Scavenger and Ace
+func _test_brainstorm_feats() -> void:
+	var world := _open_floor()
+
+	# Stunner: a Stun or Root that isn't certain gets +30 points, capped at 100 when rolled
+	var hero := _fighter("Hero", Vector2i(0, 0))
+	var foe := _foe("Foe", Vector2i(0, 1))
+	var everyone: Array[Character] = [hero, foe]
+	var stunner := _give(hero, "stunner")
+	var ctx := AbilityContext.new()
+	var stun: StatusEffectData = load("res://combat/status_effects/stun.tres")
+	var rooted: StatusEffectData = load("res://combat/status_effects/rooted.tres")
+	var slow: StatusEffectData = load("res://combat/status_effects/slow.tres")
+	_check(stunner.modify_status_chance(ctx, stun, 60) == 90, "Stunner: a 60% Stun becomes 90%")
+	_check(stunner.modify_status_chance(ctx, rooted, 60) == 90, "Stunner: a 60% Root becomes 90%")
+	_check(stunner.modify_status_chance(ctx, stun, 100) == 100, "Stunner: a certain Stun stays certain")
+	_check(stunner.modify_status_chance(ctx, slow, 60) == 60, "Stunner: a Slow is left alone")
+	var bash: AbilityData = _ability("shield_bash").duplicate()
+	bash.status_chance = 70
+	var stunned := 0
+	for i in 20:
+		foe.status_effects.clear()
+		_cast(hero, foe, bash, everyone)
+		stunned += 1 if foe.is_stunned() else 0
+		foe.data.hp = 100
+	_check(stunned == 20, "Stunner: 70%% plus 30 always stuns, %d of 20" % stunned)
+	_free_all(everyone)
+
+	# Scavenger: 1 in 8 to give back a use of the spent ability with the fewest left
+	hero = _fighter("Hero", Vector2i(0, 0))
+	foe = _foe("Foe", Vector2i(0, 1), 1)
+	var zap := _ability("zap")
+	hero.data.stats.abilities.append(zap)
+	hero.data.stats.uses[zap] = 3
+	hero.data.uses_left[zap] = 2
+	hero.data.uses_left[POTION] = 0
+	var scavenger := _give(hero, "scavenger")
+	var lucky_seed := -1
+	var unlucky_seed := -1
+	for candidate in 200:
+		var probe := RandomNumberGenerator.new()
+		probe.seed = candidate
+		if probe.randf() < 0.125 and lucky_seed < 0:
+			lucky_seed = candidate
+		elif probe.randf() >= 0.125 and unlucky_seed < 0:
+			unlucky_seed = candidate
+	ctx = AbilityContext.new()
+	ctx.actor = hero
+	ctx.target = foe
+	ctx.rng = RandomNumberGenerator.new()
+	ctx.rng.seed = unlucky_seed
+	scavenger.on_knockout(ctx)
+	_check(hero.data.uses_left[POTION] == 0 and hero.data.uses_left[zap] == 2, "Scavenger: usually gives nothing back")
+	ctx.rng.seed = lucky_seed
+	scavenger.on_knockout(ctx)
+	_check(hero.data.uses_left[POTION] == 1 and hero.data.uses_left[zap] == 2, "Scavenger: gives a use back to the ability with the fewest left")
+	hero.data.uses_left[POTION] = 2
+	hero.data.uses_left[zap] = 3
+	ctx.rng.seed = lucky_seed
+	scavenger.on_knockout(ctx)
+	_check(hero.data.uses_left[POTION] == 2 and hero.data.uses_left[zap] == 3, "Scavenger: nothing to give back when nothing is spent")
+	var ally := _fighter("Ally", Vector2i(1, 1), 1)
+	ctx.target = ally
+	hero.data.uses_left[POTION] = 0
+	ctx.rng.seed = lucky_seed
+	scavenger.on_knockout(ctx)
+	_check(hero.data.uses_left[POTION] == 0, "Scavenger: only an enemy's knockout counts")
+	ally.free()
+	foe.free()
+	hero.free()
+
+	# Ace: each turn in a row with a knockout adds 1 to the next turn's first attack, stacking
+	hero = _fighter("Hero", Vector2i(0, 0))
+	var first := _foe("First", Vector2i(0, 1), 1)
+	var second := _foe("Second", Vector2i(1, 0), 1)
+	var dummy := _foe("Dummy", Vector2i(-1, 0), 1000)
+	everyone = [hero, first, second, dummy]
+	_give(hero, "ace")
+	_begin_turn(hero, everyone)
+	_cast(hero, first, SWORD, everyone)
+	_check(first.is_knocked_out(), "Ace: the first turn's knockout")
+	_begin_turn(hero, everyone)
+	var swing = _cast(hero, second, SWORD, everyone)
+	_check(second.is_knocked_out(), "Ace: the second turn's first attack, which also knocks out")
+	swing = _cast(hero, dummy, SWORD, everyone)
+	_check(1000 - dummy.data.hp == swing.roll.total, "Ace: only the first attack of a turn gets the bonus")
+	dummy.data.hp = 1000
+	_begin_turn(hero, everyone)
+	swing = _cast(hero, dummy, SWORD, everyone)
+	_check(1000 - dummy.data.hp == swing.roll.total + 2, "Ace: two knockout turns in a row add 2")
+	dummy.data.hp = 1000
+	_begin_turn(hero, everyone)
+	swing = _cast(hero, dummy, SWORD, everyone)
+	_check(1000 - dummy.data.hp == swing.roll.total, "Ace: a turn with no knockout ends the streak")
+	_free_all(everyone)
+	pathfinder.set_grid(world)
 
 
 func _test_snapshot_keeps_uses() -> void:

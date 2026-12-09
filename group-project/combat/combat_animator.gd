@@ -63,6 +63,8 @@ func pending_count() -> int:
 func _connect_bus() -> void:
 	if not EventBus.fighter_moved.is_connected(_on_fighter_moved):
 		EventBus.fighter_moved.connect(_on_fighter_moved)
+	if not EventBus.fighter_teleported.is_connected(_on_fighter_teleported):
+		EventBus.fighter_teleported.connect(_on_fighter_teleported)
 	if not EventBus.ability_resolving.is_connected(_on_ability_resolving):
 		EventBus.ability_resolving.connect(_on_ability_resolving)
 	if not EventBus.ability_rolled.is_connected(_on_ability_rolled):
@@ -86,6 +88,8 @@ func _connect_bus() -> void:
 func _disconnect_bus() -> void:
 	if EventBus.fighter_moved.is_connected(_on_fighter_moved):
 		EventBus.fighter_moved.disconnect(_on_fighter_moved)
+	if EventBus.fighter_teleported.is_connected(_on_fighter_teleported):
+		EventBus.fighter_teleported.disconnect(_on_fighter_teleported)
 	if EventBus.ability_resolving.is_connected(_on_ability_resolving):
 		EventBus.ability_resolving.disconnect(_on_ability_resolving)
 	if EventBus.ability_rolled.is_connected(_on_ability_rolled):
@@ -126,6 +130,16 @@ func _on_fighter_moved(actor: Node, path: Array[Vector2i]) -> void:
 		"actor": actor,
 		"path": path.duplicate(),
 	})
+
+
+## A warp such as Misty Step: the actor's cell already holds the destination, so hold it on the cell it left
+## until the cast's own animation has played, then put it down at the destination
+func _on_fighter_teleported(actor: Node, from: Vector2i, to: Vector2i) -> void:
+	if not is_inside_tree() or not _is_valid_actor(actor):
+		return
+	if not _has_move_in_flight(actor) and actor is Node3D:
+		(actor as Node3D).position = IsoMetrics.cell_to_world(from)
+	_enqueue({"kind": &"teleport", "actor": actor, "from": from, "to": to})
 
 
 func _on_ability_rolled(actor: Node, ability: Resource, roll: Roll) -> void:
@@ -261,7 +275,7 @@ func _has_move_in_flight(actor: Node) -> bool:
 	if _playing and _active_actor == actor and _has_active_move_dest:
 		return true
 	for entry: Dictionary in _queue:
-		if entry.get("kind") == &"move" and entry.get("actor") == actor:
+		if entry.get("kind") in [&"move", &"teleport"] and entry.get("actor") == actor:
 			return true
 	return false
 
@@ -306,6 +320,8 @@ func _process_queue() -> void:
 		var kind: StringName = item["kind"]
 		if kind == &"move":
 			await _play_move(item, my_epoch)
+		elif kind == &"teleport":
+			_play_teleport(item, my_epoch)
 		elif kind == &"roll":
 			await _play_roll(item["roll"])
 		elif kind == &"ability":
@@ -444,6 +460,14 @@ func _play_move(item: Dictionary, my_epoch: int) -> void:
 		_set_idle_if_alive(actor)
 
 
+func _play_teleport(_item: Dictionary, my_epoch: int) -> void:
+	var actor := _active_actor
+	# The cell is authoritative, so wherever the warp lands is where the actor is drawn
+	_restore_actor_cell_position(actor)
+	if _can_animate_actor(actor, my_epoch):
+		_set_idle_if_alive(actor)
+
+
 func _play_ability(item: Dictionary, my_epoch: int) -> void:
 	var actor := _active_actor
 	var ability: AbilityData = item["ability"] as AbilityData
@@ -468,7 +492,7 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 	# `attack` or `bigattack` at an ally reads as hitting them, so a heal lands with no animation
 	# of its own and HitFeedback's green number is the feedback. A status-only ability that isn't
 	# aimed at an enemy (Bless, Shield of Faith, Brace) is a cast too, so it lands the same way.
-	if ability != null and (ability.effect == AbilityData.Effect.HEAL or (
+	if ability != null and not ability.teleports and (ability.effect == AbilityData.Effect.HEAL or (
 			ability.effect == AbilityData.Effect.NONE and ability.target != AbilityData.Target.ENEMY)):
 		land_hit.call()
 		return

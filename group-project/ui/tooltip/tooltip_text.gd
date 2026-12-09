@@ -85,6 +85,10 @@ static func _figures(
 			"" if ability.area_radius == 1 else "s", who])
 	if ability.needs_clear_line:
 		out.append("Needs a clear line")
+	if ability.push_distance > 0:
+		out.append("Pushes  %d cells away, 1d%d more if stopped short" % [ability.push_distance, AbilityData.PUSH_BLOCKED_DICE])
+	if ability.teleports:
+		out.append("Teleports to an empty cell")
 	out.append("Cost  %s" % COST_LABELS.get(ability.cost, "—"))
 	var uses := _uses_text(ability, actor)
 	if uses != "":

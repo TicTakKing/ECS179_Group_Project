@@ -37,6 +37,13 @@ enum Affects { ENEMIES, ALLIES, ALL }
 @export var cleanses := false
 ## Applied to the target on use, if set
 @export var status: StatusEffectData
+## Cells the target is shoved away from the user after the hit, for Gust of Wind. A shove stopped short
+## by a wall or another fighter hurts for PUSH_BLOCKED_DICE more
+@export var push_distance := 0
+## Moves the user to the aimed cell instead of aiming an effect at it, for Misty Step. The cell has to be empty
+@export var teleports := false
+
+const PUSH_BLOCKED_DICE := 6
 
 
 ## This ability's dice plus the user's modifier for its stat
@@ -63,6 +70,17 @@ func reaches(from: Vector2i, to: Vector2i, paths) -> bool:
 
 func can_aim_at_cell(from: Vector2i, to: Vector2i, paths) -> bool:
 	return target == Target.CELL and paths.is_walkable(to) and reaches(from, to, paths)
+
+
+## The one-cell step a push from `from` shoves `to` along: the longer axis, with x winning a tie
+func push_direction(from: Vector2i, to: Vector2i) -> Vector2i:
+	var d := to - from
+	if d == Vector2i.ZERO:
+		return Vector2i.ZERO
+	if absi(d.x) >= absi(d.y):
+		return Vector2i(signi(d.x), 0)
+	return Vector2i(0, signi(d.y))
+
 
 ## Aimed at an enemy from right beside them, which the player can pick from further off and walk in for
 func is_melee() -> bool:

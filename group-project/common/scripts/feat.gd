@@ -17,6 +17,12 @@ func modify_roll(_ctx: AbilityContext) -> void:
 	pass
 
 
+## The chance, in percent, that the owner's ability puts `effect` on ctx.target, before it is rolled.
+## Return the chance to roll against: the base `chance` plus whatever the feat adds. Over 100 counts as 100
+func modify_status_chance(_ctx: AbilityContext, _effect: StatusEffectData, chance: int) -> int:
+	return chance
+
+
 ## The owner's ability put a status on ctx.target
 func on_status_applied(_ctx: AbilityContext, _effect: StatusEffectData) -> void:
 	pass

@@ -96,6 +96,9 @@ static func _options(
 			continue
 		if not actor.can_pay(ability.cost) or not actor.data.can_use(ability):
 			continue
+		# The AI aims cell abilities at a fighter's cell, which a warp can't land on
+		if ability.teleports:
+			continue
 		for target in _targets(actor, ability, foes, allies):
 			var option := _value(actor, ability, target, target.data.hp, profile)
 			if option.value > 0.0:

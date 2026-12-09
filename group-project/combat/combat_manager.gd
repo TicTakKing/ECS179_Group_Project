@@ -219,7 +219,9 @@ func move_current(cell: Vector2i) -> bool:
 
 func use_ability(ability: AbilityData, target: Character) -> bool:
 	# Everyone, so splash feats such as Splinter can find a neighbour. walk_and_use comes through here too
-	if not _run_player_command(AbilityCommandScript.new(current_actor, target, ability, null, _all_combatants())):
+	var command := AbilityCommandScript.new(current_actor, target, ability, null, _all_combatants())
+	command.blocked_cells = blocked_cells
+	if not _run_player_command(command):
 		return false
 	_move_history.clear()  # moves before an action are locked in
 	return true
@@ -230,6 +232,7 @@ func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
 		return false
 	# Everyone, so `affects` decides who an area catches, allies included
 	var command := AbilityCommandScript.new(current_actor, null, ability, cell, _all_combatants())
+	command.blocked_cells = blocked_cells
 	if not _run_player_command(command):
 		return false
 	_move_history.clear()
@@ -237,8 +240,12 @@ func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
 
 
 func can_target_cell(ability: AbilityData, cell: Vector2i) -> bool:
-	return has_manual_turn() and ability != null and current_actor.can_pay(ability.cost) \
-		and current_actor.data.can_use(ability) and ability.can_aim_at_cell(current_actor.cell, cell, Pathfinder)
+	if not (has_manual_turn() and ability != null and current_actor.can_pay(ability.cost) \
+			and current_actor.data.can_use(ability) and ability.can_aim_at_cell(current_actor.cell, cell, Pathfinder)):
+		return false
+	# A teleport needs somewhere to land: no one standing, downed or bystanding there
+	return not ability.teleports or (not _cells_of_others(current_actor).has(cell) \
+			and not fighter_cells(true).has(cell))
 
 
 ## Puts the current fighter back where they were before their last move, refunding the steps.

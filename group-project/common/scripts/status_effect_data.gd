@@ -17,6 +17,8 @@ extends Resource
 @export var skip_turn := false
 ## Reapplying refreshes the duration unless this is true
 @export var stacks := false
+## A hit that would knock the carrier out leaves them on 1 HP instead: Saving Grace
+@export var prevents_knockout := false
 
 
 ## Bad for whoever carries it, for Cleanse
@@ -37,5 +39,7 @@ func summary() -> String:
 		parts.append("no movement" if move_delta <= -20 else "%+d move" % move_delta)
 	if skip_turn:
 		parts.append("loses a turn")
+	if prevents_knockout:
+		parts.append("can't be knocked out")
 	parts.append("%d turn%s" % [duration_turns, "" if duration_turns == 1 else "s"])
 	return "%s: %s" % [display_name, ", ".join(parts)]

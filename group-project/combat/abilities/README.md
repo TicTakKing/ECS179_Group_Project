@@ -27,6 +27,8 @@ loadout is the `abilities` array on its sheet in `entities/stats/`. Statuses liv
 | **Catches** | Who an area hits: **enemies**, **allies** (the user included), or **everyone**. |
 | **Status** | Applied to every target hit. A percentage is rolled separately for each target. |
 | **Uses** | Limited abilities have uses per dungeon. A new dungeon, from the start or down the stairs, refills them. |
+| **Push** | The target is shoved this many cells straight away from the user, along the longer axis (x on a tie). A wall, the edge of the floor or any other fighter, standing or downed, stops it, and a push stopped short deals 1d6 more. |
+| **Teleport** | The user moves to the aimed cell. It must be empty: no fighter, downed or standing, and no bystander. |
 
 **Armor.** A hit's damage is multiplied by `10 / (10 + armor)`, rounded, and is always at least 1.
 - A 10-point hit does 10 to armor 0, 7 to armor 4, and 5 to armor 10.
@@ -73,6 +75,8 @@ A **self-centred** area (range "self") is aimed at the user's own cell. If it ca
 | Bless | `bless.tres` | +1 damage on each hit it deals | 3 | no |
 | Haste | `haste.tres` | +2 moves | 1 | no |
 | Regen | `regen.tres` | +2 HP at the end of each turn (6 total) | 3 | no |
+| Bleed | `bleed.tres` | −2 HP at the end of each turn (6 total). Its own status, so it runs beside Poison | 3 | yes |
+| Saving Grace | `saving_grace.tres` | A hit that would knock the carrier out leaves them on 1 HP instead. Every hit, not just the first | 10 | no |
 
 "Harmful" is what Cleanse removes.
 
@@ -90,6 +94,7 @@ STR +3, armor 4, 5 moves, 24 HP.
 | Cleave *new* | Action | Cell | 1 | 1d8+3 (4–11) | Cross 1, enemies | | |
 | Whirlwind *new* | Action | Cell | self | 1d10+3 (4–13) | Square 1, enemies | | 1 |
 | Charge *new* | Both | Enemy | 1 (melee) | 2d8+3 (5–19) | | | |
+| Savage Attack *new* | Action | Enemy | 1 (melee) | 1d8+3 (4–11) | | Bleed | 3 |
 | Brace *new* | Bonus | Self | self | none | | Braced | |
 
 - **Sword:** the Fighter's basic attack. A heavy swing at an enemy next to them.
@@ -99,6 +104,7 @@ STR +3, armor 4, 5 moves, 24 HP.
 - **Whirlwind:** a spin that hits every enemy in the 8 cells around you. 1 use per dungeon.
 - **Charge:** the hardest single hit in the Fighter's kit, at the cost of the whole turn, so no Potion that turn. It walks in like any melee attack, so it reaches anyone the Fighter's moves can get beside.
 - **Brace:** +3 armor until the end of your next turn. A bonus action, so you can still swing.
+- **Savage Attack:** a plain swing that always leaves the target bleeding, 2 a turn for 3 turns, past armor. It walks in like any melee attack. 3 uses per dungeon.
 
 ## Archer
 
@@ -113,6 +119,7 @@ DEX +3, armor 2, 6 moves, 16 HP.
 | Pinning Shot *new* | Action | Enemy | 1–10, clear line | 1d4+3 (4–7) | | Rooted, 60% | |
 | Volley *new* | Action | Cell | 1–10, clear line | 2d4+3 (5–11) | Diamond 1, enemies | | 1 |
 | Fleet *new* | Bonus | Self | self | none | | Haste | |
+| Medkit *new* | Action | Ally | 0–1 | 1d10 heal | | | 2 |
 
 - **Bow:** the Archer's basic attack, from anywhere in sight up to 10 cells.
 - **Health Potion:** as the Fighter's, with 1 use.
@@ -121,6 +128,7 @@ DEX +3, armor 2, 6 moves, 16 HP.
 - **Pinning Shot:** a light shot with a 60% chance to Root the target, so it can't move on its next turn. It can still attack whatever is next to it.
 - **Volley:** arrows over a diamond of cells: the aimed cell and the four around it. 1 use per dungeon.
 - **Fleet:** +2 moves this turn, straight away. For getting out of reach or into a firing line.
+- **Medkit:** patch up yourself or an ally standing next to you. No stat modifier applies. It takes the action, so it's the Archer's turn spent.
 
 ## Healer
 
@@ -136,6 +144,7 @@ INT +3, armor 1, 4 moves, 14 HP.
 | Radiance *new* | Action | Cell | 1–5, no line needed | 1d6+3 (4–9) | Diamond 1, enemies | | |
 | Mass Healing *new* | Both | Cell | 0–4 | 2d4+3 (5–11) heal | Diamond 2, allies | | 1 |
 | Cleanse *new* | Bonus | Ally | 0–4 | none | | removes harmful | |
+| Saving Grace *new* | Bonus | Ally | 0–8, clear line | none | | Saving Grace | 2 |
 
 "Ally" includes the Healer.
 
@@ -146,7 +155,8 @@ INT +3, armor 1, 4 moves, 14 HP.
 - **Regenerate:** an ally heals 2 HP at the end of each of their next 3 turns, 6 in all. Slower than Mend, but it doesn't use a bonus action or a limited use.
 - **Radiance:** a burst of light over a diamond of cells. It can be aimed without a clear line, so it lands around corners and behind cover. Its burst still stops at walls.
 - **Mass Healing:** heals every ally within 2 steps of the aimed cell, one roll for all of them. Takes the whole turn. 1 use per dungeon.
-- **Cleanse:** removes every harmful status from one ally: Stun, Slow, Rooted, Poison, Marked and Bane. Helpful ones like Bless and Shield stay.
+- **Cleanse:** removes every harmful status from one ally: Stun, Slow, Rooted, Poison, Bleed, Marked and Bane. Helpful ones like Bless and Shield stay.
+- **Saving Grace:** for the next 10 of their turns, any blow that would knock the ally out leaves them on 1 HP instead. Damage over time counts as a blow, so a Poisoned or Bleeding ally sits on 1 HP rather than dropping.
 
 ## Mage
 
@@ -161,6 +171,8 @@ INT +3, armor 0, 4 moves, 12 HP.
 | Hold Person *new* | Action | Enemy | 1–6, clear line | none | | Stun, 90% | 1 |
 | Frost Nova *new* | Action | Cell | self | 1d6+3 (4–9) | Diamond 2, enemies | Slow | 1 |
 | Lightning Lance *new* | Action | Cell | 1–6, clear line | 1d8+3 (4–11) | Cross 2, enemies | | |
+| Gust of Wind *new* | Action | Enemy | 1–4, clear line | 1d8+3 (4–11) | | Push 5 | |
+| Misty Step *new* | Bonus | Cell | 1–8, no line needed | none | | Teleport | 3 |
 
 - **Zap:** the Mage's basic attack, swingy and long-ranged.
 - **Fireball:** the biggest hit in the game, over a 3×3 square. Takes the whole turn and has 1 use per dungeon. It only hurts enemies.
@@ -169,6 +181,8 @@ INT +3, armor 0, 4 moves, 12 HP.
 - **Hold Person:** no damage, but a 90% chance the target loses its next turn. 1 use per dungeon.
 - **Frost Nova:** a ring of frost around the Mage, out to 2 steps. Hits and Slows every enemy in it. For when you're surrounded. 1 use per dungeon.
 - **Lightning Lance:** a bolt along both lines through the aimed cell, 2 cells each way. Hits enemies in corridors and rows.
+- **Gust of Wind:** a light hit that shoves the target 5 cells straight away from the Mage. If something stops it short, the target takes 1d6 more. Low damage, high utility: push enemies off the party or into a wall. Offered at level 2 or 4 like the others.
+- **Misty Step:** an endgame spell, offered only at level 4. Teleport to any empty cell within 8 steps, with no line needed. It's a bonus action, so the Mage can still cast. The AI never casts it.
 
 ## Enemies
 
@@ -206,7 +220,8 @@ Recruitable heroes the party didn't recruit fight beside the boss. They use thei
 5. **Area:** set `target` to CELL, then `area_radius`, `area_shape` and `affects`.
    - For a self-centred area, set `min_range` and `max_range` to 0.
 6. **Status:** drag a `.tres` from `combat/status_effects/` onto `status`, and set `status_chance` if it isn't certain.
-7. **Limited uses** go on the class sheet's `uses` dictionary for a starting ability, or on the `Unlockable`'s `uses` for a learned one. Never on the ability itself.
-8. **To make it learnable,** add an `Unlockable` to the class sheet's `pool`, with `ability` set to it. Abilities that share a tag make each other likelier to be offered.
+7. **Push or teleport:** set `push_distance` for a shove, or `teleports` with a CELL target for a warp. Both play out in `AbilityCommand`, and the combat animator replays them from `fighter_moved` and `fighter_teleported`.
+8. **Limited uses** go on the class sheet's `uses` dictionary for a starting ability, or on the `Unlockable`'s `uses` for a learned one. Never on the ability itself.
+9. **To make it learnable,** add an `Unlockable` to the class sheet's `pool`, with `ability` set to it. Abilities that share a tag make each other likelier to be offered.
 
 The tooltip builds its text from these fields, so there's no description to write. Update this README when you add or change an ability.

@@ -21,6 +21,7 @@ name and card text.
 | Riposte | Fighter | Once between your turns, strike back at a melee attacker for 1d4+STR | guard | |
 | Bulwark | Fighter | Allies beside you when your turn starts gain Shield | guard | |
 | Iron Stomach | Fighter | Health Potions heal 2 more and cure Poison | | |
+| Stunner | Fighter, Archer | A Stun or Root that isn't certain lands 30 points more often (60% becomes 90%) | | Shield Bash (Fighter) or Pinning Shot (Archer) |
 | Splinter | Archer | A Bow hit splashes half its damage onto an enemy beside the target | range | |
 | Sniper | Archer | +2 damage against targets 6 or more cells away | range | |
 | Steady Aim | Archer | +1d4 damage if you haven't moved this turn | range | |
@@ -39,6 +40,8 @@ name and card text.
 | Lucky | any | Once a turn, a roll below average gets +2 | | |
 | Second Breath | any | Once a fight, a hit that leaves you under 25% HP heals you 1d6 | | |
 | Tactician | any | +1 move every turn | | |
+| Scavenger | any | A knockout has a 12.5% chance to give back a use of your most-spent limited ability | | |
+| Ace | any | Each turn in a row you knock out an enemy, your next turn's first attack deals +1, stacking | | |
 
 "Any" feats are in all four pools.
 - "Once a turn" resets when the owner's turn starts.
@@ -50,12 +53,14 @@ An ability rolls once, even for an area. Then, for each target, in this order:
 
 1. The user's feats' `modify_roll`, which can add a bonus for this target alone (`ctx.bonus`)
 2. The damage or heal lands
-3. The status, if it lands, and the user's `on_status_applied`
+3. The status, if it lands, and the user's `on_status_applied`. The chance it rolls against is the ability's own, passed through each feat's `modify_status_chance` first and capped at 100
 4. The user's `after_hit`
 5. The target's own `on_hit_taken`, for damage that got through
 6. The user's `on_knockout`, if the target dropped
 
 `on_turn_start(owner, fighters)` runs once the owner's moves and actions are handed out.
+
+A feat that remembers a whole turn, such as Ace, keeps a dictionary in `feat_memory[id]` and compares `ctx.roll` to tell one cast from the next, since an area rolls once for all its targets.
 
 Damage that bypasses an ability runs no hooks. That covers poison ticks and a feat's own splash, so feats can't set each other off in a loop. It also means a poison knockout doesn't trigger Contagion or Momentum.
 

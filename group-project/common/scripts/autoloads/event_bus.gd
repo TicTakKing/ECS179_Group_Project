@@ -32,6 +32,8 @@ signal turn_skipped(actor: Node)
 signal combat_state_changed()
 ## Combat: actor walked path, path[0] being the cell it left, so presentation can replay each step
 signal fighter_moved(actor: Node, path: Array[Vector2i])
+## Combat: actor was moved from one cell to another in one go, such as by Misty Step, so presentation snaps it across
+signal fighter_teleported(actor: Node, from: Vector2i, to: Vector2i)
 ## Before an ability mutates HP. The combat animator can schedule the visible reaction at impact.
 signal ability_resolving(actor: Node, target: Node)
 ## The actual roll, once per cast, including a multi-target or empty-cell cast.

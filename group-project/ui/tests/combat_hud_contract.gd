@@ -320,6 +320,17 @@ func _check_bar_reflects_the_rules() -> void:
 			found_unlimited = true
 			var pips := button.get_node("Pips") as UsesPips
 			_expect(not pips.visible, "an unlimited ability shows no pips at all")
+	# A learned ability keeps its count on the member (learned_uses), not on the class sheet
+	var savage := load("res://combat/abilities/savage_attack.tres") as AbilityData
+	hero.data.learned_uses[savage] = 3
+	hero.data.uses_left[savage] = 2
+	var learned_button := AbilityButton.new()
+	_hud.add_child(learned_button)
+	learned_button.setup(savage, hero, _combat)
+	_expect((learned_button.get_node("Pips") as UsesPips).visible, "a learned limited ability shows a pip row too")
+	learned_button.queue_free()
+	hero.data.learned_uses.erase(savage)
+	hero.data.uses_left.erase(savage)
 	_expect(found_limited, "the bar includes a limited ability to verify its pips")
 	_expect(found_unlimited, "the bar includes an unlimited ability to verify no pips")
 	hero.has_action = false

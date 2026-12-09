@@ -190,7 +190,8 @@ func apply_damage(amount: int) -> void:
 	if data == null:
 		push_error("Character.apply_damage: call setup() first")
 		return
-	data.apply_damage(amount)
+	# Here rather than in take_hit, so a feat's splash and a poison or bleed tick are caught too
+	data.apply_damage(_after_saving_grace(amount))
 	hp_changed.emit(data.hp, data.max_hp)
 	if data.is_knocked_out():
 		knocked_out.emit()
@@ -201,9 +202,18 @@ func take_hit(raw: int) -> int:
 	if data == null:
 		push_error("Character.take_hit: call setup() first")
 		return 0
-	var dealt := damage_from(raw)
+	var dealt := _after_saving_grace(damage_from(raw))
 	apply_damage(dealt)
 	return dealt
+
+
+## Saving Grace: a hit that would knock this fighter out leaves them on 1 HP instead
+func _after_saving_grace(amount: int) -> int:
+	if data == null or data.hp <= 0 or amount < data.hp:
+		return amount
+	if status_effects.any(func(e: StatusEffectData) -> bool: return e.prevents_knockout):
+		return data.hp - 1
+	return amount
 
 
 func heal(amount: int) -> void:
