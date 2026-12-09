@@ -29,8 +29,11 @@ func run() -> void:
 	# a check start one fight on purpose by walking beside one hostile. Aggro's real ranges
 	# and its chaining are covered by `tests/test_ai_runner.gd` and
 	# `common/tests/world_routes_contract.gd`.
+	# The mid-fight reach has its own range, pinned beside join_range throughout so a fixture's room
+	# pulls only what each check means it to
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 	var tiles := world.get_node("TileController") as TileController
 	var hero := world.get_node("Characters/Hero") as ExplorationCharacter
 	var party_follow := world.get_node("PartyFollow") as PartyFollow
@@ -569,6 +572,7 @@ func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
 		combat: Node) -> void:
 	world_entities.aggro_range = 1
 	world_entities.join_range = 2
+	world_entities.combat_join_range = 2
 	var join_room := DungeonData.new()
 	join_room.seed_value = 3
 	for y in range(3):
@@ -668,6 +672,7 @@ func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
 		"victory removes both initial and joined hostiles from _encounters and the world grid")
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _check_round_join_boss(main: Node, world_entities: Node, tiles: TileController,
@@ -675,6 +680,7 @@ func _check_round_join_boss(main: Node, world_entities: Node, tiles: TileControl
 		combat: Node) -> void:
 	world_entities.aggro_range = 1
 	world_entities.join_range = 2
+	world_entities.combat_join_range = 2
 	var boss_room := DungeonData.new()
 	boss_room.seed_value = 5
 	for y in range(3):
@@ -730,6 +736,7 @@ func _check_round_join_boss(main: Node, world_entities: Node, tiles: TileControl
 	await get_tree().process_frame
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileController,
@@ -737,6 +744,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 		combat: Node) -> void:
 	world_entities.aggro_range = 1
 	world_entities.join_range = 1
+	world_entities.combat_join_range = 1
 	var adjacent_room := DungeonData.new()
 	adjacent_room.seed_value = 6
 	for y in range(3):
@@ -765,6 +773,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 	var spill_corridor := DungeonData.new()
 	spill_corridor.seed_value = 7
 	for x in range(7):
@@ -796,6 +805,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 
 	var used_ids_before: Dictionary = world_entities._used_enemy_ids.duplicate()
 	world_entities.join_range = 2
+	world_entities.combat_join_range = 2
 	var living_cells: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
 	var occupied_cells := living_cells.duplicate()
 	occupied_cells.append(Vector2i(5, 0))
@@ -823,6 +833,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 	await get_tree().process_frame
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _advance_to_round(combat: Node, target_round: int) -> void:
@@ -852,6 +863,7 @@ func _check_aggro_overlay(world: Node, world_entities: Node,
 	room.encounter_cells = [Vector2i(4, 1)]
 	world_entities.aggro_range = 2
 	world_entities.join_range = 1
+	world_entities.combat_join_range = 1
 	GameManager.load_dungeon(room)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -903,6 +915,7 @@ func _check_aggro_overlay(world: Node, world_entities: Node,
 		"pressing F9 again disables and clears the aggro overlay")
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _press_f9() -> void:
