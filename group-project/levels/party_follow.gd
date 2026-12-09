@@ -360,6 +360,89 @@ static func _pick_close_up_cell(
 	return best
 
 
+## Like `close_up_cells`, but spread out so nobody is boxed in. Each follower takes the reachable cell, within
+## `max_steps` of the hero, that leaves it the most open neighbours, then the widest gap (up to `spacing`)
+## from everyone already placed, then the fewest steps. Every candidate comes from the same flood over
+## walkable cells as `close_up_cells`, so nobody lands behind a wall. Falls back to the close-up rule
+## when nothing is in range.
+static func spread_cells(
+	hero_cell: Vector2i,
+	follower_cells: Array[Vector2i],
+	paths: PathGrid,
+	blocked: Dictionary[Vector2i, bool],
+	spacing: int = 2,
+	max_steps: int = 4,
+) -> Array[Vector2i]:
+	var result: Array[Vector2i] = [hero_cell]
+	if paths == null:
+		result.append_array(follower_cells)
+		return result
+	var steps := paths.steps_from([hero_cell], blocked)
+	steps.erase(hero_cell)
+	var placed: Array[Vector2i] = [hero_cell]
+	for current_cell in follower_cells:
+		var chosen := _pick_spread_cell(current_cell, steps, placed, paths, blocked, spacing, max_steps)
+		placed.append(chosen)
+		steps.erase(chosen)
+		result.append(chosen)
+	return result
+
+
+static func _pick_spread_cell(
+	current_cell: Vector2i,
+	steps: Dictionary[Vector2i, int],
+	placed: Array[Vector2i],
+	paths: PathGrid,
+	blocked: Dictionary[Vector2i, bool],
+	spacing: int,
+	max_steps: int,
+) -> Vector2i:
+	var best := current_cell
+	var best_key: Array = []
+	for cell: Vector2i in steps:
+		if steps[cell] > max_steps or placed.has(cell):
+			continue
+		var key := _spread_key(cell, current_cell, steps[cell], placed, paths, blocked, spacing)
+		if best_key.is_empty() or _key_less(key, best_key):
+			best = cell
+			best_key = key
+	if best_key.is_empty():
+		var taken: Dictionary[Vector2i, bool] = {}
+		for cell in placed:
+			taken[cell] = true
+		return _pick_close_up_cell(current_cell, steps, taken)
+	return best
+
+
+## Lower sorts first: boxed-in cells last, then the widest gap, then fewest steps, then the follower's
+## own cell, then reading order so the same room always gives the same layout.
+static func _spread_key(
+	cell: Vector2i,
+	current_cell: Vector2i,
+	step_count: int,
+	placed: Array[Vector2i],
+	paths: PathGrid,
+	blocked: Dictionary[Vector2i, bool],
+	spacing: int,
+) -> Array:
+	var open := 0
+	for direction in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		var next: Vector2i = cell + direction
+		if paths.is_walkable(next) and not blocked.has(next) and not placed.has(next):
+			open += 1
+	var gap := spacing
+	for other in placed:
+		gap = mini(gap, PathGrid.distance(cell, other))
+	return [1 if open < 2 else 0, -gap, step_count, PathGrid.distance(cell, current_cell), cell.y, cell.x]
+
+
+static func _key_less(a: Array, b: Array) -> bool:
+	for i in a.size():
+		if a[i] != b[i]:
+			return a[i] < b[i]
+	return false
+
+
 ## A real change of state stops any catch-up and gives input back at once, the same way UnitMover drops a walk
 ## PAUSE, and coming back from it to the same state, hold everything as it is
 func _on_state_changed(new_state: int) -> void:

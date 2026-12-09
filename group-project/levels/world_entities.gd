@@ -23,7 +23,13 @@ const JOIN_OVERLAY_COLOR := Color(0.92, 0.34, 0.30, 0.32)
 ## Followers never trigger aggro in this milestone.
 @export var aggro_range: int = 5
 ## How far a hostile already pulled sees far enough to drag its neighbours into the same fight.
-@export var join_range: int = 4
+@export var join_range: int = 6
+## Mid-fight reach. A party member or any living fighter pulls an idle hostile it can see within
+## this many cells after each turn, and each hostile pulled chains to its own neighbours at the same reach.
+@export var combat_join_range: int = 8
+## Coyote time: once a hostile spots the leader, the fight waits this many more leader steps, so a party
+## standing in a doorway can walk into the room first. 0 starts the fight on the spotting step.
+@export var aggro_grace_steps: int = 2
 
 var _dialogue: Node
 var _world_grid: GridModel
@@ -47,6 +53,9 @@ var _talking_to: ExplorationCharacter
 ## The bodies the current fight was pulled from. A win removes all of them; a loss keeps
 ## them, so Retry re-fights the same group.
 var _pending_group: Array[ExplorationCharacter] = []
+## Hostile records that spotted the leader while the grace countdown runs. Empty means nothing is pending.
+var _grace_group: Array = []
+var _grace_steps_left := 0
 ## Idle hostiles pulled into an in-place fight on round 2+. Cleared back onto the world on
 ## defeat so Retry re-fights only the initial encounter, and removed on victory.
 var _joined_group: Array[ExplorationCharacter] = []
@@ -115,9 +124,14 @@ func _connect_step_listener() -> void:
 	mover.move_finished.connect(_on_move_finished)
 
 
-func _on_move_finished(_unit: Node, _cell: Vector2i) -> void:
+func _on_move_finished(unit: Node, _cell: Vector2i) -> void:
 	_tutorial_walked = true
 	_guidance_dirty = true
+	# A walk that stops before the countdown ends would otherwise leave the pack pending until the next step.
+	# move_finished also fires for a walk cut short by a state change, and for any unit, hence the guards
+	if unit == leader() and not _grace_group.is_empty() and not _floor_change_pending \
+			and GameManager.is_state(GameManager.State.EXPLORATION):
+		_start_grace_encounter()
 
 
 ## A new leader moves the trail and the sight overlay to their cell
@@ -232,6 +246,9 @@ static func _tag_position(viewport: Rect2, bounds: Rect2, size: Vector2, occupie
 
 func _on_state_changed(state: int) -> void:
 	_guidance_dirty = true
+	# Dialogue, combat and menus end the countdown. A pause keeps it, since the walk resumes afterwards
+	if state != GameManager.State.EXPLORATION and state != GameManager.State.PAUSE:
+		_clear_grace()
 	if state != GameManager.State.EXPLORATION:
 		_guidance.hide()
 		for label: Label in _labels.values():
@@ -328,6 +345,7 @@ func _install_preview() -> void:
 
 
 func _install(data: DungeonData) -> void:
+	_clear_grace()
 	_clear_triggers()
 	# The hero leads onto every new floor, and the parking below is built around that
 	party_follow.set_leader(hero)
@@ -580,6 +598,7 @@ func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 	if unit != leader() or _floor_change_pending or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
 	if cell == _exit_cell:
+		_clear_grace()
 		_request_next_floor()
 		return
 	# Line of sight rather than the exact cell (#182). The old exact-cell check is the
@@ -587,9 +606,49 @@ func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 	# conversation ends: it needs another leader step, which keeps a win from chaining into the
 	# next room's fight unprompted (#193).
 	var group := AggroQuery.find_group(cell, _hostiles, _sight_grid(), aggro_range, join_range)
+	if aggro_grace_steps > 0 and (not group.is_empty() or not _grace_group.is_empty()):
+		_tick_grace(group)
+		return
 	if group.is_empty():
 		_refresh_aggro_overlay()
 		return
+	_start_encounter(group)
+
+
+## One leader step while a pack is watching. The first sighting arms the countdown and raises the marks.
+func _tick_grace(seen: Array) -> void:
+	if _grace_group.is_empty():
+		_grace_steps_left = aggro_grace_steps
+		for record in seen:
+			_show_alert_mark(record["body"])
+	else:
+		_grace_steps_left -= 1
+	# Whoever spotted the leader stays in, even after the leader steps out of their sight
+	for record in seen:
+		if not _grace_group.has(record):
+			_grace_group.append(record)
+	if _grace_steps_left <= 0:
+		_start_grace_encounter()
+
+
+## Re-asks from where the leader stands now, so a room that opened up pulls its other packs, then adds
+## the packs that spotted the leader earlier. Hostiles that have since left the roster are dropped
+func _start_grace_encounter() -> void:
+	var group := AggroQuery.find_group(leader().cell, _hostiles, _sight_grid(), aggro_range, join_range)
+	for record in _grace_group:
+		if not group.has(record) and _hostiles.has(record) and is_instance_valid(record["body"]):
+			group.append(record)
+	_clear_grace()
+	if not group.is_empty():
+		_start_encounter(group)
+
+
+func _clear_grace() -> void:
+	_grace_group.clear()
+	_grace_steps_left = 0
+
+
+func _start_encounter(group: Array) -> void:
 	_pending_group = []
 	var has_boss := false
 	for record in group:
@@ -765,6 +824,7 @@ func _place_alert_label(body: ExplorationCharacter, viewport_rect: Rect2, bounds
 func _request_next_floor() -> void:
 	if _loader == null or _floor_change_pending or not _loader.generate_next_floor():
 		return
+	_clear_grace()
 	_floor_change_pending = true
 	_guidance_dirty = true
 	if _input != null:
@@ -938,7 +998,7 @@ func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -
 	var other_cells: Array[Vector2i] = []
 	for body in others:
 		other_cells.append(body.cell)
-	var closed := PartyFollow.close_up_cells(leader().cell, other_cells, paths, blocked)
+	var closed := PartyFollow.spread_cells(leader().cell, other_cells, paths, blocked)
 	for index in bodies.size():
 		# close_up_cells answers with the leader first, then the others as they were given
 		result[index] = closed[others.find(bodies[index]) + 1]
@@ -1012,7 +1072,7 @@ func begin_in_place_combat() -> void:
 
 
 ## Pulls idle hostiles into an in-place fight, checked between turns
-## A party member pulls what it can see within `aggro_range`, any living fighter what it can see within `join_range`.
+## A party member or any living fighter pulls what it can see within `combat_join_range`.
 ## Both living and knocked-out fighters reserve space for spawns.
 func pull_joiners(
 	living_cells: Array[Vector2i], occupied_cells: Array[Vector2i], party_cells: Array[Vector2i] = [],
@@ -1030,7 +1090,7 @@ func pull_joiners(
 	if idle_hostiles.is_empty():
 		return []
 	var path_grid := _sight_grid()
-	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, join_range, party_cells, aggro_range)
+	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, combat_join_range, party_cells, combat_join_range)
 	if pulled.is_empty():
 		return []
 
