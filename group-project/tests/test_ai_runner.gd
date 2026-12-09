@@ -529,8 +529,8 @@ func _test_aggro_pulls_each_hostile_once() -> void:
 
 ## The cells AggroQuery.find_joiners pulls, in discovery order
 func _joined(fighters: Array[Vector2i], cells: Array[Vector2i], paths: PathGrid,
-		join := 4) -> Array[Vector2i]:
-	var group := AggroQuery.find_joiners(fighters, _hostiles(cells), paths, join)
+		join := 4, party: Array[Vector2i] = [], aggro := 5) -> Array[Vector2i]:
+	var group := AggroQuery.find_joiners(fighters, _hostiles(cells), paths, join, party, aggro)
 	var out: Array[Vector2i] = []
 	for record in group:
 		out.append(record["cell"])
@@ -556,3 +556,19 @@ func _test_aggro_find_joiners() -> void:
 	var room := PathGrid.from_size(8, 8)
 	_check(_joined([Vector2i(0, 0), Vector2i(4, 4)], [Vector2i(4, 0)], room) == [Vector2i(4, 0)],
 		"an idle hostile seen by multiple fighters joins once")
+
+	# A party member sees as far in a fight as the hero does in exploration
+	var origin: Array[Vector2i] = [Vector2i(0, 0)]
+	_check(_joined(origin, [Vector2i(5, 0)], row).is_empty(),
+		"an enemy fighter five cells off pulls nothing at join range")
+	_check(_joined(origin, [Vector2i(5, 0)], row, 4, origin) == [Vector2i(5, 0)],
+		"a party member five cells off with a clear line pulls the idle hostile at aggro range")
+	_check(_joined(origin, [Vector2i(6, 0)], row, 4, origin).is_empty(),
+		"a party member past aggro range pulls nothing")
+	_check(_joined(origin, [Vector2i(4, 0)], walled, 4, origin).is_empty(),
+		"a wall between party member and idle hostile blocks the pull at aggro range")
+	_check(_joined(origin, [Vector2i(5, 0), Vector2i(10, 0), Vector2i(14, 0)], row, 4, origin)
+		== [Vector2i(5, 0)],
+		"a hostile the party pulls chains only within join range, not aggro range")
+	_check(_joined(origin, [Vector2i(5, 0), Vector2i(9, 0)], row, 4, origin) == [Vector2i(5, 0), Vector2i(9, 0)],
+		"a hostile the party pulls still brings its friends within join range")
