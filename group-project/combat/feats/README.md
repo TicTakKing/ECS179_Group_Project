@@ -9,6 +9,8 @@ name and card text.
 - **Builds:** tags shared with abilities make the right feats likelier. For example, taking Ray of Frost makes Shatter likelier.
 - **Who has them:** only party members. Enemies have none, so the AI never has to value a hidden bonus.
 
+> Step by step in the editor, with a worked feat: [../EDITOR_GUIDE.md](../EDITOR_GUIDE.md).
+
 ## The feats
 
 | Feat | Class | What it does | Tags | Offered only after |

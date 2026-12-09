@@ -11,5 +11,5 @@ effect = 2
 max_range = 6
 needs_clear_line = true
 dice_count = 0
-status_chance = 70
+status_chance = 90
 status = ExtResource("2_status")

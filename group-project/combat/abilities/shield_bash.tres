@@ -8,5 +8,5 @@ script = ExtResource("1_ability")
 id = &"shield_bash"
 display_name = "Shield Bash"
 stat = 1
-status_chance = 40
+status_chance = 60
 status = ExtResource("2_status")

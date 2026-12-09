@@ -13,6 +13,8 @@ loadout is the `abilities` array on its sheet in `entities/stats/`. Statuses liv
   - Learned abilities belong to that party member. The boss's backup fighters don't get them.
   - The Unlockable's `uses` sets a learned ability's uses per dungeon.
 
+> Step by step in the editor, with a worked feat: [../EDITOR_GUIDE.md](../EDITOR_GUIDE.md).
+
 ## How to read an entry
 
 | Field | Meaning |
@@ -84,7 +86,7 @@ STR +3, armor 4, 5 moves, 24 HP.
 |---|---|---|---|---|---|---|---|
 | Sword | Action | Enemy | 1 (melee) | 2d6+3 (5–15) | | | |
 | Health Potion | Bonus | Self | self | 2d6 (2–12) heal | | | 2 |
-| Shield Bash *new* | Action | Enemy | 1 (melee) | 1d6+3 (4–9) | | Stun, 40% | |
+| Shield Bash *new* | Action | Enemy | 1 (melee) | 1d6+3 (4–9) | | Stun, 60% | |
 | Cleave *new* | Action | Cell | 1 | 1d8+3 (4–11) | Cross 1, enemies | | |
 | Whirlwind *new* | Action | Cell | self | 1d10+3 (4–13) | Square 1, enemies | | 1 |
 | Charge *new* | Both | Enemy | 1 (melee) | 2d8+3 (5–19) | | | |
@@ -92,7 +94,7 @@ STR +3, armor 4, 5 moves, 24 HP.
 
 - **Sword:** the Fighter's basic attack. A heavy swing at an enemy next to them.
 - **Health Potion:** drink to heal yourself. No stat modifier applies.
-- **Shield Bash:** a lighter hit than the Sword, with a 40% chance to Stun, making the target lose its next turn. It's melee, so it walks in.
+- **Shield Bash:** a lighter hit than the Sword, with a 60% chance to Stun, making the target lose its next turn. It's melee, so it walks in.
 - **Cleave:** aim at a cell beside you. Hits every enemy on that cell and the four cells around it. Best when enemies line up or cluster at a corner.
 - **Whirlwind:** a spin that hits every enemy in the 8 cells around you. 1 use per dungeon.
 - **Charge:** the hardest single hit in the Fighter's kit, at the cost of the whole turn, so no Potion that turn. It walks in like any melee attack, so it reaches anyone the Fighter's moves can get beside.
@@ -156,7 +158,7 @@ INT +3, armor 0, 4 moves, 12 HP.
 | Fireball | Both | Cell | 1–8, clear line | 8d6+3 (11–51) | Square 1, enemies | | 1 |
 | Ray of Frost *new* | Action | Enemy | 1–8, clear line | 1d8+3 (4–11) | | Slow | |
 | Poison Spray *new* | Action | Enemy | 1–3 | 1d6+3 (4–9) | | Poison | |
-| Hold Person *new* | Action | Enemy | 1–6, clear line | none | | Stun, 70% | 1 |
+| Hold Person *new* | Action | Enemy | 1–6, clear line | none | | Stun, 90% | 1 |
 | Frost Nova *new* | Action | Cell | self | 1d6+3 (4–9) | Diamond 2, enemies | Slow | 1 |
 | Lightning Lance *new* | Action | Cell | 1–6, clear line | 1d8+3 (4–11) | Cross 2, enemies | | |
 
@@ -164,7 +166,7 @@ INT +3, armor 0, 4 moves, 12 HP.
 - **Fireball:** the biggest hit in the game, over a 3×3 square. Takes the whole turn and has 1 use per dungeon. It only hurts enemies.
 - **Ray of Frost:** a ranged hit that Slows the target on its next turn.
 - **Poison Spray:** a short-range hit that also Poisons, for 2 damage at the end of each of the target's next 3 turns. That's 6 more on top of the hit, past armor.
-- **Hold Person:** no damage, but a 70% chance the target loses its next turn. 1 use per dungeon.
+- **Hold Person:** no damage, but a 90% chance the target loses its next turn. 1 use per dungeon.
 - **Frost Nova:** a ring of frost around the Mage, out to 2 steps. Hits and Slows every enemy in it. For when you're surrounded. 1 use per dungeon.
 - **Lightning Lance:** a bolt along both lines through the aimed cell, 2 cells each way. Hits enemies in corridors and rows.
 
