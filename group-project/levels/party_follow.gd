@@ -364,7 +364,9 @@ static func _pick_close_up_cell(
 ## `max_steps` of the hero, that leaves it the most open neighbours, then the widest gap (up to `spacing`)
 ## from everyone already placed, then the fewest steps. Every candidate comes from the same flood over
 ## walkable cells as `close_up_cells`, so nobody lands behind a wall. Falls back to the close-up rule
-## when nothing is in range.
+## when nothing is in range. With `threats` (the enemies' cells), a cell ahead of the hero (see `_is_ahead`)
+## sorts after every cell that isn't, so followers open the fight beside or behind the hero rather than
+## whoever is placed last being pushed out in front.
 static func spread_cells(
 	hero_cell: Vector2i,
 	follower_cells: Array[Vector2i],
@@ -372,6 +374,7 @@ static func spread_cells(
 	blocked: Dictionary[Vector2i, bool],
 	spacing: int = 2,
 	max_steps: int = 4,
+	threats: Array[Vector2i] = [],
 ) -> Array[Vector2i]:
 	var result: Array[Vector2i] = [hero_cell]
 	if paths == null:
@@ -381,7 +384,9 @@ static func spread_cells(
 	steps.erase(hero_cell)
 	var placed: Array[Vector2i] = [hero_cell]
 	for current_cell in follower_cells:
-		var chosen := _pick_spread_cell(current_cell, steps, placed, paths, blocked, spacing, max_steps)
+		var chosen := _pick_spread_cell(
+			current_cell, steps, placed, paths, blocked, spacing, max_steps, hero_cell, threats
+		)
 		placed.append(chosen)
 		steps.erase(chosen)
 		result.append(chosen)
@@ -396,6 +401,8 @@ static func _pick_spread_cell(
 	blocked: Dictionary[Vector2i, bool],
 	spacing: int,
 	max_steps: int,
+	hero_cell: Vector2i = Vector2i.ZERO,
+	threats: Array[Vector2i] = [],
 ) -> Vector2i:
 	var best := current_cell
 	var best_key: Array = []
@@ -403,6 +410,8 @@ static func _pick_spread_cell(
 		if steps[cell] > max_steps or placed.has(cell):
 			continue
 		var key := _spread_key(cell, current_cell, steps[cell], placed, paths, blocked, spacing)
+		# Second, after boxed-in: a cell ahead of the hero only when nothing beside or behind fits
+		key.insert(1, 1 if _is_ahead(cell, hero_cell, threats) else 0)
 		if best_key.is_empty() or _key_less(key, best_key):
 			best = cell
 			best_key = key
@@ -434,6 +443,26 @@ static func _spread_key(
 	for other in placed:
 		gap = mini(gap, PathGrid.distance(cell, other))
 	return [1 if open < 2 else 0, -gap, step_count, PathGrid.distance(cell, current_cell), cell.y, cell.x]
+
+
+## Whether `cell` stands between `hero_cell` and the enemies: nearer the nearest threat than the hero is,
+## or forward of the hero toward it. Never true without threats.
+static func _is_ahead(cell: Vector2i, hero_cell: Vector2i, threats: Array[Vector2i]) -> bool:
+	var nearest := hero_cell
+	var hero_distance := -1
+	for threat in threats:
+		var d := PathGrid.distance(hero_cell, threat)
+		if hero_distance < 0 or d < hero_distance:
+			nearest = threat
+			hero_distance = d
+	if hero_distance < 0:
+		return false
+	for threat in threats:
+		if PathGrid.distance(cell, threat) < hero_distance:
+			return true
+	var toward := nearest - hero_cell
+	var offset := cell - hero_cell
+	return offset.x * toward.x + offset.y * toward.y > 0
 
 
 static func _key_less(a: Array, b: Array) -> bool:
