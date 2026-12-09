@@ -37,6 +37,9 @@ func run() -> void:
 	var dialogue := main.get_node("DialogueRunner")
 	var combat := main.get_node("Combat")
 	combat.pace_to_animations = false # This contract forces outcomes independently of animation timing.
+	# Mid-fight joins stay off until the join checks, since a follower ending a turn beside the next
+	# hostile would pull it into the one fight a check starts on purpose
+	combat.turn_finished.disconnect(main._on_combat_turn_finished)
 	mover.seconds_per_step = 0.01
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
 
@@ -473,6 +476,7 @@ func run() -> void:
 	combat._finish(true)
 	await get_tree().process_frame
 
+	combat.turn_finished.connect(main._on_combat_turn_finished)
 	await _check_round_join(main, world_entities, tiles, input, mover, hero, combat)
 	await _check_round_join_boss(main, world_entities, tiles, input, mover, hero, combat)
 	await _check_round_join_multi_pack_and_alerts(world_entities, tiles, input, mover, hero, combat)
