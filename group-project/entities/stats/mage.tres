@@ -4,6 +4,37 @@
 [ext_resource type="Resource" path="res://combat/abilities/zap.tres" id="2_76tlo"]
 [ext_resource type="Resource" path="res://combat/abilities/fireball.tres" id="3_j2v21"]
 [ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_h5jvo"]
+[ext_resource type="Script" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Resource" path="res://combat/abilities/ray_of_frost.tres" id="21_ray_of_frost"]
+[ext_resource type="Resource" path="res://combat/abilities/poison_spray.tres" id="22_poison_spray"]
+[ext_resource type="Resource" path="res://combat/abilities/hold_person.tres" id="23_hold_person"]
+[ext_resource type="Resource" path="res://combat/abilities/frost_nova.tres" id="24_frost_nova"]
+[ext_resource type="Resource" path="res://combat/abilities/lightning_lance.tres" id="25_lightning_lance"]
+
+[sub_resource type="Resource" id="Unlockable_ray_of_frost"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"frost"])
+ability = ExtResource("21_ray_of_frost")
+
+[sub_resource type="Resource" id="Unlockable_poison_spray"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"poison"])
+ability = ExtResource("22_poison_spray")
+
+[sub_resource type="Resource" id="Unlockable_hold_person"]
+script = ExtResource("20_unlockable")
+uses = 1
+ability = ExtResource("23_hold_person")
+
+[sub_resource type="Resource" id="Unlockable_frost_nova"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"frost"])
+uses = 1
+ability = ExtResource("24_frost_nova")
+
+[sub_resource type="Resource" id="Unlockable_lightning_lance"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("25_lightning_lance")
 
 [resource]
 script = ExtResource("4_h5jvo")
@@ -16,3 +47,4 @@ abilities = Array[ExtResource("1_kknaf")]([ExtResource("2_76tlo"), ExtResource("
 uses = Dictionary[ExtResource("1_kknaf"), int]({
 ExtResource("3_j2v21"): 1
 })
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_ray_of_frost"), SubResource("Unlockable_poison_spray"), SubResource("Unlockable_hold_person"), SubResource("Unlockable_frost_nova"), SubResource("Unlockable_lightning_lance")])

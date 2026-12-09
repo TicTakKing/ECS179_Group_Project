@@ -37,6 +37,10 @@ const STAT_LABELS := {
 @export var form_visual: PackedScene
 ## Prefix for boss transitions
 @export var form_anim_prefix: StringName
+## What this class can learn on level-up
+@export var pool: Array[Unlockable] = []
+## XP the party shares out for defeating one of these
+@export var xp_value := 10
 
 
 func max_hp() -> int:

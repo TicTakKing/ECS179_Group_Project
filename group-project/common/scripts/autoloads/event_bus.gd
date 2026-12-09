@@ -45,6 +45,10 @@ signal ability_resolved(actor: Node, target: Node)
 signal transition_requested(kind: StringName)
 signal transition_finished(kind: StringName)
 signal dungeon_loaded(dungeon_data: Resource)
+## A member crossed an XP threshold. They now owe a pick
+signal level_up(member: RefCounted, level: int)
+## XP each member got for a won fight
+signal xp_awarded(share: int)
 
 ## Grid hooks (`levels/grid/`). `grid_ready` fires whenever `TileController` creates or swaps
 ## the world's `GridModel`; connect to the model's own `cell_changed` / `occupancy_changed`

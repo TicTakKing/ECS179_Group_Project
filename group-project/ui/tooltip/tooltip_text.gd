@@ -137,7 +137,7 @@ static func _uses_text(ability: AbilityData, actor: Variant) -> String:
 		return ""
 	# Absent from the preset means unlimited, which earns no line at all. Present and zero
 	# means a limited ability nobody gave any uses, which is worth saying out loud.
-	var maximum := int(live_actor.data.stats.uses.get(ability, UNLIMITED))
+	var maximum := live_actor.data.max_uses(ability)
 	if maximum == UNLIMITED:
 		return ""
 	var left := int(live_actor.data.uses_left.get(ability, maximum))

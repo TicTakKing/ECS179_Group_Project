@@ -78,3 +78,10 @@ func area_covers(center: Vector2i, cell: Vector2i) -> bool:
 		GridModel.AreaShape.CROSS:
 			return (d.x == 0 or d.y == 0) and maxi(d.x, d.y) <= area_radius
 	return maxi(d.x, d.y) <= area_radius
+
+
+## Whether an area aimed at center reaches cell: inside the footprint, with no wall between them
+## Walls stop the spread the same way they stop a clear line, so a cross can't reach past one
+## paths is the Pathfinder autoload or a PathGrid, as in reaches()
+func area_reaches(center: Vector2i, cell: Vector2i, paths) -> bool:
+	return area_covers(center, cell) and (cell == center or paths.has_clear_line(center, cell))

@@ -86,7 +86,7 @@ func _area_targets(center: Vector2i) -> Array[Character]:
 	var out: Array[Character] = []
 	for fighter in candidates:
 		if not is_instance_valid(fighter) or fighter.is_knocked_out() \
-				or not ability.area_covers(center, fighter.cell):
+				or not ability.area_reaches(center, fighter.cell, Pathfinder):
 			continue
 		var ally := fighter.is_player_side == actor.is_player_side
 		match ability.affects:

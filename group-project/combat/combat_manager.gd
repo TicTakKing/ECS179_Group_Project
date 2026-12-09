@@ -57,6 +57,8 @@ var _move_history: Array[Dictionary] = []
 var _pending_adds: Dictionary[Character, Dictionary] = {}
 ## Forms waiting on an enemy's HP, by that enemy: each a below (fraction of max HP) and stats to take, highest first
 var _pending_forms: Dictionary[Character, Array] = {}
+## XP an enemy is worth when its spec sets "xp" (an NPC turned hostile), in place of its sheet's xp_value
+var _xp_rewards: Dictionary[Character, int] = {}
 ## The party's own cells for an in-place fight, aligned with `PartyManager.members`. Empty otherwise.
 var _party_cells: Array[Vector2i] = []
 ## Whether this fight includes the floor boss (promoted if a boss joins mid-fight).
@@ -477,6 +479,12 @@ func _finish(won: bool, was_boss: Variant = null) -> void:
 	_running = false
 	_is_boss = false
 	print("[Combat] end | won=%s boss=%s" % [won, boss_fight])
+	# Before _clear_fighters empties _enemies. Adds and mid-fight joiners count; the boss ends the run, so gives none
+	var earned := 0
+	if won and not boss_fight:
+		for enemy in _enemies:
+			if is_instance_valid(enemy) and enemy.is_knocked_out():
+				earned += _xp_rewards.get(enemy, enemy.data.stats.xp_value)
 	EventBus.combat_ended.emit(won)
 	_clear_fighters()
 	if won:
@@ -485,6 +493,8 @@ func _finish(won: bool, was_boss: Variant = null) -> void:
 			GameManager.declare_victory()
 		else:
 			GameManager.change_state(GameManager.State.EXPLORATION)
+			# After the state change, so the level-up picker opens over exploration
+			PartyManager.award_xp(earned)
 	else:
 		GameManager.declare_game_over()
 
@@ -584,6 +594,8 @@ func _spawn_enemy(spec: Dictionary, cell: Vector2i) -> Character:
 	add_child(actor)
 	actor.setup(_member_from_spec(spec), cell, false)
 	_enemies.append(actor)
+	if spec.has("xp"):
+		_xp_rewards[actor] = int(spec["xp"])
 	return actor
 
 
@@ -711,3 +723,4 @@ func _clear_fighters() -> void:
 	_enemies.clear()
 	_pending_adds.clear()
 	_pending_forms.clear()
+	_xp_rewards.clear()

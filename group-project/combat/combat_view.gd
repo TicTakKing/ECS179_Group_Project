@@ -322,9 +322,12 @@ func _refresh_hover_layers() -> void:
 			_show_approach_path(_hud.armed_ability(), hovered)
 			var ability := _hud.armed_ability()
 			if ability.target == AbilityData.Target.CELL and ability.area_radius > 0:
-				overlay.show_cells(LAYER_AREA,
-					overlay.model.cells_in_area(hovered, ability.area_radius, ability.area_shape),
-					COLOR_AREA, PRIORITY_AREA)
+				# Only the floor the blast actually reaches, so a wall visibly stops it
+				var area: Array[Vector2i] = []
+				for cell in overlay.model.cells_in_area(hovered, ability.area_radius, ability.area_shape):
+					if Pathfinder.is_walkable(cell) and ability.area_reaches(hovered, cell, Pathfinder):
+						area.append(cell)
+				overlay.show_cells(LAYER_AREA, area, COLOR_AREA, PRIORITY_AREA)
 		overlay.show_cells(
 			LAYER_HOVER, [hovered] as Array[Vector2i], color, PRIORITY_HOVER
 		)

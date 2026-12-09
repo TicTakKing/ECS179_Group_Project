@@ -39,6 +39,9 @@ func run(tree: SceneTree) -> int:
 	_test_moves_blocked_by_fighters()
 	_test_initiative_order()
 	_test_status_ticks_and_expires()
+	_test_xp_and_level_ups()
+	_test_level_up_offers()
+	_test_area_blocked_by_walls()
 	_test_snapshot_keeps_uses()
 	_test_dungeon_refills_uses()
 	_test_talk_ignored_outside_exploration()
@@ -604,3 +607,87 @@ func _test_walk_into_melee_range() -> void:
 	gm.change_state(gm.State.EXPLORATION)
 	await _tree.process_frame
 	combat.auto_play_party = true
+
+
+## A share of XP levels a member up and owes a pick, a late recruit catches up, and a retry's snapshot carries all of it
+## Synchronous and reset at the end, so the level-up picker's deferred check finds nothing owed
+func _test_xp_and_level_ups() -> void:
+	party.reset()
+	party.add_member(PartyMemberData.new(&"rook", "Rook", _stats()))
+	var hero: PartyMemberData = party.members[0]
+	party.award_xp(2 * party.LEVEL_XP[1])
+	_check(hero.xp == party.LEVEL_XP[1] and hero.level == 2 and hero.picks_owed == 1,
+			"XP is split between members, and reaching the threshold levels up and owes a pick")
+	party.add_member(PartyMemberData.new(&"late", "Late", _stats()))
+	var late: PartyMemberData = party.members[2]
+	_check(late.xp == floori(party.LEVEL_XP[1] * party.RECRUIT_XP_SHARE) and late.level == 1 and late.picks_owed == 0,
+			"a recruit joins with only a quarter of the party's lowest XP")
+	for member in party.members:
+		member.xp = 4 * party.LEVEL_XP[1]
+	party.add_member(PartyMemberData.new(&"later", "Later", _stats()))
+	var later: PartyMemberData = party.members[3]
+	_check(later.xp == party.LEVEL_XP[1] and later.level == 2 and later.picks_owed == 1,
+			"and owes a pick for any level that quarter reaches")
+	party.members.resize(2)
+	party.take_snapshot()
+	hero.xp += 100
+	hero.level = 4
+	party.restore_snapshot()
+	_check(party.members[0].level == 2 and party.members[0].picks_owed == 1,
+			"a retry restores the level and the owed pick")
+	party.reset()
+
+
+## The same run, member and pick offer the same cards, a taken ability joins the loadout with its uses,
+## and a feat pick in a pool with no feats offers abilities instead of nothing
+func _test_level_up_offers() -> void:
+	var stats := _stats()
+	for i in 5:
+		var unlock := Unlockable.new()
+		unlock.ability = AbilityData.new()
+		unlock.ability.id = StringName("skill_%d" % i)
+		unlock.uses = 2
+		stats.pool.append(unlock)
+	var member := PartyMemberData.new(&"probe", "Probe", stats)
+	member.level = 3
+	member.picks_owed = 2
+	var first := LevelUpDraft.offers(member, LevelUpDraft.rng_for(member))
+	var again := LevelUpDraft.offers(member, LevelUpDraft.rng_for(member))
+	_check(first.size() == 3 and first == again, "the same run, member and pick offer the same three cards")
+	var learned := first[0].ability
+	LevelUpDraft.take(member, first[0])
+	_check(member.abilities.has(learned) and member.picks_owed == 1, "a taken ability joins the loadout")
+	_check(member.max_uses(learned) == 2 and member.uses_left[learned] == 2, "and brings its uses per dungeon")
+	member.spend_use(learned)
+	member.refill_uses()
+	_check(member.uses_left[learned] == 2, "which a new dungeon refills")
+	var feat_pick := LevelUpDraft.offers(member, LevelUpDraft.rng_for(member))
+	_check(feat_pick.size() == 3 and not feat_pick.any(func(u: Unlockable) -> bool: return u.ability == learned),
+			"the level-3 pick offers abilities while the pool has no feats, never one already taken")
+	_check(stats.abilities.size() == 2, "learning never changes the shared class sheet")
+
+
+## A wall stops an area's spread: a cross aimed beside a wall doesn't reach the fighter behind it
+func _test_area_blocked_by_walls() -> void:
+	var world_grid: GridModel = pathfinder.get_grid()
+	var grid := GridModel.new(Rect2i(0, 0, 7, 3))
+	grid.set_terrain(Vector2i(3, 1), TileType.Id.WALL)
+	pathfinder.set_grid(grid)
+	var mage := _fighter("Mage", Vector2i(0, 1))
+	var beside := _fighter("Beside", Vector2i(2, 0))
+	var behind := _fighter("Behind", Vector2i(4, 1))
+	var near := _fighter("Near", Vector2i(1, 1))
+	for foe in [beside, behind, near]:
+		foe.is_player_side = false
+	var lance: AbilityData = load("res://combat/abilities/lightning_lance.tres")
+	_check(lance.area_covers(Vector2i(2, 1), Vector2i(4, 1)), "the cross's footprint alone reaches past the wall")
+	_check(not lance.area_reaches(Vector2i(2, 1), Vector2i(4, 1), pathfinder), "but the wall stops the spread")
+	var everyone: Array[Character] = [mage, beside, behind, near]
+	mage.start_turn()
+	var command = AbilityCommandScript.new(mage, null, lance, Vector2i(2, 1), everyone)
+	var caught: Array[Character] = command._area_targets(Vector2i(2, 1))
+	_check(caught.has(beside) and caught.has(near) and not caught.has(behind),
+			"Lightning Lance beside a wall hits the enemies on its side, not the one behind it")
+	pathfinder.set_grid(world_grid)
+	for fighter in everyone:
+		fighter.free()

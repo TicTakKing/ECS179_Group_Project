@@ -18,12 +18,25 @@ var max_hp: int:
 var move_range: int:
 	get:
 		return stats.move_range
-## The archetype's loadout, first entry being the basic attack. Shared with the preset, don't modify.
+## The archetype's loadout, then anything learned, first entry still being the basic attack. A copy, so changing it changes nothing.
 var abilities: Array[AbilityData]:
 	get:
-		return stats.abilities
+		var out: Array[AbilityData] = stats.abilities.duplicate()
+		out.append_array(learned_abilities)
+		return out
 ## Uses left this dungeon per limited ability, abilities left out are unlimited
 var uses_left: Dictionary[AbilityData, int] = {}
+## What max_uses() answers for an ability with no limit, the same value TooltipText uses
+const UNLIMITED := -1
+var xp := 0
+var level := 1
+## Level-ups not yet spent on a pick. The level-up picker opens while any member has one
+var picks_owed := 0
+var learned_abilities: Array[AbilityData] = []
+## Uses per dungeon for learned abilities that are limited, from their Unlockable
+var learned_uses: Dictionary[AbilityData, int] = {}
+## Feat resources. Typed as Resource until the Feat class exists
+var feats: Array[Resource] = []
 
 
 func _init(p_id: StringName = &"", p_name: String = "", p_stats: CharacterStats = null) -> void:
@@ -77,6 +90,13 @@ func take_form(form: CharacterStats) -> void:
 ## Back to the archetype's per-dungeon uses
 func refill_uses() -> void:
 	uses_left.assign(stats.uses)
+	for ability: AbilityData in learned_uses:
+		uses_left[ability] = learned_uses[ability]
+
+
+## Per-dungeon uses of a limited ability, UNLIMITED when it has no limit
+func max_uses(ability: AbilityData) -> int:
+	return stats.uses.get(ability, learned_uses.get(ability, UNLIMITED))
 
 
 ## Copy for battle snapshots, carrying HP and uses so a retry restores both
@@ -86,4 +106,10 @@ func duplicate_data() -> PartyMemberData:
 	copy.visual = visual
 	copy.hp = hp
 	copy.uses_left.assign(uses_left)
+	copy.xp = xp
+	copy.level = level
+	copy.picks_owed = picks_owed
+	copy.learned_abilities = learned_abilities.duplicate()
+	copy.learned_uses = learned_uses.duplicate()
+	copy.feats = feats.duplicate()
 	return copy

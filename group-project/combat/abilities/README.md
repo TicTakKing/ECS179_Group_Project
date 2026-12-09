@@ -4,10 +4,14 @@ One file per ability: `combat/abilities/<id>.tres`, an `AbilityData` resource. A
 loadout is the `abilities` array on its sheet in `entities/stats/`. Statuses live in
 `combat/status_effects/` as `StatusEffectData` resources.
 
-- **In use:** each class's first two abilities, plus the enemy and boss abilities.
-- **Not given to anyone yet:** the abilities marked *new*. They're meant to be learned on level-up.
-  - To try one now, add it to a class sheet's `abilities`, and its uses to `uses` if it's limited.
-  - The boss's backup fighters use the class sheets, so they get it too.
+- **From the start:** each class's first two abilities, plus the enemy and boss abilities.
+- **Learned on level-up:** the abilities marked *new*. Each sits in its class sheet's `pool` as an `Unlockable`.
+  - Winning a fight shares the defeated enemies' XP between the party: Slime 10, Spitter 12, Shaman 15. The boss gives none.
+  - An NPC you fight instead of recruiting is worth 75 XP (`PartyManager.NPC_FIGHT_XP`).
+  - A recruit joins with a quarter of the lowest member's XP (`RECRUIT_XP_SHARE`). They owe a pick for any level that reaches.
+  - Levels 2, 3 and 4 need 25, 65 and 130 XP (`PartyManager.LEVEL_XP`). Each level-up offers 3 cards from the pool, and the player takes one.
+  - Learned abilities belong to that party member. The boss's backup fighters don't get them.
+  - The Unlockable's `uses` sets a learned ability's uses per dungeon.
 
 ## How to read an entry
 
@@ -17,7 +21,7 @@ loadout is the `abilities` array on its sheet in `entities/stats/`. Statuses liv
 | **Range** | Grid steps from the user, counted along the grid with no diagonals. "Self" is range 0. |
 | **Clear line** | A wall between the user and the target blocks it. Units never block. |
 | **Roll** | Dice plus the user's modifier for one stat. The span shown is for the class that uses it. |
-| **Area** | Everyone the footprint covers around the aimed cell, out to the radius (see below). |
+| **Area** | Everyone the footprint covers around the aimed cell, out to the radius (see below). Walls stop the spread. |
 | **Catches** | Who an area hits: **enemies**, **allies** (the user included), or **everyone**. |
 | **Status** | Applied to every target hit. A percentage is rolled separately for each target. |
 | **Uses** | Limited abilities have uses per dungeon. A new dungeon, from the start or down the stairs, refills them. |
@@ -39,6 +43,8 @@ loadout is the `abilities` array on its sheet in `entities/stats/`. Statuses liv
                                      . # # # .      . . # . .
                                      . . # . .      . . # . .
 ```
+
+**Walls stop an area.** A fighter in the footprint is only hit if the line from the aimed cell to them is clear, by the same rule as a clear-line attack. So a Lightning Lance aimed beside a wall stops at the wall. The hover footprint shows only the cells the blast reaches.
 
 A **self-centred** area (range "self") is aimed at the user's own cell. If it catches enemies, it doesn't hit the user.
 
@@ -80,7 +86,7 @@ STR +3, armor 4, 5 moves, 24 HP.
 | Health Potion | Bonus | Self | self | 2d6 (2–12) heal | | | 2 |
 | Shield Bash *new* | Action | Enemy | 1 (melee) | 1d6+3 (4–9) | | Stun, 40% | |
 | Cleave *new* | Action | Cell | 1 | 1d8+3 (4–11) | Cross 1, enemies | | |
-| Whirlwind *new* | Action | Cell | self | 1d10+3 (4–13) | Square 1, enemies | | 1 (planned) |
+| Whirlwind *new* | Action | Cell | self | 1d10+3 (4–13) | Square 1, enemies | | 1 |
 | Charge *new* | Both | Enemy | 1 (melee) | 2d8+3 (5–19) | | | |
 | Brace *new* | Bonus | Self | self | none | | Braced | |
 
@@ -88,7 +94,7 @@ STR +3, armor 4, 5 moves, 24 HP.
 - **Health Potion:** drink to heal yourself. No stat modifier applies.
 - **Shield Bash:** a lighter hit than the Sword, with a 40% chance to Stun, making the target lose its next turn. It's melee, so it walks in.
 - **Cleave:** aim at a cell beside you. Hits every enemy on that cell and the four cells around it. Best when enemies line up or cluster at a corner.
-- **Whirlwind:** a spin that hits every enemy in the 8 cells around you. Planned at 1 use per dungeon.
+- **Whirlwind:** a spin that hits every enemy in the 8 cells around you. 1 use per dungeon.
 - **Charge:** the hardest single hit in the Fighter's kit, at the cost of the whole turn, so no Potion that turn. It walks in like any melee attack, so it reaches anyone the Fighter's moves can get beside.
 - **Brace:** +3 armor until the end of your next turn. A bonus action, so you can still swing.
 
@@ -103,7 +109,7 @@ DEX +3, armor 2, 6 moves, 16 HP.
 | Ensnaring Shot *new* | Action | Enemy | 1–10, clear line | 1d6+3 (4–9) | | Slow (long) | |
 | Hunter's Mark *new* | Bonus | Enemy | 1–10, clear line | none | | Marked | |
 | Pinning Shot *new* | Action | Enemy | 1–10, clear line | 1d4+3 (4–7) | | Rooted, 60% | |
-| Volley *new* | Action | Cell | 1–10, clear line | 2d4+3 (5–11) | Diamond 1, enemies | | 1 (planned) |
+| Volley *new* | Action | Cell | 1–10, clear line | 2d4+3 (5–11) | Diamond 1, enemies | | 1 |
 | Fleet *new* | Bonus | Self | self | none | | Haste | |
 
 - **Bow:** the Archer's basic attack, from anywhere in sight up to 10 cells.
@@ -111,7 +117,7 @@ DEX +3, armor 2, 6 moves, 16 HP.
 - **Ensnaring Shot:** a lighter shot that Slows the target for its next 2 turns (−2 moves each), to keep melee enemies off you.
 - **Hunter's Mark:** a bonus action that drops the target's armor by 2 for its next 2 turns. Every hit on it lands harder, the whole party's included. Pair it with the Bow on the same turn.
 - **Pinning Shot:** a light shot with a 60% chance to Root the target, so it can't move on its next turn. It can still attack whatever is next to it.
-- **Volley:** arrows over a diamond of cells: the aimed cell and the four around it. Planned at 1 use per dungeon.
+- **Volley:** arrows over a diamond of cells: the aimed cell and the four around it. 1 use per dungeon.
 - **Fleet:** +2 moves this turn, straight away. For getting out of reach or into a firing line.
 
 ## Healer
@@ -126,7 +132,7 @@ INT +3, armor 1, 4 moves, 14 HP.
 | Bless *new* | Action | Cell | 0–4 | none | Square 1, allies | Bless | |
 | Regenerate *new* | Action | Ally | 0–4 | none | | Regen | |
 | Radiance *new* | Action | Cell | 1–5, no line needed | 1d6+3 (4–9) | Diamond 1, enemies | | |
-| Mass Healing *new* | Both | Cell | 0–4 | 2d4+3 (5–11) heal | Diamond 2, allies | | 1 (planned) |
+| Mass Healing *new* | Both | Cell | 0–4 | 2d4+3 (5–11) heal | Diamond 2, allies | | 1 |
 | Cleanse *new* | Bonus | Ally | 0–4 | none | | removes harmful | |
 
 "Ally" includes the Healer.
@@ -136,8 +142,8 @@ INT +3, armor 1, 4 moves, 14 HP.
 - **Shield of Faith:** +2 armor on an ally, for 2 of their turns. A bonus action, so it pairs with Smite.
 - **Bless:** every ally in a 3×3 square deals +1 damage on each hit for their next 3 turns. Aim it at the middle of the party. You can aim it at your own cell.
 - **Regenerate:** an ally heals 2 HP at the end of each of their next 3 turns, 6 in all. Slower than Mend, but it doesn't use a bonus action or a limited use.
-- **Radiance:** a burst of light over a diamond of cells. It needs no clear line, so it reaches around corners and behind cover.
-- **Mass Healing:** heals every ally within 2 steps of the aimed cell, one roll for all of them. Takes the whole turn. Planned at 1 use per dungeon.
+- **Radiance:** a burst of light over a diamond of cells. It can be aimed without a clear line, so it lands around corners and behind cover. Its burst still stops at walls.
+- **Mass Healing:** heals every ally within 2 steps of the aimed cell, one roll for all of them. Takes the whole turn. 1 use per dungeon.
 - **Cleanse:** removes every harmful status from one ally: Stun, Slow, Rooted, Poison, Marked and Bane. Helpful ones like Bless and Shield stay.
 
 ## Mage
@@ -150,16 +156,16 @@ INT +3, armor 0, 4 moves, 12 HP.
 | Fireball | Both | Cell | 1–8, clear line | 8d6+3 (11–51) | Square 1, enemies | | 1 |
 | Ray of Frost *new* | Action | Enemy | 1–8, clear line | 1d8+3 (4–11) | | Slow | |
 | Poison Spray *new* | Action | Enemy | 1–3 | 1d6+3 (4–9) | | Poison | |
-| Hold Person *new* | Action | Enemy | 1–6, clear line | none | | Stun, 70% | 1 (planned) |
-| Frost Nova *new* | Action | Cell | self | 1d6+3 (4–9) | Diamond 2, enemies | Slow | 1 (planned) |
+| Hold Person *new* | Action | Enemy | 1–6, clear line | none | | Stun, 70% | 1 |
+| Frost Nova *new* | Action | Cell | self | 1d6+3 (4–9) | Diamond 2, enemies | Slow | 1 |
 | Lightning Lance *new* | Action | Cell | 1–6, clear line | 1d8+3 (4–11) | Cross 2, enemies | | |
 
 - **Zap:** the Mage's basic attack, swingy and long-ranged.
 - **Fireball:** the biggest hit in the game, over a 3×3 square. Takes the whole turn and has 1 use per dungeon. It only hurts enemies.
 - **Ray of Frost:** a ranged hit that Slows the target on its next turn.
 - **Poison Spray:** a short-range hit that also Poisons, for 2 damage at the end of each of the target's next 3 turns. That's 6 more on top of the hit, past armor.
-- **Hold Person:** no damage, but a 70% chance the target loses its next turn. Planned at 1 use per dungeon.
-- **Frost Nova:** a ring of frost around the Mage, out to 2 steps. Hits and Slows every enemy in it. For when you're surrounded. Planned at 1 use per dungeon.
+- **Hold Person:** no damage, but a 70% chance the target loses its next turn. 1 use per dungeon.
+- **Frost Nova:** a ring of frost around the Mage, out to 2 steps. Hits and Slows every enemy in it. For when you're surrounded. 1 use per dungeon.
 - **Lightning Lance:** a bolt along both lines through the aimed cell, 2 cells each way. Hits enemies in corridors and rows.
 
 ## Enemies
@@ -198,6 +204,7 @@ Recruitable heroes the party didn't recruit fight beside the boss. They use thei
 5. **Area:** set `target` to CELL, then `area_radius`, `area_shape` and `affects`.
    - For a self-centred area, set `min_range` and `max_range` to 0.
 6. **Status:** drag a `.tres` from `combat/status_effects/` onto `status`, and set `status_chance` if it isn't certain.
-7. **Limited uses** go on the class sheet's `uses` dictionary, not on the ability.
+7. **Limited uses** go on the class sheet's `uses` dictionary for a starting ability, or on the `Unlockable`'s `uses` for a learned one. Never on the ability itself.
+8. **To make it learnable,** add an `Unlockable` to the class sheet's `pool`, with `ability` set to it. Abilities that share a tag make each other likelier to be offered.
 
 The tooltip builds its text from these fields, so there's no description to write. Update this README when you add or change an ability.

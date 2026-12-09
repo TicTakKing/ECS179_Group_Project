@@ -4,6 +4,37 @@
 [ext_resource type="Resource" path="res://combat/abilities/bow.tres" id="2_8asv8"]
 [ext_resource type="Resource" path="res://combat/abilities/health_potion.tres" id="3_jfwd2"]
 [ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_vn1bn"]
+[ext_resource type="Script" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Resource" path="res://combat/abilities/ensnaring_shot.tres" id="21_ensnaring_shot"]
+[ext_resource type="Resource" path="res://combat/abilities/hunters_mark.tres" id="22_hunters_mark"]
+[ext_resource type="Resource" path="res://combat/abilities/pinning_shot.tres" id="23_pinning_shot"]
+[ext_resource type="Resource" path="res://combat/abilities/volley.tres" id="24_volley"]
+[ext_resource type="Resource" path="res://combat/abilities/fleet.tres" id="25_fleet"]
+
+[sub_resource type="Resource" id="Unlockable_ensnaring_shot"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"range"])
+ability = ExtResource("21_ensnaring_shot")
+
+[sub_resource type="Resource" id="Unlockable_hunters_mark"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"mark"])
+ability = ExtResource("22_hunters_mark")
+
+[sub_resource type="Resource" id="Unlockable_pinning_shot"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"range"])
+ability = ExtResource("23_pinning_shot")
+
+[sub_resource type="Resource" id="Unlockable_volley"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"range"])
+uses = 1
+ability = ExtResource("24_volley")
+
+[sub_resource type="Resource" id="Unlockable_fleet"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("25_fleet")
 
 [resource]
 script = ExtResource("4_vn1bn")
@@ -16,3 +47,4 @@ abilities = Array[ExtResource("1_o10r2")]([ExtResource("2_8asv8"), ExtResource("
 uses = Dictionary[ExtResource("1_o10r2"), int]({
 ExtResource("3_jfwd2"): 1
 })
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_ensnaring_shot"), SubResource("Unlockable_hunters_mark"), SubResource("Unlockable_pinning_shot"), SubResource("Unlockable_volley"), SubResource("Unlockable_fleet")])

@@ -231,12 +231,18 @@ func _build_big_box(slot: int) -> void:
 func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	var s := member.stats
 	_name_labels[slot].text = member.display_name
+	var next_xp: int = PartyManager.LEVEL_XP[member.level] if member.level < PartyManager.LEVEL_XP.size() else member.xp
+	var picks: PackedStringArray = []
+	for ability in member.learned_abilities:
+		picks.append(ability.display_name)
+	for feat in member.feats:
+		picks.append(String(feat.get(&"display_name")))
 	var lines := [
 		"HP: %d/%d" % [member.hp, member.max_hp],
-		"DEX: %s  Move: %d" % [_signed(s.dexterity), s.move_range],
-		"Armor: %d" % s.armor,
-		"STR: %s" % _signed(s.strength),
-		"INT: %s" % _signed(s.intelligence),
+		"Lv %d  XP: %d/%d" % [member.level, member.xp, next_xp],
+		"STR %s DEX %s INT %s" % [_signed(s.strength), _signed(s.dexterity), _signed(s.intelligence)],
+		"Armor: %d  Move: %d" % [s.armor, s.move_range],
+		", ".join(picks) if not picks.is_empty() else "No picks yet",
 	]
 	for i in lines.size():
 		_stat_labels[slot][i].text = lines[i]

@@ -337,6 +337,8 @@ func _test_combat_loop_still_runs() -> void:
 	runner.choose_recruit()
 	var rook: PartyMemberData = party.members[-1]
 	_check(rook.id == &"rook" and rook.stats == ARCHER, "recruiting Rook adds an Archer")
+	_check(winner.xp > 0 and rook.xp == floori(winner.xp * party.RECRUIT_XP_SHARE),
+			"Rook joins with a quarter of the hero's %d XP, got %d" % [winner.xp, rook.xp])
 
 	var hero: PartyMemberData = party.members[0]
 	hero.spend_use(POTION)
@@ -351,4 +353,6 @@ func _test_combat_loop_still_runs() -> void:
 	runner.choose_fight()
 	_check(fought.size() == 1 and fought[0].enemies[0].stats == CharacterDefinition.find(&"mira").stats,
 			"a hostile NPC fights with the class it would join as")
+	_check(fought.size() == 1 and fought[0].enemies[0].get("xp") == party.NPC_FIGHT_XP,
+			"and is worth NPC_FIGHT_XP, not its class sheet's xp_value")
 	main.queue_free()

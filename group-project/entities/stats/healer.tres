@@ -4,6 +4,39 @@
 [ext_resource type="Resource" path="res://combat/abilities/smite.tres" id="2_smite"]
 [ext_resource type="Resource" path="res://combat/abilities/mend.tres" id="3_mend"]
 [ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_stats"]
+[ext_resource type="Script" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Resource" path="res://combat/abilities/shield_of_faith.tres" id="21_shield_of_faith"]
+[ext_resource type="Resource" path="res://combat/abilities/bless.tres" id="22_bless"]
+[ext_resource type="Resource" path="res://combat/abilities/regenerate.tres" id="23_regenerate"]
+[ext_resource type="Resource" path="res://combat/abilities/radiance.tres" id="24_radiance"]
+[ext_resource type="Resource" path="res://combat/abilities/mass_healing.tres" id="25_mass_healing"]
+[ext_resource type="Resource" path="res://combat/abilities/cleanse.tres" id="26_cleanse"]
+
+[sub_resource type="Resource" id="Unlockable_shield_of_faith"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"guard"])
+ability = ExtResource("21_shield_of_faith")
+
+[sub_resource type="Resource" id="Unlockable_bless"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("22_bless")
+
+[sub_resource type="Resource" id="Unlockable_regenerate"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("23_regenerate")
+
+[sub_resource type="Resource" id="Unlockable_radiance"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("24_radiance")
+
+[sub_resource type="Resource" id="Unlockable_mass_healing"]
+script = ExtResource("20_unlockable")
+uses = 1
+ability = ExtResource("25_mass_healing")
+
+[sub_resource type="Resource" id="Unlockable_cleanse"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("26_cleanse")
 
 [resource]
 script = ExtResource("4_stats")
@@ -16,3 +49,4 @@ abilities = Array[ExtResource("1_ability")]([ExtResource("2_smite"), ExtResource
 uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 3
 })
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_bless"), SubResource("Unlockable_regenerate"), SubResource("Unlockable_radiance"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_cleanse")])
