@@ -63,8 +63,9 @@ func _run() -> void:
 	input.cell_selected.emit(WALK_TO)
 	await mover.move_finished
 	_expect(steps.has(NPC_CELL), "the hero crosses Mira's cell through the one-cell corridor")
-	_expect(hero.cell == BOSS_CELL - Vector2i(aggro, 0),
-		"the walk stops the step the boss has line of sight on the hero")
+	var grace: int = world_entities.aggro_grace_steps
+	_expect(hero.cell == BOSS_CELL - Vector2i(aggro - grace, 0),
+		"the walk stops %d grace steps after the boss first has line of sight on the hero" % grace)
 	_expect(encounters.size() == 1 and encounters[0].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.COMBAT), "the boss seeing the hero starts combat")
 	print("World routes contract: %d failures" % _failures)

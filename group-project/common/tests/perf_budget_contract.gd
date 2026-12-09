@@ -540,6 +540,8 @@ func _check_measured_frame_step_baseline() -> void:
 		if grid.is_walkable(nearby) and not grid.is_occupied(nearby) and not world_entities._npcs.has(nearby):
 			hero.cell = nearby
 			world_entities._on_step_taken(hero, nearby)
+			# A walk ending there, so the aggro grace starts the fight rather than waiting on more steps
+			world_entities._on_move_finished(hero, nearby)
 			break
 	var entered_combat := await _wait_for_player_turn(main)
 	_expect(entered_combat, "the generated encounter reaches COMBAT and holds on a player turn")
