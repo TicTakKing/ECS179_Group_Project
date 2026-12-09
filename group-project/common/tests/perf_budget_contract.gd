@@ -27,11 +27,12 @@ const MAX_GRID_OVERLAY_SURFACES: int = 1
 const MAX_WORLD_SCENE_NODES: int = 35
 const MAX_COMBAT_SCENE_NODES: int = 33
 # One fixture batch per resident grid plus the floor's markers and fighters, less the tutorial checklist controls
-# COMBAT costs most since the world stays mounted behind the fight: 301 on BENCHMARK_SEED
+# COMBAT costs most since the world stays mounted behind the fight: 312 on BENCHMARK_SEED
 # That floor holds 16 encounter markers at 4 nodes each: body, artwork, shadow and name tag
 # Its benchmark fight has two enemies, 11 nodes per fighter: 6 on the field, a name tag and a 4-node turn order row
+# The title screen's settings box stays mounted at 11 nodes: the box, its rows and the Settings button
 # 10 left over is headroom for a marker or two, not a new system: count anything bigger here deliberately
-const MAX_LIVE_NODE_COUNT: int = 311
+const MAX_LIVE_NODE_COUNT: int = 322
 const TUTORIAL_CHECKLIST_ROWS: int = 3
 ## The live node count scales with the generated floor: its NPC markers, encounter markers,
 ## boss, doorways and torch fixtures are all nodes. A floor seeded at launch therefore gives

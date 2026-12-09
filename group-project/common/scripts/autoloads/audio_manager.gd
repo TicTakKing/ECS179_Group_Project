@@ -18,6 +18,11 @@ const ONE_SHOT: Array[StringName] = [&"game_over"]
 const PAUSE_DUCK_DB := -10.0
 const DIALOGUE_DUCK_DB := -5.0
 const DUCK_SEC := 0.3
+## Bus the music plays on, from default_bus_layout.tres, so its volume sets apart from Master
+const MUSIC_BUS := &"Music"
+const VOLUME_BUSES: Array[StringName] = [&"Master", MUSIC_BUS]
+## Quietest level a volume goes to before it mutes, so 0 never asks for -inf dB
+const MIN_VOLUME := 0.001
 
 var _current_bgm_key: StringName = &""
 var _bgm: AudioStreamPlayer
@@ -27,10 +32,13 @@ var _duck: Tween
 var _level_db := 0.0
 ## Set by the encounter that started the fight, so a boss fight gets the boss track.
 var _boss_fight := false
+## Where the volumes persist, a var so tests can write somewhere else
+var settings_path := "user://settings.cfg"
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	load_settings()
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.state_changed.connect(_on_state_changed)
 	_on_state_changed(GameManager.current_state)
@@ -91,6 +99,7 @@ func play_bgm(track_key: StringName) -> void:
 		if "loop" in stream:
 			stream.loop = track_key not in ONE_SHOT
 		next = _make_player(stream)
+		next.bus = MUSIC_BUS
 		next.volume_db = SILENT_DB
 		next.play()
 	_crossfade_to(next, fade)
@@ -103,6 +112,43 @@ func play_sfx(sfx_key: StringName) -> void:
 	var player := _make_player(stream)
 	player.finished.connect(player.queue_free)
 	player.play()
+
+
+## Linear volume of `bus` from 0 to 1, where 0 is muted
+func volume(bus: StringName) -> float:
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0 or AudioServer.is_bus_mute(index):
+		return 0.0
+	return db_to_linear(AudioServer.get_bus_volume_db(index))
+
+
+## Sets `bus` to a linear volume from 0 to 1, muting it at 0
+func set_volume(bus: StringName, linear: float) -> void:
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0:
+		return
+	var level := clampf(linear, 0.0, 1.0)
+	AudioServer.set_bus_mute(index, level <= 0.0)
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(level, MIN_VOLUME)))
+
+
+## Writes every VOLUME_BUSES level to settings_path
+func save_settings() -> void:
+	var config := ConfigFile.new()
+	for bus in VOLUME_BUSES:
+		config.set_value("volume", String(bus), volume(bus))
+	config.save(settings_path)
+
+
+## Restores the saved volumes, leaving a bus with no saved level as it is
+func load_settings() -> void:
+	var config := ConfigFile.new()
+	if config.load(settings_path) != OK:
+		return
+	for bus in VOLUME_BUSES:
+		var saved: Variant = config.get_value("volume", String(bus), null)
+		if saved is float or saved is int:
+			set_volume(bus, float(saved))
 
 
 func stop_bgm() -> void:
