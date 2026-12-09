@@ -40,7 +40,7 @@ name and card text.
 | Lucky | any | Once a turn, a roll below average gets +2 | | |
 | Second Breath | any | Once a fight, a hit that leaves you under 25% HP heals you 1d6 | | |
 | Tactician | any | +1 move every turn | | |
-| Scavenger | any | A knockout has a 12.5% chance to give back a use of your most-spent limited ability | | |
+| Scavenger | any | Any kill has a 1/4 chance to give back a use of your most-spent limited ability | | |
 | Ace | any | Each turn in a row you knock out an enemy, your next turn's first attack deals +1, stacking | | |
 
 "Any" feats are in all four pools.
