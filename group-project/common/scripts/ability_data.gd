@@ -54,3 +54,7 @@ func reaches(from: Vector2i, to: Vector2i, paths) -> bool:
 
 func can_aim_at_cell(from: Vector2i, to: Vector2i, paths) -> bool:
 	return target == Target.CELL and paths.is_walkable(to) and reaches(from, to, paths)
+
+## Aimed at an enemy from right beside them, which the player can pick from further off and walk in for
+func is_melee() -> bool:
+	return target == Target.ENEMY and max_range <= 1

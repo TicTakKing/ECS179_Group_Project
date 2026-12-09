@@ -241,6 +241,49 @@ func undo_move() -> bool:
 func can_undo_move() -> bool:
 	return has_manual_turn() and not _move_history.is_empty()
 
+## Where the current fighter would walk to use melee `ability` on `target`: the reachable cell
+## with the fewest steps that it reaches from. Null when it reaches already, or nowhere is close enough
+func approach_cell(ability: AbilityData, target: Character) -> Variant:
+	if not has_manual_turn() or ability == null or not ability.is_melee():
+		return null
+	if not is_instance_valid(target) or target.is_knocked_out() or not _candidates(ability).has(target):
+		return null
+	if not current_actor.can_pay(ability.cost) or not current_actor.data.can_use(ability):
+		return null
+	if ability.reaches(current_actor.cell, target.cell, Pathfinder):
+		return null
+	var reach := reachable_cells()
+	var best: Variant = null
+	for cell: Vector2i in reach:
+		if ability.reaches(cell, target.cell, Pathfinder) and (best == null or reach[cell] < reach[best]):
+			best = cell
+	return best
+
+
+## Who melee `ability` can't reach yet, but could after a walk this turn
+func approach_targets_for(ability: AbilityData) -> Array[Character]:
+	var out: Array[Character] = []
+	if current_actor == null or ability == null or not ability.is_melee():
+		return out
+	for target in _candidates(ability):
+		if approach_cell(ability, target) != null:
+			out.append(target)
+	return out
+
+
+## Uses `ability` on `target`, first walking into reach if it's a melee ability that can't reach yet
+## All or nothing: if the ability is refused after the walk, the walk is undone
+func walk_and_use(ability: AbilityData, target: Character) -> bool:
+	var stand: Variant = approach_cell(ability, target)
+	if stand == null:
+		return use_ability(ability, target)
+	if not move_current(stand):
+		return false
+	if use_ability(ability, target):
+		return true
+	undo_move()
+	return false
+
 
 # -- queries for the combat UI -------------------------------------------------------------
 
@@ -312,7 +355,7 @@ func why_not(ability: AbilityData) -> String:
 				if ability.can_aim_at_cell(current_actor.cell, current_actor.cell + Vector2i(x, y), Pathfinder):
 					return ""
 		return "No cell in range"
-	if targets_for(ability).is_empty():
+	if targets_for(ability).is_empty() and approach_targets_for(ability).is_empty():
 		return "No target in range"
 	return ""
 

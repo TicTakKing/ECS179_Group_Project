@@ -308,7 +308,10 @@ func _target_for(ability: AbilityData, cell: Vector2i) -> Character:
 	var combat := _live_combat()
 	if combat == null or ability == null:
 		return null
-	for raw: Variant in combat.targets_for(ability):
+	var candidates: Array = combat.targets_for(ability)
+	if combat.has_method(&"approach_targets_for"):
+		candidates.append_array(combat.approach_targets_for(ability))
+	for raw: Variant in candidates:
 		if not is_instance_valid(raw):
 			continue
 		var target := raw as Character
@@ -316,6 +319,15 @@ func _target_for(ability: AbilityData, cell: Vector2i) -> Character:
 			return target
 	return null
 
+## Steps the fighter would walk before using `ability` on `target`, 0 when it reaches already
+func _walk_steps(ability: AbilityData, target: Character) -> int:
+	var combat := _live_combat()
+	if combat == null or not combat.has_method(&"approach_cell"):
+		return 0
+	var stand: Variant = combat.approach_cell(ability, target)
+	if not (stand is Vector2i):
+		return 0
+	return combat.reachable_cells().get(stand, 0)
 
 func _is_player_turn() -> bool:
 	var combat := _live_combat()
@@ -358,7 +370,7 @@ func _on_cell_selected(cell: Vector2i) -> void:
 		_hover_info = {}
 		_refresh_hover()
 		return
-	if combat.use_ability(armed, target):
+	if combat.walk_and_use(armed, target):
 		_ability_bar.disarm()
 	_on_combat_state_changed()
 
@@ -543,6 +555,9 @@ func _armed_hover_readout(armed: AbilityData, cell: Vector2i) -> Array:
 		return ["%s: unavailable" % ability_name, &"Unavailable"]
 	var target := _target_for(armed, cell)
 	if target != null:
+		var walk := _walk_steps(armed, target)
+		if walk > 0:
+			return ["%s -> %s (walk %d)" % [ability_name, _character_label(target), walk], &"TooltipName"]
 		return ["%s -> %s" % [ability_name, _character_label(target)], &"TooltipName"]
 	var occupant := occupant_of(cell)
 	if occupant != null:

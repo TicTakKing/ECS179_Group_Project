@@ -243,6 +243,10 @@ func _refresh_attack_layer() -> void:
 	else:
 		for fighter: Character in fighters.targets_for(ability):
 			targets.append(fighter.cell)
+		if fighters.has_method(&"approach_targets_for"):
+			for fighter: Character in fighters.approach_targets_for(ability):
+				targets.append(fighter.cell)
+				
 	overlay.show_cells(LAYER_ATTACK, targets, COLOR_ATTACK, PRIORITY_ATTACK)
 
 
@@ -307,11 +311,27 @@ func _refresh_hover_layers() -> void:
 		var color := COLOR_HOVER_OTHER
 		if armed and overlay.layer_cells(LAYER_ATTACK).has(hovered):
 			color = COLOR_HOVER_ATTACK
+			_show_approach_path(_hud.armed_ability(), hovered)
 		overlay.show_cells(
 			LAYER_HOVER, [hovered] as Array[Vector2i], color, PRIORITY_HOVER
 		)
 	overlay.rebuild()
 
+## Draws the walk to where an armed melee attack on whoever stands on `cell` would be made from
+func _show_approach_path(ability: AbilityData, cell: Vector2i) -> void:
+	if not fighters.has_method(&"approach_targets_for"):
+		return
+	var actor := fighters.current_actor as Character
+	for target: Character in fighters.approach_targets_for(ability):
+		if target.cell != cell:
+			continue
+		var stand: Variant = fighters.approach_cell(ability, target)
+		if stand is Vector2i:
+			var path := Pathfinder.find_path(actor.cell, stand, _cells_of_others(actor))
+			if path.size() > 1:
+				path.remove_at(0)
+				overlay.show_cells(LAYER_PATH, path, COLOR_PATH, PRIORITY_PATH)
+		return
 
 func _is_player_turn() -> bool:
 	if not GameManager.is_state(GameManager.State.COMBAT):
