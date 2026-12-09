@@ -260,6 +260,11 @@ func run() -> void:
 	_click(input, Vector2i(5, 0))
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "defeated Vella can no longer open dialogue")
 
+	# This fight closes the party up around (4, 1), which can put a member beside the idle hostile
+	# on (6, 1). Since #221 that member pulls it in once the first turn ends, if the enemy goes first.
+	# These checks need it left idle for the second fight, so sight is off until then
+	var hold_sight := func(_actor: Node) -> void: world_entities.aggro_range = 0
+	EventBus.turn_started.connect(hold_sight, CONNECT_ONE_SHOT)
 	_click(input, hero.cell)
 	_click(input, Vector2i(4, 1))
 	await mover.move_finished
@@ -324,6 +329,7 @@ func run() -> void:
 		and guidance._instructions.text.contains("Move onto Exit to Floor 2"),
 		"the first regular victory retires the arrows and keeps the exit tile and prompt")
 
+	world_entities.aggro_range = 1
 	_click(input, hero.cell)
 	# Beside the hostile, not onto it: #184 stands it on its own cell.
 	_click(input, Vector2i(5, 1))
