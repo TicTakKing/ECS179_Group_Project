@@ -22,7 +22,7 @@
 [ext_resource type="Resource" path="res://combat/feats/tactician.tres" id="49_tactician"]
 [ext_resource type="Resource" path="res://combat/abilities/savage_attack.tres" id="50_savage_attack"]
 [ext_resource type="Resource" path="res://combat/feats/stunner.tres" id="60_stunner"]
-[ext_resource type="Resource" path="res://combat/feats/scavenger.tres" id="61_scavenger"]
+[ext_resource type="Resource" uid="uid://cpmimoyiicggu" path="res://combat/feats/scavenger.tres" id="61_scavenger"]
 [ext_resource type="Resource" path="res://combat/feats/ace.tres" id="62_ace"]
 
 [sub_resource type="Resource" id="Unlockable_shield_bash"]

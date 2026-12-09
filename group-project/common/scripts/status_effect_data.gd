@@ -19,11 +19,26 @@ extends Resource
 @export var stacks := false
 ## A hit that would knock the carrier out leaves them on 1 HP instead: Saving Grace
 @export var prevents_knockout := false
+## Colour of the name that pops up over the carrier when this lands. Leave it see-through
+## (the default) and the pop-up falls back to red for harmful statuses, green for helpful ones
+@export var color := Color(0, 0, 0, 0)
 
 
 ## Bad for whoever carries it, for Cleanse
 func is_harmful() -> bool:
 	return hp_per_turn < 0 or armor_delta < 0 or damage_delta < 0 or move_delta < 0 or skip_turn
+
+
+## The colour the status pop-up is drawn in: `color` if one was picked, else red or green
+func popup_color() -> Color:
+	if color.a > 0.0:
+		return color
+	return UiDesign.DANGER if is_harmful() else UiDesign.GOOD
+
+
+## The name a player reads, falling back to the id for a status nobody named
+func shown_name() -> String:
+	return display_name if not display_name.is_empty() else String(id).capitalize()
 
 
 ## For tooltips, like "Slow: -2 move, 2 turns"

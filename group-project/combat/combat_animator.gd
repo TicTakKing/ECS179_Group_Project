@@ -520,15 +520,16 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 
 func _present_impacts(impacts: Array[Dictionary]) -> void:
 	for impact in impacts:
-		var delta: int = impact["delta"]
-		if delta == 0:
+		# A flag rather than zeroing delta, so an impact that changed no HP (Hunter's Mark,
+		# Hold Person, a heal at full HP) is still presented once and its held statuses show
+		if impact.get("presented", false):
 			continue
-		impact["delta"] = 0
+		impact["presented"] = true
 		if not is_instance_valid(impact["target"]):
 			continue
 		var target := impact["target"] as Character
 		if _is_valid_actor(target):
-			target.ability_impact_presented.emit(delta, impact["lethal"])
+			target.ability_impact_presented.emit(impact["delta"], impact["lethal"])
 
 
 func _play_visual_ability(

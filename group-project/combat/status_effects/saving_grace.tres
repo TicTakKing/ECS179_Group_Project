@@ -6,5 +6,6 @@
 script = ExtResource("1_status")
 id = &"saving_grace"
 display_name = "Saving Grace"
+color = Color(1, 0.957, 0.761, 1)
 duration_turns = 10
 prevents_knockout = true

@@ -10,7 +10,7 @@ extends Node3D
 signal hp_changed(current_hp: int, max_hp: int)
 signal knocked_out
 signal ability_impact_presented(hp_delta: int, lethal: bool)
-
+signal status_applied(effect: StatusEffectData)
 
 var data: PartyMemberData
 ## Set by the combat animator during an ability. Direct damage and healing leave it unset.
@@ -126,7 +126,8 @@ func apply_status(effect: StatusEffectData) -> void:
 	if not effect.stacks:
 		for existing: StatusEffectData in status_effects:
 			if existing.id == effect.id:
-				existing.duration_turns = maxi(existing.duration_turns, effect.duration_turns)
+				existing.duration_turns = (existing.duration_turns / 2) + effect.duration_turns
+				status_applied.emit(effect)
 				return
 	# Copy so counting down duration doesn't change the shared resource.
 	status_effects.append(effect.duplicate())
@@ -134,7 +135,7 @@ func apply_status(effect: StatusEffectData) -> void:
 		moves_left = maxi(0, moves_left + effect.move_delta)
 		turn_moves = maxi(0, turn_moves + effect.move_delta)
 	print("[Character] %s gained status %s" % [name, String(effect.id)])
-
+	status_applied.emit(effect)
 
 ## Called once at the end of this character's turn.
 func tick_status_effects() -> void:
