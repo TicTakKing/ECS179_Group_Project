@@ -17,6 +17,7 @@ class Option:
 ## foes and allies may hold knocked out fighters and the actor itself, which are skipped
 ## paths is the Pathfinder autoload or a stand-in, passed in so tests can route on their own grid
 ## rng picks among profile.top_choices, so a seeded one gives repeatable fights
+## bystanders are cells no fighter may cross or stand on, the NPCs and idle hostiles around an in-place fight
 static func plan_turn(
 	actor: Character,
 	foes: Array[Character],
@@ -24,10 +25,11 @@ static func plan_turn(
 	profile: AIProfile,
 	rng: RandomNumberGenerator,
 	paths,
+	bystanders: Dictionary[Vector2i, bool] = {},
 ) -> AITurn:
 	var living_foes := _living(foes, actor)
 	var living_allies := _living(allies, actor)
-	var blocked := blocked_for(actor, foes, allies)
+	var blocked := blocked_for(actor, foes, allies, bystanders)
 	var reach: Dictionary[Vector2i, int] = paths.reachable(actor.cell, actor.moves_left, blocked)
 	var actions := _options(actor, false, living_foes, living_allies, profile)
 	var bonuses := _options(actor, true, living_foes, living_allies, profile)
@@ -62,13 +64,14 @@ static func plan_turn(
 	return turns[rng.randi_range(0, mini(profile.top_choices, turns.size()) - 1)]
 
 
-## Cells of every living fighter but actor, which it can't walk through or stop on
+## Cells of every living fighter but actor, plus any bystanders, which it can't walk through or stop on
 static func blocked_for(
 	actor: Character,
 	foes: Array[Character],
 	allies: Array[Character],
+	bystanders: Dictionary[Vector2i, bool] = {},
 ) -> Dictionary[Vector2i, bool]:
-	var blocked: Dictionary[Vector2i, bool] = {}
+	var blocked: Dictionary[Vector2i, bool] = bystanders.duplicate()
 	for fighter in _living(foes, actor) + _living(allies, actor):
 		blocked[fighter.cell] = true
 	return blocked
