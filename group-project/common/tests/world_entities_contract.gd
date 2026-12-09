@@ -469,6 +469,91 @@ func run() -> void:
 	combat._finish(true)
 	await get_tree().process_frame
 
+	# A two-fighter pack at a dead end keeps the cell beside its marker for its second fighter, rather
+	# than an ally spreading onto it and sending the fight to the arena.
+	var dead_end := DungeonData.new()
+	dead_end.seed_value = 3
+	for x in range(4, 10):
+		dead_end.walkable_cells.append(Vector2i(x, 0))
+	dead_end.player_spawn = Vector2i(6, 0)
+	dead_end.encounter_cells = [Vector2i(9, 0)]
+	GameManager.load_dungeon(dead_end)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	(party_follow.followers[0] as ExplorationCharacter).cell = Vector2i(5, 0)
+	(party_follow.followers[1] as ExplorationCharacter).cell = Vector2i(4, 0)
+	party_follow.reset_after_combat()
+	var dead_end_body := world_entities._encounters[Vector2i(9, 0)] as ExplorationCharacter
+	var dead_end_group: Array = []
+	for record in world_entities._hostiles:
+		if record.get("body") == dead_end_body:
+			record["spec"] = EncounterData.spitter_pack()
+			dead_end_group.append(record)
+	var dead_end_fight: Dictionary = world_entities._group_payload(dead_end_group)
+	var dead_end_party: Array = dead_end_fight.get("party_cells", [])
+	var dead_end_enemies: Array[Vector2i] = []
+	for spec: Dictionary in dead_end_fight.get("enemies", []):
+		dead_end_enemies.append(spec.get("cell", Vector2i(-1, -1)))
+	_expect(EncounterData.payload_in_place(dead_end_fight)
+		and dead_end_party.size() == PartyManager.members.size()
+		and dead_end_party[0] == hero.cell
+		and dead_end_enemies == [Vector2i(9, 0), Vector2i(8, 0)]
+		and not dead_end_party.has(Vector2i(8, 0)),
+		"a dead-end pack keeps its spill cell, so a spread-out party still fights in place")
+
+	# The hero plugs the dead end: the pack's second fighter has nowhere on its own side of the
+	# party, so it sits the fight out instead of the fight moving to the arena.
+	dead_end.player_spawn = Vector2i(8, 0)
+	GameManager.load_dungeon(dead_end)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	(party_follow.followers[0] as ExplorationCharacter).cell = Vector2i(7, 0)
+	(party_follow.followers[1] as ExplorationCharacter).cell = Vector2i(6, 0)
+	party_follow.reset_after_combat()
+	var plugged_body := world_entities._encounters[Vector2i(9, 0)] as ExplorationCharacter
+	var plugged_group: Array = []
+	for record in world_entities._hostiles:
+		if record.get("body") == plugged_body:
+			record["spec"] = EncounterData.spitter_pack()
+			plugged_group.append(record)
+	var plugged_fight: Dictionary = world_entities._group_payload(plugged_group)
+	var plugged_enemies: Array = plugged_fight.get("enemies", [])
+	var plugged_party: Array = plugged_fight.get("party_cells", [])
+	_expect(EncounterData.payload_in_place(plugged_fight)
+		and plugged_enemies.size() == 1
+		and plugged_enemies[0].get("cell") == Vector2i(9, 0)
+		and plugged_party.size() == PartyManager.members.size()
+		and plugged_party[0] == hero.cell,
+		"a pack with no room for its extra fighter fights in place without it")
+
+	# A pocket too small for the party: the followers are pushed past an idle hostile to the
+	# nearest free floor, never through the pack being fought.
+	var pocket := DungeonData.new()
+	pocket.seed_value = 4
+	for x in range(2, 7):
+		pocket.walkable_cells.append(Vector2i(x, 0))
+	pocket.player_spawn = Vector2i(5, 0)
+	pocket.encounter_cells = [Vector2i(4, 0), Vector2i(6, 0)]
+	GameManager.load_dungeon(pocket)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Standing on the idle hostile and on the hero, the way a trail can leave them
+	(party_follow.followers[0] as ExplorationCharacter).cell = Vector2i(4, 0)
+	(party_follow.followers[1] as ExplorationCharacter).cell = Vector2i(5, 0)
+	party_follow.reset_after_combat()
+	var pocket_body := world_entities._encounters[Vector2i(6, 0)] as ExplorationCharacter
+	var pocket_group: Array = []
+	for record in world_entities._hostiles:
+		if record.get("body") == pocket_body:
+			record["spec"] = EncounterData.slime_default()
+			pocket_group.append(record)
+	var pocket_fight: Dictionary = world_entities._group_payload(pocket_group)
+	var pocket_party: Array = pocket_fight.get("party_cells", [])
+	_expect(EncounterData.payload_in_place(pocket_fight)
+		and pocket_party == [Vector2i(5, 0), Vector2i(3, 0), Vector2i(2, 0)]
+		and (pocket_fight.get("enemies", []) as Array).size() == 1,
+		"a party with no room around the leader is pushed along the floor instead of into the arena")
+
 	combat.turn_finished.connect(main._on_combat_turn_finished)
 	await _check_round_join(main, world_entities, tiles, input, mover, hero, combat)
 	await _check_round_join_boss(main, world_entities, tiles, input, mover, hero, combat)

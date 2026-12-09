@@ -30,6 +30,9 @@ const JOIN_OVERLAY_COLOR := Color(0.92, 0.34, 0.30, 0.32)
 ## Coyote time: once a hostile spots the leader, the fight waits this many more leader steps, so a party
 ## standing in a doorway can walk into the room first. 0 starts the fight on the spotting step.
 @export var aggro_grace_steps: int = 2
+## How far past monsters and NPCs a pack's extra fighter may start when nothing it can walk to from
+## its marker is free. One with no cell even then sits the fight out.
+@export var spawn_reach: int = 4
 
 var _dialogue: Node
 var _world_grid: GridModel
@@ -954,33 +957,134 @@ func _group_payload(group: Array) -> Dictionary:
 	for hostile in _hostiles:
 		if not group.has(hostile):
 			blocked.append(hostile["cell"])
-	var closed_blocked: Dictionary[Vector2i, bool] = {}
-	for cell in blocked + anchors:
-		closed_blocked[cell] = true
-	var party_cells := _party_combat_cells(path_grid, closed_blocked)
-	# Tiny authored fixtures or a roster without matching exploration bodies can
-	# still play the encounter in the arena.
-	if party_cells.size() != PartyManager.members.size() or not _valid_party_cells(party_cells, blocked, anchors):
+	# The pack's extra fighters claim their cells first, so a spread-out ally can't stand on the only
+	# cell next to a marker and seal it in. Party-first is the fallback for a cramped hallway or room:
+	# it pushes whoever has no room further along the floor, and leaves out an extra fighter that
+	# still has nowhere to stand, rather than moving the whole fight off the dungeon.
+	var placed := _place_fight(path_grid, blocked, anchors, true)
+	if placed.is_empty():
+		placed = _place_fight(path_grid, blocked, anchors, false)
+	# Only a roster without matching exploration bodies, or a floor with fewer free cells
+	# than the party, still plays the encounter in the arena.
+	if placed.is_empty():
 		return payload
-	var taken: Dictionary[Vector2i, bool] = {}
-	for cell in blocked + party_cells + anchors:
-		taken[cell] = true
+	var spawns: Array = placed[1]
+	var kept: Array[Dictionary] = []
 	var enemy_cells: Array[Vector2i] = []
-	for anchor in anchors:
-		var cell: Vector2i = anchor
-		if enemy_cells.has(anchor):
-			var nearby := path_grid.steps_from([anchor], taken)
-			nearby.erase(anchor)
-			if nearby.is_empty():
-				return payload
-			cell = nearby.keys()[0]
+	for index in spawns.size():
+		if spawns[index] != null:
+			kept.append(payload["enemies"][index])
+			enemy_cells.append(spawns[index])
+	payload["enemies"] = kept
+	return EncounterData.with_cells(payload, placed[0], enemy_cells, blocked)
+
+
+## `[party_cells, spawns]` for one placement order, or empty when the party can't all stand.
+## `spawns` lines up with `anchors`, null for an extra fighter left out of the fight. The
+## enemies-first order is strict: it gives up rather than push or leave out anybody.
+func _place_fight(paths: PathGrid, blocked: Array[Vector2i], anchors: Array[Vector2i], enemies_first: bool) -> Array:
+	var taken: Dictionary[Vector2i, bool] = {}
+	for cell in blocked + anchors:
 		taken[cell] = true
-		enemy_cells.append(cell)
-	return EncounterData.with_cells(payload, party_cells, enemy_cells, blocked)
+	# Each marker's first fighter stands on the marker itself
+	var spawns: Array = []
+	for anchor in anchors:
+		spawns.append(null if spawns.has(anchor) else anchor)
+	if enemies_first:
+		var hero_cell := leader().cell
+		taken[hero_cell] = true
+		_spill_extras(paths, anchors, spawns, taken, -1)
+		taken.erase(hero_cell)
+		if spawns.has(null):
+			return []
+	var party_cells := _party_combat_cells(paths, taken)
+	if party_cells.size() != PartyManager.members.size():
+		return []
+	var enemy_side: Dictionary[Vector2i, bool] = {}
+	for cell in spawns:
+		if cell != null:
+			enemy_side[cell] = true
+	if not _settle_party(paths, party_cells, taken, enemy_side, not enemies_first):
+		return []
+	if not enemies_first:
+		var party_side: Dictionary[Vector2i, bool] = {}
+		for cell in party_cells:
+			party_side[cell] = true
+		_spill_extras(paths, anchors, spawns, taken, spawn_reach, party_side)
+	return [party_cells, spawns]
+
+
+## Gives each extra fighter still without a cell the nearest free cell it can walk to from its marker.
+## With `reach` >= 0 it then looks past monsters and NPCs in the way, up to `reach` steps out, but
+## never past `party_side`, so nobody starts behind the party. Claims what it hands out in `taken`.
+func _spill_extras(
+	paths: PathGrid, anchors: Array[Vector2i], spawns: Array, taken: Dictionary[Vector2i, bool],
+	reach: int, party_side: Dictionary[Vector2i, bool] = {},
+) -> void:
+	for index in anchors.size():
+		if spawns[index] != null:
+			continue
+		var anchor := anchors[index]
+		var nearby := paths.steps_from([anchor], taken)
+		nearby.erase(anchor)
+		var cell: Variant = null
+		if not nearby.is_empty():
+			cell = nearby.keys()[0]
+		elif reach >= 0:
+			cell = _nearest_free_cell(paths, anchor, taken, party_side, reach)
+		if cell != null:
+			taken[cell] = true
+			spawns[index] = cell
+
+
+## Claims a cell in `taken` for each party member, the leader's first. With `may_move`, a member whose
+## cell is taken, doubled up or not floor moves to the nearest free cell from the leader: first without
+## passing the enemies, then past them as a last resort. False when someone is left without a cell.
+func _settle_party(
+	paths: PathGrid, cells: Array[Vector2i], taken: Dictionary[Vector2i, bool],
+	enemy_side: Dictionary[Vector2i, bool], may_move: bool,
+) -> bool:
+	var order: Array[int] = []
+	for index in cells.size():
+		if _party_body(PartyManager.members[index].id) == leader():
+			order.push_front(index)
+		else:
+			order.append(index)
+	var anywhere: Dictionary[Vector2i, bool] = {}
+	for index in order:
+		var cell := cells[index]
+		if taken.has(cell) or not tiles.model.is_walkable(cell):
+			if not may_move:
+				return false
+			var free: Variant = _nearest_free_cell(paths, leader().cell, taken, enemy_side)
+			if free == null:
+				free = _nearest_free_cell(paths, leader().cell, taken, anywhere)
+			if free == null:
+				return false
+			cell = free
+			cells[index] = cell
+		taken[cell] = true
+	return true
+
+
+## The free floor cell nearest `from`, walking past anyone in the way except `walls`, never through
+## a real wall. Null when there is none within `reach` steps (any distance when negative).
+func _nearest_free_cell(
+	paths: PathGrid, from: Vector2i, taken: Dictionary[Vector2i, bool],
+	walls: Dictionary[Vector2i, bool], reach: int = -1,
+) -> Variant:
+	var steps := paths.steps_from([from], walls)
+	# The flood fills nearest first
+	for cell: Vector2i in steps:
+		if reach >= 0 and steps[cell] > reach:
+			break
+		if not taken.has(cell):
+			return cell
+	return null
 
 
 ## A cell for each party member, in `PartyManager` order, which is how the fight reads them.
-## The line closes up on the leader, whoever that is, since their step started the fight.
+## The line spreads out around the leader, whoever that is, since their step started the fight.
 ## Shorter than the roster when a member has no exploration body.
 func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
 	var bodies: Array[ExplorationCharacter] = []
@@ -1000,7 +1104,7 @@ func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -
 		other_cells.append(body.cell)
 	var closed := PartyFollow.spread_cells(leader().cell, other_cells, paths, blocked)
 	for index in bodies.size():
-		# close_up_cells answers with the leader first, then the others as they were given
+		# spread_cells answers with the leader first, then the others as they were given
 		result[index] = closed[others.find(bodies[index]) + 1]
 	return result
 
@@ -1013,15 +1117,6 @@ func _party_body(id: StringName) -> ExplorationCharacter:
 		if is_instance_valid(unit) and unit.get_meta(&"npc_id", &"") == id:
 			return unit as ExplorationCharacter
 	return null
-
-
-func _valid_party_cells(cells: Array[Vector2i], blocked: Array[Vector2i], anchors: Array[Vector2i]) -> bool:
-	var seen: Dictionary[Vector2i, bool] = {}
-	for cell in cells:
-		if seen.has(cell) or blocked.has(cell) or anchors.has(cell) or not tiles.model.is_walkable(cell):
-			return false
-		seen[cell] = true
-	return true
 
 
 func _on_dialogue_finished(outcome: StringName) -> void:
