@@ -12,12 +12,16 @@ const PANEL_BOX := Rect2(32, 48, 48, 48)
 ## Rounded corners stay intact; only the middle stretches.
 const NINE_MARGIN := 8
 const MAIN_MENU_SCRIM_ALPHA := 0.24
+## The least room kept between the pause title and whatever sits above or below it
+const TITLE_GAP := 8.0
 
 @onready var _main_menu: Control = $MainMenu
 @onready var _sky_viewport: SubViewport = $MainMenu/Sky/SkyViewport
 @onready var _sky_camera: Camera3D = $MainMenu/Sky/SkyViewport/SkyCamera
 @onready var _pause: Control = $PauseMenu
 @onready var _pause_party: PartyPanel = $PauseMenu/PartyPanel
+@onready var _pause_title: Label = $PauseMenu/Title
+@onready var _pause_buttons: Control = $PauseMenu/Buttons
 @onready var _game_over: Control = $GameOverMenu
 @onready var _victory: Control = $VictoryMenu
 @onready var _start_button: Button = $MainMenu/Box/VBox/Start
@@ -31,6 +35,8 @@ const MAIN_MENU_SCRIM_ALPHA := 0.24
 var _input: InputController = null
 var _dungeon_loader: DungeonLoader
 var _start_pending := false
+## The title's place in menus.tscn. It only ever moves up from here
+var _title_home_top := 0.0
 
 
 func _ready() -> void:
@@ -38,6 +44,8 @@ func _ready() -> void:
 	theme = _build_theme()
 	_dress_main_menu()
 	_link_focus_rings()
+	_title_home_top = _pause_title.offset_top
+	_pause_party.card_top_changed.connect(_on_party_card_top_changed)
 	EventBus.state_changed.connect(_show_for)
 	_start_button.pressed.connect(_start_game)
 	_settings_button.pressed.connect(_open_settings)
@@ -190,6 +198,17 @@ func _on_pause_pressed() -> void:
 		GameManager.resume_from_pause()
 	elif GameManager.can_change_to(GameManager.State.PAUSE):
 		GameManager.request_pause()
+
+
+## Lifts "Game Paused" when a tall party card rises under it, so they never overlap.
+## It never goes below its place in the scene, or up into the button row
+func _on_party_card_top_changed(card_top: float) -> void:
+	var height := _pause_title.offset_bottom - _pause_title.offset_top
+	var lowest_bottom := card_top - TITLE_GAP
+	var top := minf(_title_home_top, lowest_bottom - height)
+	top = maxf(top, _pause_buttons.get_rect().end.y + TITLE_GAP)
+	_pause_title.offset_top = top
+	_pause_title.offset_bottom = top + height
 
 
 ## Cancel backs out of the settings box or the pause screen. Escape never reaches it -- the
