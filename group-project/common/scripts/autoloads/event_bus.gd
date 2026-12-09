@@ -26,6 +26,8 @@ signal boss_encounter_started(encounter_data: Dictionary)
 signal action_chosen(actor_id: StringName, command_description: String)
 ## Combat: a fighter (Character) starts its turn. UI: highlight it; if is_player_side, show actions.
 signal turn_started(actor: Node)
+## Combat: a stunned fighter's turn passed without it acting
+signal turn_skipped(actor: Node)
 ## Combat: anything the combat UI shows changed (a move, an ability, an undo, a turn ending). Re-read CombatManager.
 signal combat_state_changed()
 ## Combat: actor walked path, path[0] being the cell it left, so presentation can replay each step

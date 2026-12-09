@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="AbilityData" format=3]
 
 [ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_spit"]
+[ext_resource type="Resource" path="res://combat/status_effects/poison_light.tres" id="2_status"]
 
 [resource]
 script = ExtResource("1_spit")
@@ -10,3 +11,5 @@ min_range = 2
 max_range = 6
 needs_clear_line = true
 stat = 2
+status_chance = 50
+status = ExtResource("2_status")

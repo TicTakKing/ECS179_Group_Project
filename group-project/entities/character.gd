@@ -46,6 +46,8 @@ var initiative: int = 0
 var has_action: bool = false
 var has_bonus_action: bool = false
 var moves_left: int = 0
+## Moves this turn started with, plus any granted since, so steps_walked() can tell how far it's gone
+var turn_moves: int = 0
 ## The attached scene that draws and animates this fighter.
 var visuals: CharacterVisuals
 
@@ -117,12 +119,20 @@ func face(direction: Vector2i) -> void:
 func apply_status(effect: StatusEffectData) -> void:
 	if effect == null:
 		return
+	if not effect.stacks:
+		for existing: StatusEffectData in status_effects:
+			if existing.id == effect.id:
+				existing.duration_turns = maxi(existing.duration_turns, effect.duration_turns)
+				return
 	# Copy so counting down duration doesn't change the shared resource.
 	status_effects.append(effect.duplicate())
+	if effect.move_delta != 0:
+		moves_left = maxi(0, moves_left + effect.move_delta)
+		turn_moves = maxi(0, turn_moves + effect.move_delta)
 	print("[Character] %s gained status %s" % [name, String(effect.id)])
 
 
-## Called once at the start of this character's turn.
+## Called once at the end of this character's turn.
 func tick_status_effects() -> void:
 	for effect in status_effects:
 		if effect.hp_per_turn < 0:
@@ -131,6 +141,33 @@ func tick_status_effects() -> void:
 			heal(effect.hp_per_turn)
 		effect.duration_turns -= 1
 	status_effects = status_effects.filter(func(e): return e.duration_turns > 0)
+
+
+## The sum of one StatusEffectData field over every effect on this fighter
+func status_total(field: StringName) -> int:
+	var total := 0
+	for effect: StatusEffectData in status_effects:
+		total += int(effect.get(field))
+	return total
+
+
+func has_status(id: StringName) -> bool:
+	return status_effects.any(func(e: StatusEffectData) -> bool: return e.id == id)
+
+
+func is_stunned() -> bool:
+	return status_effects.any(func(e: StatusEffectData) -> bool: return e.skip_turn)
+
+
+## Damage a hit of raw would do to this fighter, after armor and any armor effects
+## The AI scores with this too, so it sees Shield and Marked
+func damage_from(raw: int) -> int:
+	return data.stats.damage_taken(raw, status_total(&"armor_delta"))
+
+
+## Steps taken this turn. Undoing a move puts moves_left back, so this follows along
+func steps_walked() -> int:
+	return turn_moves - moves_left
 
 
 
@@ -153,7 +190,7 @@ func take_hit(raw: int) -> int:
 	if data == null:
 		push_error("Character.take_hit: call setup() first")
 		return 0
-	var dealt := data.stats.damage_taken(raw)
+	var dealt := damage_from(raw)
 	apply_damage(dealt)
 	return dealt
 
@@ -182,7 +219,8 @@ func take_form(form: CharacterStats) -> void:
 func start_turn() -> void:
 	has_action = true
 	has_bonus_action = true
-	moves_left = data.move_range
+	moves_left = maxi(0, data.move_range + status_total(&"move_delta"))
+	turn_moves = moves_left
 
 
 func can_pay(cost: AbilityData.Cost) -> bool:

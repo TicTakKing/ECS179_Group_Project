@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="AbilityData" format=3]
 
 [ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_hex"]
+[ext_resource type="Resource" path="res://combat/status_effects/bane.tres" id="2_status"]
 
 [resource]
 script = ExtResource("1_hex")
@@ -9,3 +10,4 @@ display_name = "Hex"
 max_range = 5
 needs_clear_line = true
 stat = 3
+status = ExtResource("2_status")

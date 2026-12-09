@@ -1,8 +1,41 @@
 class_name StatusEffectData
 extends Resource
-## Stub status effect (poison, buff, …). Apply hooks come with CombatManager v1.
+## A timed effect on one fighter: HP each turn, armor, damage, movement or a lost turn.
+## Lasts through duration_turns of its carrier's turns, counted down at the end of each.
 
 @export var id: StringName = &""
 @export var display_name: String = ""
 @export var duration_turns: int = 1
 @export var hp_per_turn: int = 0
+## Added to the carrier's armor: Shield +2, Marked −2
+@export var armor_delta := 0
+## Added to each hit the carrier deals: Bless +1, Bane −1
+@export var damage_delta := 0
+## Added to the carrier's moves each turn: Slow −2, Haste +2, Rooted −99
+@export var move_delta := 0
+## The carrier loses its turns while this lasts: Stun
+@export var skip_turn := false
+## Reapplying refreshes the duration unless this is true
+@export var stacks := false
+
+
+## Bad for whoever carries it, for Cleanse
+func is_harmful() -> bool:
+	return hp_per_turn < 0 or armor_delta < 0 or damage_delta < 0 or move_delta < 0 or skip_turn
+
+
+## For tooltips, like "Slow: -2 move, 2 turns"
+func summary() -> String:
+	var parts: PackedStringArray = []
+	if hp_per_turn != 0:
+		parts.append("%+d HP/turn" % hp_per_turn)
+	if armor_delta != 0:
+		parts.append("%+d armor" % armor_delta)
+	if damage_delta != 0:
+		parts.append("%+d damage" % damage_delta)
+	if move_delta != 0:
+		parts.append("no movement" if move_delta <= -20 else "%+d move" % move_delta)
+	if skip_turn:
+		parts.append("loses a turn")
+	parts.append("%d turn%s" % [duration_turns, "" if duration_turns == 1 else "s"])
+	return "%s: %s" % [display_name, ", ".join(parts)]

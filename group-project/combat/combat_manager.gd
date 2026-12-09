@@ -119,8 +119,9 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		_manual_turn_used_all_budgets = false
 		_move_history.clear()
 		actor.start_turn()
-		actor.tick_status_effects()
-		if not actor.is_knocked_out():
+		if actor.is_stunned() and not actor.is_knocked_out():
+			EventBus.turn_skipped.emit(actor)
+		elif not actor.is_knocked_out():
 			var manual_turn := actor.is_player_side and not auto_play_party
 			_manual_turn_waiting = manual_turn
 			EventBus.turn_started.emit(actor)
@@ -134,6 +135,8 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 				await _animations_played(battle)
 		if not _running or battle != _battle_id:
 			return
+		# After the turn, so a 1-turn Stun skips exactly one turn and Bless 3 covers 3 attacks
+		actor.tick_status_effects()
 		_done_this_round[actor] = true
 		current_actor = null
 		# The next turn waits for this one to finish playing, or its damage would show before the swings ahead of it
@@ -219,7 +222,8 @@ func use_ability(ability: AbilityData, target: Character) -> bool:
 func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
 	if not can_target_cell(ability, cell):
 		return false
-	var command := AbilityCommandScript.new(current_actor, null, ability, cell, _candidates(ability))
+	# Everyone, so `affects` decides who an area catches, allies included
+	var command := AbilityCommandScript.new(current_actor, null, ability, cell, _all_combatants())
 	if not _run_player_command(command):
 		return false
 	_move_history.clear()

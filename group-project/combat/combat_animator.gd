@@ -444,8 +444,10 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 
 	# A heal is not a swing, and nothing in the shipped visuals has a cast animation. Playing
 	# `attack` or `bigattack` at an ally reads as hitting them, so a heal lands with no animation
-	# of its own and HitFeedback's green number is the feedback.
-	if ability != null and ability.effect == AbilityData.Effect.HEAL:
+	# of its own and HitFeedback's green number is the feedback. A status-only ability that isn't
+	# aimed at an enemy (Bless, Shield of Faith, Brace) is a cast too, so it lands the same way.
+	if ability != null and (ability.effect == AbilityData.Effect.HEAL or (
+			ability.effect == AbilityData.Effect.NONE and ability.target != AbilityData.Target.ENEMY)):
 		land_hit.call()
 		return
 
@@ -692,7 +694,8 @@ func _set_idle_if_alive(actor: Node) -> void:
 			character.visuals.play(&"idle")
 
 
-## Only damage reaches here, so "big" is an area or bonus-action attack, which is Fireball today.
+## Damage reaches here, plus status-only abilities aimed at an enemy (Hunter's Mark, Hold Person),
+## so "big" is an area or non-action attack: Fireball, Charge, Cleave, Volley, Hunter's Mark.
 func _pick_ability_anim(visuals: CharacterVisuals, ability: AbilityData) -> StringName:
 	if ability != null and (ability.cost != AbilityData.Cost.ACTION or ability.area_radius > 0):
 		if not visuals.find(&"bigattack", visuals.facing).is_empty():

@@ -5,7 +5,7 @@ extends Button
 ## checks `use_ability()` itself makes.
 ##
 ## The face stays static: a name and a pip row. Every figure -- dice, range, cost, uses,
-## accuracy -- is in the tooltip, which keeps the 640x480 layout off text length and the
+## status -- is in the tooltip, which keeps the 640x480 layout off text length and the
 ## frame art off number plates.
 
 ## The ability this button arms. Armed, not fired: the target comes from the grid.

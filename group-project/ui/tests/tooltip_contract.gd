@@ -113,8 +113,8 @@ func _check_figures() -> void:
 
 	var fireball := TooltipText.for_ability(FIREBALL, mage).figures_text()
 	_expect(
-		fireball.contains("Area  %d cells around" % FIREBALL.area_radius),
-		"an area ability says how far the splash reaches"
+		fireball.contains("Area  square, %d cell, enemies" % FIREBALL.area_radius),
+		"an area ability says its shape, how far the splash reaches and who it catches"
 	)
 	_expect(fireball.contains("Cost  Action + bonus action"), "an ability that takes the whole turn says so")
 	var potion := TooltipText.for_ability(POTION, _actor(ARCHER)).figures_text()

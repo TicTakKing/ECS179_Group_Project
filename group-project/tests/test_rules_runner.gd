@@ -135,8 +135,6 @@ func _test_ability_rules() -> void:
 	_check(FIREBALL.target == AbilityData.Target.CELL and FIREBALL.area_radius == 1, "Fireball aims at a tile and hits the 3x3 around it")
 	_check(POTION.cost == AbilityData.Cost.BONUS_ACTION and POTION.effect == AbilityData.Effect.HEAL, "Potion is a bonus-action heal")
 	_check(POTION.target == AbilityData.Target.SELF and POTION.max_range == 0, "Potion is drunk by its user")
-	for ability: AbilityData in [SWORD, BOW, ZAP, FIREBALL, POTION, SLIME_BASH]:
-		_check(ability.accuracy == 100, "%s always lands" % ability.display_name)
 
 
 func _test_averages() -> void:

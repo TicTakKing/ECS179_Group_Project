@@ -20,3 +20,5 @@ extends Resource
 @export var keep_away_weight := 0.0
 ## Picks randomly among this many best turns, 1 always takes the best
 @export_range(1, 10) var top_choices := 1
+## Score per point of status swing (HP, damage, armor, move) over the effect's turns
+@export var status_weight := 1.0

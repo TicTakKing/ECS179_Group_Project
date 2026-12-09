@@ -1021,7 +1021,8 @@ func _check_body_picking_with_nothing_armed(actor: Character, enemy: Character) 
 	var rig := get_viewport().get_camera_3d().get_parent() as CameraRig
 	var original_yaw := rig.yaw_steps
 	var moves := actor.moves_left
-	actor.moves_left = maxi(moves, 1)
+	# At least the 2 the earlier 3-step move leaves from 5, even if the Slime's Bash slowed him
+	actor.moves_left = maxi(moves, 2)
 	var clicked_through := 0
 	for yaw in range(4):
 		rig.yaw_steps = yaw

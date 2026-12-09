@@ -111,13 +111,17 @@ static func _targets(
 	allies: Array[Character],
 ) -> Array[Character]:
 	var targets: Array[Character] = []
-	if ability.effect == AbilityData.Effect.HEAL:
-		if ability.target == AbilityData.Target.SELF or ability.target == AbilityData.Target.ALLY:
+	match ability.target:
+		AbilityData.Target.SELF:
 			targets.append(actor)
-		if ability.target == AbilityData.Target.ALLY:
+		AbilityData.Target.ALLY:
+			targets.append(actor)
 			targets.append_array(allies)
-	elif ability.target == AbilityData.Target.ENEMY or ability.target == AbilityData.Target.CELL:
-		targets.append_array(foes)
+		AbilityData.Target.ENEMY:
+			targets.append_array(foes)
+		AbilityData.Target.CELL:
+			# Aimed at one fighter's cell. Ally areas (Bless, Mass Healing) aim at an ally
+			targets.append_array(allies if ability.affects == AbilityData.Affects.ALLIES else foes)
 	return targets
 
 
@@ -128,10 +132,17 @@ static func _value(actor: Character, ability: AbilityData, target: Character, hp
 	option.ability = ability
 	option.target = target
 	var max_hp := float(target.data.max_hp)
-	var hit := ability.accuracy / 100.0
+	if ability.effect == AbilityData.Effect.NONE:
+		# Nothing is rolled, so the whole value is the status
+		option.hp_after = hp
+		option.value = _status_value(actor, ability, target, profile)
+		if actor.data.uses_left.has(ability):
+			option.value -= profile.limited_use_cost
+		return option
 	var heals := ability.effect == AbilityData.Effect.HEAL
 	var lowest := ability.dice_count + actor.data.stats.modifier(ability.stat)
 	var chances := Roll.distribution(ability.dice_count, ability.dice_sides)
+	var bonus := actor.status_total(&"damage_delta")
 	var expected := 0.0
 	var knockout := 0.0
 	for i in chances.size():
@@ -139,21 +150,39 @@ static func _value(actor: Character, ability: AbilityData, target: Character, hp
 		if heals:
 			expected += chances[i] * clampf(total, 0.0, max_hp - hp)
 		else:
-			var dealt := target.data.stats.damage_taken(total)
+			# Through the target's armor effects as well as its sheet, as take_hit applies it
+			var dealt := target.damage_from(total + bonus)
 			expected += chances[i] * minf(dealt, hp)
 			if dealt >= hp:
 				knockout += chances[i]
 
 	if heals:
-		option.value = hit * expected * profile.heal_weight if hp <= max_hp * profile.heal_below else 0.0
-		option.hp_after = hp + hit * expected
+		option.value = expected * profile.heal_weight if hp <= max_hp * profile.heal_below else 0.0
+		option.hp_after = hp + expected
 	else:
-		option.value = hit * (expected * profile.damage_weight + knockout * profile.knockout_bonus)
+		option.value = expected * profile.damage_weight + knockout * profile.knockout_bonus
 		option.value += profile.focus_wounded_weight * (1.0 - hp / max_hp)
-		option.hp_after = hp - hit * expected
+		option.hp_after = hp - expected
+	option.value += _status_value(actor, ability, target, profile)
 	if actor.data.uses_left.has(ability):
 		option.value -= profile.limited_use_cost
 	return option
+
+
+## What ability's status is worth on target: harm on a foe or help on an ally, over its turns
+static func _status_value(actor: Character, ability: AbilityData, target: Character, profile: AIProfile) -> float:
+	var s := ability.status
+	if s == null or ability.status_chance <= 0:
+		return 0.0
+	if not s.stacks and target.has_status(s.id):
+		return 0.0  # reapplying only refreshes it
+	var turns := float(s.duration_turns)
+	# Positive is good for whoever carries it
+	var help := (s.hp_per_turn + s.damage_delta * 2.0 + s.armor_delta + s.move_delta * 0.5) * turns
+	if s.skip_turn:
+		help -= profile.knockout_bonus * 0.5
+	var on_foe := target.is_player_side != actor.is_player_side
+	return (-help if on_foe else help) * profile.status_weight * ability.status_chance / 100.0
 
 
 ## Value of second when it follows first, revalued on the HP first leaves behind when both share a target

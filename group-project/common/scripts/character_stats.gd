@@ -44,16 +44,14 @@ func max_hp() -> int:
 
 
 ## Share of a hit that gets through armor, falling off so each point helps less but nothing becomes immune
-func damage_multiplier() -> float:
-	return ARMOR_HALVES_AT / float(ARMOR_HALVES_AT + maxi(armor, 0))
-
+func damage_multiplier(armor_bonus := 0) -> float:
+	return ARMOR_HALVES_AT / float(ARMOR_HALVES_AT + maxi(armor + armor_bonus, 0))
 
 ## Damage this unit takes from a hit of raw, at least 1 so every landed hit counts
-func damage_taken(raw: int) -> int:
+func damage_taken(raw: int, armor_bonus := 0) -> int:
 	if raw <= 0:
 		return 0
-	return maxi(1, roundi(raw * damage_multiplier()))
-
+	return maxi(1, roundi(raw * damage_multiplier(armor_bonus)))
 
 func modifier(stat: Stat) -> int:
 	match stat:

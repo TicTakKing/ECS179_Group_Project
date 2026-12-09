@@ -23,15 +23,18 @@ static func build_turn(actor: Character, foes: Array[Character], allies: Array[C
 	var profile: AIProfile = actor.data.stats.ai_profile if actor.data.stats.ai_profile != null else _profile
 	var plan := AIController.plan_turn(actor, foes, allies, profile, _rng, Pathfinder)
 	var acted := false
+	var everyone: Array[Character] = []
+	everyone.append_array(foes)
+	everyone.append_array(allies)
 	if plan.move_to != actor.cell:
 		queue.push(MoveCommandScript.new(actor, plan.move_to, AIController.blocked_for(actor, foes, allies)))
 		acted = true
 	# The action goes first, so a bonus planned on the same target lands after it
 	if plan.action != null:
-		queue.push(AbilityCommandScript.new(actor, plan.action_target, plan.action, null, foes))
+		queue.push(AbilityCommandScript.new(actor, plan.action_target, plan.action, null, everyone))
 		acted = true
 	if plan.bonus != null:
-		queue.push(AbilityCommandScript.new(actor, plan.bonus_target, plan.bonus, null, foes))
+		queue.push(AbilityCommandScript.new(actor, plan.bonus_target, plan.bonus, null, everyone))
 		acted = true
 	if not acted:
 		queue.push(WaitCommandScript.new(actor))

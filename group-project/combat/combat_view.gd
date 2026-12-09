@@ -18,10 +18,13 @@ const LAYER_ATTACK := &"attack"
 const LAYER_PATH := &"path"
 const LAYER_HOVER := &"hover"
 const LAYER_ACTOR := &"actor"
+const LAYER_AREA := &"area"
 
 const PRIORITY_REACH := 0
 const PRIORITY_ATTACK := 10
 const PRIORITY_PATH := 20
+## Over the path, under the hovered cell itself
+const PRIORITY_AREA := 25
 const PRIORITY_HOVER := 30
 ## Over the hover layer: a hovered cell is where the player is thinking of going, and the
 ## answer to "who is acting" should not be painted over by a mouse that happens to rest on
@@ -34,6 +37,8 @@ const COLOR_REACH := Color(0.28, 0.58, 0.96, 0.30)
 ## Valid targets for the armed ability, including empty ground for area targets.
 const COLOR_ATTACK := Color(0.98, 0.37, 0.33, 0.55)
 const COLOR_HOVER_ATTACK := Color(1.0, 0.54, 0.46, 0.72)
+## Everyone an armed area would catch if it were aimed at the hovered cell
+const COLOR_AREA := Color(1.0, 0.62, 0.30, 0.40)
 ## Hovered path preview along the `Pathfinder` route.
 const COLOR_PATH := Color(0.37, 0.78, 0.52, 0.45)
 ## Hovered reachable cell: matches `UiDesign.ACCENT` so the destination stands out.
@@ -220,6 +225,7 @@ func _clear_decision_layers() -> void:
 	overlay.clear(LAYER_ATTACK)
 	overlay.clear(LAYER_PATH)
 	overlay.clear(LAYER_HOVER)
+	overlay.clear(LAYER_AREA)
 
 
 func _refresh_attack_layer() -> void:
@@ -291,9 +297,11 @@ func _refresh_hover_layers() -> void:
 	if not _is_player_turn() or _hovered_cell == null:
 		overlay.clear(LAYER_PATH)
 		overlay.clear(LAYER_HOVER)
+		overlay.clear(LAYER_AREA)
 		overlay.rebuild()
 		return
 	var hovered: Vector2i = _hovered_cell
+	overlay.clear(LAYER_AREA)
 	var armed: bool = _hud != null and _hud.armed_ability() != null
 	if not armed and _reach.has(hovered):
 		var actor := fighters.current_actor as Character
@@ -312,6 +320,11 @@ func _refresh_hover_layers() -> void:
 		if armed and overlay.layer_cells(LAYER_ATTACK).has(hovered):
 			color = COLOR_HOVER_ATTACK
 			_show_approach_path(_hud.armed_ability(), hovered)
+			var ability := _hud.armed_ability()
+			if ability.target == AbilityData.Target.CELL and ability.area_radius > 0:
+				overlay.show_cells(LAYER_AREA,
+					overlay.model.cells_in_area(hovered, ability.area_radius, ability.area_shape),
+					COLOR_AREA, PRIORITY_AREA)
 		overlay.show_cells(
 			LAYER_HOVER, [hovered] as Array[Vector2i], color, PRIORITY_HOVER
 		)

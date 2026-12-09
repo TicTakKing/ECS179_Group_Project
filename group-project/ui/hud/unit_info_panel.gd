@@ -104,7 +104,8 @@ func _resources_text() -> String:
 func _status_text() -> String:
 	var parts: PackedStringArray = []
 	for effect in _actor.status_effects:
-		parts.append("%s %d" % [String(effect.id), effect.duration_turns])
+		var title := String(effect.display_name) if effect.display_name != "" else String(effect.id).capitalize()
+		parts.append("%s %d" % [title, effect.duration_turns])
 	return "  ".join(parts)
 
 

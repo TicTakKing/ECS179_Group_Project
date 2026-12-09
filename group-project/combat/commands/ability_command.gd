@@ -56,7 +56,12 @@ func execute() -> void:
 	actor.data.spend_use(ability)
 	if ability.status:
 		for fighter in affected:
-			fighter.apply_status(ability.status)
+			if rng.randi_range(1, 100) <= ability.status_chance:
+				fighter.apply_status(ability.status)
+	if ability.cleanses:
+		for fighter in affected:
+			fighter.status_effects = fighter.status_effects.filter(
+				func(e: StatusEffectData) -> bool: return not e.is_harmful())
 	EventBus.action_chosen.emit(actor.data.id, describe())
 	if ability.target == AbilityData.Target.CELL:
 		EventBus.ability_area_used.emit(actor, center, ability, impacts)
@@ -75,26 +80,29 @@ func _aim_cell() -> Variant:
 
 
 func _area_targets(center: Vector2i) -> Array[Character]:
-	var grid := Pathfinder.get_grid()
-	var cells: Array[Vector2i] = [] if grid == null else grid.cells_in_area(
-		center, ability.area_radius, GridModel.AreaShape.SQUARE
-	)
 	var candidates := fighters
 	if candidates.is_empty() and is_instance_valid(target):
 		candidates = [target]
 	var out: Array[Character] = []
-	# Combat units are kept out of the terrain grid's occupancy registry.
 	for fighter in candidates:
 		if not is_instance_valid(fighter) or fighter.is_knocked_out() \
-				or fighter.is_player_side == actor.is_player_side:
+				or not ability.area_covers(center, fighter.cell):
 			continue
-		var offset := (fighter.cell - center).abs()
-		if cells.has(fighter.cell) or (grid == null and maxi(offset.x, offset.y) <= ability.area_radius):
-			out.append(fighter)
+		var ally := fighter.is_player_side == actor.is_player_side
+		match ability.affects:
+			AbilityData.Affects.ENEMIES:
+				if ally:
+					continue
+			AbilityData.Affects.ALLIES:
+				if not ally:
+					continue
+		out.append(fighter)
 	return out
 
 
 func _apply_to(fighter: Character) -> int:
+	if ability.effect == AbilityData.Effect.NONE:
+		return 0
 	var before := fighter.data.hp
 	# Armor shrinks hits, never heals
 	var amount: int
@@ -103,7 +111,7 @@ func _apply_to(fighter: Character) -> int:
 		# Heals cap at max HP, so report what actually came back rather than the raw roll
 		amount = fighter.data.hp - before
 	else:
-		amount = fighter.take_hit(roll.total)
+		amount = fighter.take_hit(roll.total + actor.status_total(&"damage_delta"))
 	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
 	print(
 		"[Command] ABILITY %s uses %s on %s, rolled %d for %d (hp %d→%d)"
