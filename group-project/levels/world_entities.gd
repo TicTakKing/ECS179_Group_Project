@@ -981,10 +981,11 @@ func begin_in_place_combat() -> void:
 			_combat_bystanders.append(npc)
 
 
-## Pulls idle hostiles within `join_range` (with clear sight) of any living fighter on round 2+
-## of an in-place fight. Both living and knocked-out fighters reserve space for spawns.
-func pull_round_joiners(
-	living_cells: Array[Vector2i], occupied_cells: Array[Vector2i],
+## Pulls idle hostiles into an in-place fight, checked between turns
+## A party member pulls what it can see within `aggro_range`, any living fighter what it can see within `join_range`.
+## Both living and knocked-out fighters reserve space for spawns.
+func pull_joiners(
+	living_cells: Array[Vector2i], occupied_cells: Array[Vector2i], party_cells: Array[Vector2i] = [],
 ) -> Array[Dictionary]:
 	if _combat_bodies.is_empty() or living_cells.is_empty():
 		return []
@@ -999,7 +1000,7 @@ func pull_round_joiners(
 	if idle_hostiles.is_empty():
 		return []
 	var path_grid := _sight_grid()
-	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, join_range)
+	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, join_range, party_cells, aggro_range)
 	if pulled.is_empty():
 		return []
 

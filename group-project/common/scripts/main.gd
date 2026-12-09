@@ -52,8 +52,8 @@ func _ready() -> void:
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)
-	if combat != null and combat.has_signal(&"round_started"):
-		combat.round_started.connect(_on_combat_round_started)
+	if combat != null and combat.has_signal(&"turn_finished"):
+		combat.turn_finished.connect(_on_combat_turn_finished)
 	_apply_state(GameManager.current_state)
 	print(
 		"[Main] boot OK | state=%s | party=%s"
@@ -82,11 +82,12 @@ func _on_encounter_started(encounter_data: Dictionary) -> void:
 		combat.start_battle(encounter_data)
 
 
-func _on_combat_round_started(_round_number: int) -> void:
+## Checked after every turn of an in-place fight, so an ally walking into view pulls the enemy in
+func _on_combat_turn_finished() -> void:
 	if not _encounter_in_place or _world_entities == null or combat == null or not combat.in_place:
 		return
-	var join_entries: Array = _world_entities.pull_round_joiners(
-		combat.fighter_cells(), combat.fighter_cells(true),
+	var join_entries: Array = _world_entities.pull_joiners(
+		combat.fighter_cells(), combat.fighter_cells(true), combat.party_cells(),
 	)
 	if not join_entries.is_empty():
 		combat.join(join_entries)

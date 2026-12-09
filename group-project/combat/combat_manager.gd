@@ -15,6 +15,8 @@ const ADD_REACH := 3
 
 signal _player_turn_ended
 signal round_started(round_number: int)
+## Between two turns while both sides still stand, once any adds are in, so a check that adds fighters lands where adds do
+signal turn_finished
 signal manual_turn_exhausted
 
 ## For the combat UI's initiative bar icons (Macie: done / in progress / not started).
@@ -143,6 +145,9 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			manual_turn_exhausted.emit()
 		# Between turns, so adds never arrive in the middle of someone's move
 		_call_adds()
+		# Only while both sides stand, so the blow that ends a fight never pulls a new one into it
+		if _living_count(_enemies) > 0 and _living_count(_party) > 0:
+			turn_finished.emit()
 		# After the adds, which judge the threshold on the HP the blow left, before a new form's rounding moves it
 		_take_forms()
 		await _forms_played(battle)
@@ -247,6 +252,15 @@ func can_undo_move() -> bool:
 ## Living fighters in turn order.
 func turn_order() -> Array[Character]:
 	return _queue.order()
+
+
+## Cells of the living party fighters, the hero and allies
+func party_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for fighter in _party:
+		if is_instance_valid(fighter) and not fighter.is_knocked_out():
+			cells.append(fighter.cell)
+	return cells
 
 
 ## Fighter cells in spawn order. Include knocked-out fighters when reserving spawn space.

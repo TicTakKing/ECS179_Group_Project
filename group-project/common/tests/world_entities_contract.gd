@@ -37,6 +37,9 @@ func run() -> void:
 	var dialogue := main.get_node("DialogueRunner")
 	var combat := main.get_node("Combat")
 	combat.pace_to_animations = false # This contract forces outcomes independently of animation timing.
+	# Mid-fight joins stay off until the join checks, since a follower ending a turn beside the next
+	# hostile would pull it into the one fight a check starts on purpose
+	combat.turn_finished.disconnect(main._on_combat_turn_finished)
 	mover.seconds_per_step = 0.01
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: _fights.append(payload))
 
@@ -459,6 +462,7 @@ func run() -> void:
 	combat._finish(true)
 	await get_tree().process_frame
 
+	combat.turn_finished.connect(main._on_combat_turn_finished)
 	await _check_round_join(main, world_entities, tiles, input, mover, hero, combat)
 	await _check_round_join_boss(main, world_entities, tiles, input, mover, hero, combat)
 	await _check_round_join_multi_pack_and_alerts(world_entities, tiles, input, mover, hero, combat)
@@ -512,9 +516,13 @@ func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
 		and first_enc_label.text == world_entities.ALERT_TEXT and first_enc_label.visible,
 		"resuming from pause restores the active ! alert mark")
 
+	# Joins land between turns, so the ! mark is read as the joiner arrives, before later turns outlast it
+	var second_enc_label := world_entities._labels[second_enc] as Label
 	var joined_batches: Array = []
+	var alert_on_join: Array[bool] = []
 	var on_joined := func(actors: Array) -> void:
 		joined_batches.append(actors)
+		alert_on_join.append(second_enc_label.text == world_entities.ALERT_TEXT and second_enc_label.visible)
 	EventBus.fighters_joined.connect(on_joined)
 	combat.auto_play_party = false
 	combat._party[0].cell = Vector2i(6, 1)
@@ -524,19 +532,17 @@ func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
 	_expect(combat.round_number >= 2 and joined_batches.size() == 1
 		and combat._enemies.size() == initial_enemy_count + joined_batches[0].size()
 		and not combat.blocked_cells.has(Vector2i(8, 1)),
-		"round 2 pulls the visible idle hostile into the fight and clears its blocked cell")
+		"a fighter in join range pulls the visible idle hostile into the fight and clears its blocked cell")
 	_expect(not second_enc.visible and not tiles.model.has_occupant(second_enc),
 		"joining mid-fight hides the joined exploration body and removes its world occupancy")
-	var second_enc_label := world_entities._labels[second_enc] as Label
-	_expect(second_enc_label.text == world_entities.ALERT_TEXT and second_enc_label.visible,
-		"round-2 joiner shows the ! alert mark when pulled")
+	_expect(alert_on_join == [true], "the joiner shows the ! alert mark when pulled")
 	await get_tree().create_timer(world_entities.ALERT_DURATION_SEC + 0.1).timeout
 	await get_tree().process_frame
 	_expect(second_enc_label.text == "Fight" and not second_enc_label.visible,
 		"alert mark restores Fight and hides after ALERT_DURATION_SEC")
 
 	combat._finish(false)
-	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat after round-2 join enters Game Over")
+	_expect(GameManager.is_state(GameManager.State.GAME_OVER), "defeat after a mid-fight join enters Game Over")
 	_expect(first_enc.visible and tiles.model.occupant_at(Vector2i(3, 1)) == first_enc
 		and second_enc.visible and tiles.model.occupant_at(Vector2i(8, 1)) == second_enc,
 		"defeat restores both initial and joined exploration bodies onto the world grid")
@@ -549,12 +555,15 @@ func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
 		and combat.blocked_cells.has(Vector2i(8, 1)),
 		"retry re-fights only the initial encounter and leaves the joined hostile idle on the map")
 
+	alert_on_join.clear()
+	EventBus.fighters_joined.connect(on_joined)
 	combat._party[0].cell = Vector2i(6, 1)
 	await _advance_to_round(combat, 2)
+	EventBus.fighters_joined.disconnect(on_joined)
 	_expect(combat.round_number >= 2 and combat._enemies.size() > initial_enemy_count
 		and not second_enc.visible and not tiles.model.has_occupant(second_enc)
-		and second_enc_label.text == world_entities.ALERT_TEXT and second_enc_label.visible,
-		"the idle hostile can join again on round 2 after retry and show its ! alert mark")
+		and alert_on_join == [true],
+		"the idle hostile can join again after retry and show its ! alert mark")
 
 	combat._finish(true)
 	await get_tree().process_frame
@@ -698,7 +707,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 	var living_cells: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
 	var occupied_cells := living_cells.duplicate()
 	occupied_cells.append(Vector2i(5, 0))
-	var blocked_pull: Array[Dictionary] = world_entities.pull_round_joiners(living_cells, occupied_cells)
+	var blocked_pull: Array[Dictionary] = world_entities.pull_joiners(living_cells, occupied_cells)
 	_expect(blocked_pull.is_empty()
 		and pack_body.visible
 		and tiles.model.occupant_at(Vector2i(6, 0)) == pack_body
@@ -707,7 +716,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 		and world_entities._used_enemy_ids == used_ids_before,
 		"multi-enemy round joiner leaves the pack idle when a knocked-out fighter blocks the only spill cell")
 
-	var spilled_pull: Array[Dictionary] = world_entities.pull_round_joiners(living_cells, living_cells)
+	var spilled_pull: Array[Dictionary] = world_entities.pull_joiners(living_cells, living_cells)
 	var spilled_cells: Array[Vector2i] = []
 	for entry in spilled_pull:
 		spilled_cells.append(entry["cell"])

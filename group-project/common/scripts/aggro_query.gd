@@ -33,10 +33,15 @@ static func find_group(hero_cell: Vector2i, hostiles: Array, paths: PathGrid,
 
 ## Idle hostiles pulled into an ongoing fight when any living fighter on `fighter_cells`
 ## comes within `join_range` with a clear line, chaining breadth-first across `hostiles`.
+## A party member on `party_cells` reaches `aggro_range` instead, the same sight the hero has in exploration.
 static func find_joiners(fighter_cells: Array[Vector2i], hostiles: Array, paths: PathGrid,
-		join_range: int) -> Array:
+		join_range: int, party_cells: Array[Vector2i] = [], aggro_range := 0) -> Array:
 	var pulled: Array[int] = []
 	var claimed: Dictionary[int, bool] = {}
+	for cell in party_cells:
+		for index in _seen_from(cell, hostiles, paths, aggro_range, claimed):
+			claimed[index] = true
+			pulled.append(index)
 	for cell in fighter_cells:
 		for index in _seen_from(cell, hostiles, paths, join_range, claimed):
 			claimed[index] = true
