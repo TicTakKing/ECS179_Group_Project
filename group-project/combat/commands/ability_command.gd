@@ -46,29 +46,62 @@ func execute() -> void:
 	var affected: Array[Character] = [target]
 	if ability.target == AbilityData.Target.CELL:
 		affected = _area_targets(center)
+	# Paid first, so a feat that refunds part of the cost (Momentum) isn't undone afterwards
+	actor.pay(ability.cost)
+	actor.data.spend_use(ability)
 	roll = ability.roll(actor.data.stats, rng)
 	EventBus.ability_rolled.emit(actor, ability, roll)
 	var impacts: Array[Dictionary] = []
+	var side_impacts: Array[Dictionary] = []
 	for fighter in affected:
+		var ctx := _context_for(fighter)
+		for feat in actor.feats():
+			feat.modify_roll(ctx)
 		EventBus.ability_resolving.emit(actor, fighter)
-		impacts.append({"target": fighter, "amount": _apply_to(fighter)})
-	actor.pay(ability.cost)
-	actor.data.spend_use(ability)
-	if ability.status:
-		for fighter in affected:
-			if rng.randi_range(1, 100) <= ability.status_chance:
-				fighter.apply_status(ability.status)
-	if ability.cleanses:
-		for fighter in affected:
+		ctx.amount = _apply_to(fighter, ctx.bonus)
+		impacts.append({"target": fighter, "amount": ctx.amount})
+		if ability.status and not fighter.is_knocked_out() and rng.randi_range(1, 100) <= ability.status_chance:
+			fighter.apply_status(ability.status)
+			for feat in actor.feats():
+				feat.on_status_applied(ctx, ability.status)
+		if ability.cleanses:
 			fighter.status_effects = fighter.status_effects.filter(
 				func(e: StatusEffectData) -> bool: return not e.is_harmful())
+		for feat in actor.feats():
+			feat.after_hit(ctx)
+		if ability.effect == AbilityData.Effect.DAMAGE and ctx.amount > 0:
+			for feat in fighter.feats():
+				feat.on_hit_taken(ctx)
+		if fighter.is_knocked_out():
+			for feat in actor.feats():
+				feat.on_knockout(ctx)
+		side_impacts.append_array(ctx.side_impacts)
 	EventBus.action_chosen.emit(actor.data.id, describe())
 	if ability.target == AbilityData.Target.CELL:
 		EventBus.ability_area_used.emit(actor, center, ability, impacts)
 	else:
 		EventBus.ability_used.emit(actor, target, ability, impacts[0]["amount"])
+	# Right after the ability, so the animator lands a feat's splash with the hit that caused it
+	if not side_impacts.is_empty():
+		EventBus.ability_side_impacts.emit(actor, side_impacts)
 	for fighter in affected:
 		EventBus.ability_resolved.emit(actor, fighter)
+	for impact in side_impacts:
+		EventBus.ability_resolved.emit(actor, impact["target"])
+
+
+func _context_for(fighter: Character) -> AbilityContext:
+	var ctx := AbilityContext.new()
+	ctx.actor = actor
+	ctx.target = fighter
+	ctx.ability = ability
+	ctx.roll = roll
+	ctx.rng = rng
+	ctx.fighters = fighters
+	ctx.hp_before = fighter.data.hp
+	for effect: StatusEffectData in fighter.status_effects:
+		ctx.statuses_before.append(effect.id)
+	return ctx
 
 
 func _aim_cell() -> Variant:
@@ -100,18 +133,19 @@ func _area_targets(center: Vector2i) -> Array[Character]:
 	return out
 
 
-func _apply_to(fighter: Character) -> int:
+## bonus is a feat's addition for this target alone, on top of the shared roll
+func _apply_to(fighter: Character, bonus := 0) -> int:
 	if ability.effect == AbilityData.Effect.NONE:
 		return 0
 	var before := fighter.data.hp
 	# Armor shrinks hits, never heals
 	var amount: int
 	if ability.effect == AbilityData.Effect.HEAL:
-		fighter.heal(roll.total)
+		fighter.heal(roll.total + bonus)
 		# Heals cap at max HP, so report what actually came back rather than the raw roll
 		amount = fighter.data.hp - before
 	else:
-		amount = fighter.take_hit(roll.total + actor.status_total(&"damage_delta"))
+		amount = fighter.take_hit(roll.total + bonus + actor.status_total(&"damage_delta"))
 	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
 	print(
 		"[Command] ABILITY %s uses %s on %s, rolled %d for %d (hp %d→%d)"

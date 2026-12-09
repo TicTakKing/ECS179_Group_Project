@@ -40,6 +40,9 @@ signal ability_rolled(actor: Node, ability: Resource, roll: Roll)
 signal ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 ## One cast, with impact entries of { target, amount } for affected fighters.
 signal ability_area_used(actor: Node, cell: Vector2i, ability: Resource, impacts: Array)
+## Right after ability_used or ability_area_used: HP a feat changed on top of it, as { target, amount }
+## entries, so presentation lands a splash or a riposte with the ability that caused it
+signal ability_side_impacts(actor: Node, impacts: Array)
 ## After ability_used or ability_area_used listeners finish. Presentation can close its HP snapshot.
 signal ability_resolved(actor: Node, target: Node)
 signal transition_requested(kind: StringName)

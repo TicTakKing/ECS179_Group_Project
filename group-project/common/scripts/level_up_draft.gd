@@ -32,7 +32,9 @@ static func offers(member: PartyMemberData, rng: RandomNumberGenerator, count :=
 	for u: Unlockable in member.stats.pool:
 		if _thing(u) == null or taken.has(_thing(u)) or u.min_level > level:
 			continue
-		if u.requires.all(func(r: Unlockable) -> bool: return taken.has(_thing(r))):
+		if not u.requires.all(func(r: Unlockable) -> bool: return taken.has(_thing(r))):
+			continue
+		if u.requires_any.is_empty() or u.requires_any.any(func(r: Unlockable) -> bool: return taken.has(_thing(r))):
 			open.append(u)
 	var wants_feat := level % 2 == 1
 	var candidates := open.filter(func(u: Unlockable) -> bool: return (u.feat != null) == wants_feat)

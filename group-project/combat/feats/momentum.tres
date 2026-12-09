@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="MomentumFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/momentum.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"momentum"
+display_name = "Momentum"
+description = "Once a turn, a knockout gives back your bonus action."

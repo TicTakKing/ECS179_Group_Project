@@ -68,6 +68,8 @@ func _build() -> void:
 			if offer.ability != null:
 				var lines := TooltipText.for_ability(offer.ability, null)
 				card.tooltip_text = "%s\n%s" % [lines.figures_text(), lines.description]
+			else:
+				card.tooltip_text = offer.feat.description
 			card.custom_minimum_size = CARD_SIZE
 			card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			card.pressed.connect(_take.bind(member, offer))
@@ -86,7 +88,7 @@ func _build() -> void:
 ## The full tooltip figures go on the card's hover text
 func _card_text(offer: Unlockable, stats: CharacterStats) -> String:
 	if offer.ability == null:
-		return "%s\n%s" % [offer.feat.get(&"display_name"), offer.feat.get(&"description")]
+		return "%s\n%s" % [offer.feat.display_name, offer.feat.description]
 	var ability := offer.ability
 	var lines: PackedStringArray = [ability.display_name]
 	var reach: PackedStringArray = []

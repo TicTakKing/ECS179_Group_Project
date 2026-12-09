@@ -8,8 +8,10 @@ extends Resource
 @export var tags: Array[StringName] = []
 ## Only offered once all of these have been taken
 @export var requires: Array[Unlockable] = []
+## Only offered once at least one of these has been taken, e.g. Shatter needs a way to Slow
+@export var requires_any: Array[Unlockable] = []
 ## Uses per dungeon for a limited ability, 0 for unlimited
 @export var uses := 0
 ## Set exactly one of these two
 @export var ability: AbilityData
-@export var feat: Resource  # a Feat. Typed as Resource until the Feat class exists
+@export var feat: Feat

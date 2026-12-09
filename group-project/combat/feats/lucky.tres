@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="LuckyFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/lucky.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"lucky"
+display_name = "Lucky"
+description = "Once a turn, a roll below average gets +2."

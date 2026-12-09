@@ -1202,6 +1202,9 @@ func _check_melee_click_walks_into_reach() -> void:
 		_fail("no free cell three steps from the enemy to walk in from")
 		return
 	target.data.hp = 100
+	# Full HP, so the enemies' round after this swing can't end the fight before the next check
+	# The three Slimes deal at most 21 a round, under the Fighter's 24
+	actor.heal(actor.data.max_hp)
 	var steps: int = _combat.reachable_cells()[stand]
 	var moves := actor.moves_left
 	for button in _buttons():

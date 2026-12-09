@@ -48,6 +48,9 @@ var has_bonus_action: bool = false
 var moves_left: int = 0
 ## Moves this turn started with, plus any granted since, so steps_walked() can tell how far it's gone
 var turn_moves: int = 0
+## Per-fight memory for feats, keyed by feat id, such as "already used this turn"
+## setup() clears it. A feat that resets each turn erases its own key in on_turn_start
+var feat_memory := {}
 ## The attached scene that draws and animates this fighter.
 var visuals: CharacterVisuals
 
@@ -58,6 +61,7 @@ func setup(from: PartyMemberData, start_cell: Vector2i = Vector2i.ZERO, player_s
 	_mount_visual(from.visual)
 	is_player_side = player_side
 	status_effects.clear()
+	feat_memory.clear()
 	hp_changed.emit(data.hp, data.max_hp)
 
 
@@ -168,6 +172,13 @@ func damage_from(raw: int) -> int:
 ## Steps taken this turn. Undoing a move puts moves_left back, so this follows along
 func steps_walked() -> int:
 	return turn_moves - moves_left
+
+
+## This fighter's feats. Enemies have none, so their hooks never run
+func feats() -> Array[Feat]:
+	if data == null:
+		return [] as Array[Feat]
+	return data.feats
 
 
 

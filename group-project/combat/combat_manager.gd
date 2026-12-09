@@ -121,6 +121,9 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		_manual_turn_used_all_budgets = false
 		_move_history.clear()
 		actor.start_turn()
+		if not actor.is_knocked_out():
+			for feat in actor.feats():
+				feat.on_turn_start(actor, _all_combatants())
 		if actor.is_stunned() and not actor.is_knocked_out():
 			EventBus.turn_skipped.emit(actor)
 		elif not actor.is_knocked_out():
@@ -215,7 +218,8 @@ func move_current(cell: Vector2i) -> bool:
 
 
 func use_ability(ability: AbilityData, target: Character) -> bool:
-	if not _run_player_command(AbilityCommandScript.new(current_actor, target, ability)):
+	# Everyone, so splash feats such as Splinter can find a neighbour. walk_and_use comes through here too
+	if not _run_player_command(AbilityCommandScript.new(current_actor, target, ability, null, _all_combatants())):
 		return false
 	_move_history.clear()  # moves before an action are locked in
 	return true

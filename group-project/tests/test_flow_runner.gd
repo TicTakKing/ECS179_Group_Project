@@ -42,6 +42,8 @@ func run(tree: SceneTree) -> int:
 	_test_xp_and_level_ups()
 	_test_level_up_offers()
 	_test_area_blocked_by_walls()
+	_test_shatter()
+	_test_feat_hooks()
 	_test_snapshot_keeps_uses()
 	_test_dungeon_refills_uses()
 	_test_talk_ignored_outside_exploration()
@@ -691,3 +693,89 @@ func _test_area_blocked_by_walls() -> void:
 	pathfinder.set_grid(world_grid)
 	for fighter in everyone:
 		fighter.free()
+
+
+## Ray of Frost slows. A second one on the Slowed target shatters it: stunned, and the Slow gone
+func _test_shatter() -> void:
+	var mage := _fighter("Mage", Vector2i(0, 0))
+	var dummy := _fighter("Dummy", Vector2i(0, 1), 100)
+	dummy.is_player_side = false
+	mage.data.feats.append(load("res://combat/feats/shatter.tres"))
+	var frost: AbilityData = load("res://combat/abilities/ray_of_frost.tres")
+	mage.start_turn()
+	AbilityCommandScript.new(mage, dummy, frost).execute()
+	_check(dummy.has_status(&"slow") and not dummy.is_stunned(), "Ray of Frost slows, and Shatter waits for a Slowed target")
+	mage.start_turn()
+	AbilityCommandScript.new(mage, dummy, frost).execute()
+	_check(dummy.is_stunned() and not dummy.has_status(&"slow"), "a second Ray of Frost shatters it: stunned, no longer Slowed")
+	mage.free()
+	dummy.free()
+
+
+## Momentum refunds the bonus action once a turn, Juggernaut adds the walk, Splinter splashes with the
+## hit, and Riposte strikes back at a melee attacker
+func _test_feat_hooks() -> void:
+	var hero := _fighter("Hero", Vector2i(0, 0))
+	var foe := _fighter("Foe", Vector2i(0, 1), 100)
+	var other := _fighter("Other", Vector2i(1, 1), 100)
+	for f in [foe, other]:
+		f.is_player_side = false
+	var everyone: Array[Character] = [hero, foe, other]
+
+	hero.data.feats.append(load("res://combat/feats/momentum.tres"))
+	hero.start_turn()
+	hero.has_bonus_action = false
+	foe.data.hp = 1
+	AbilityCommandScript.new(hero, foe, SWORD, null, everyone).execute()
+	_check(foe.is_knocked_out() and hero.has_bonus_action, "Momentum: a knockout gives back the bonus action")
+	hero.has_bonus_action = false
+	other.data.hp = 1
+	hero.has_action = true
+	other.cell = Vector2i(1, 0)
+	AbilityCommandScript.new(hero, other, SWORD, null, everyone).execute()
+	_check(other.is_knocked_out() and not hero.has_bonus_action, "but only once a turn")
+	hero.data.feats.clear()
+
+	foe.data.hp = 100
+	other.data.hp = 100
+	other.cell = Vector2i(1, 1)
+	hero.data.feats.append(load("res://combat/feats/juggernaut.tres"))
+	hero.start_turn()
+	hero.moves_left -= 4
+	var before := foe.data.hp
+	var swing = AbilityCommandScript.new(hero, foe, SWORD, null, everyone)
+	swing.execute()
+	_check(before - foe.data.hp == foe.damage_from(swing.roll.total + 2), "Juggernaut: 4 cells walked add 2 to a melee hit")
+	hero.data.feats.clear()
+
+	var bow: AbilityData = load("res://combat/abilities/bow.tres")
+	hero.data.feats.append(load("res://combat/feats/splinter.tres"))
+	hero.cell = Vector2i(0, -3)
+	hero.start_turn()
+	# Open floor, since the Bow needs a clear line and the world grid has walls here
+	var world_grid: GridModel = pathfinder.get_grid()
+	pathfinder.set_grid(GridModel.new(Rect2i(-2, -4, 5, 7)))
+	var side := []
+	var on_side := func(_actor: Node, impacts: Array) -> void: side.append_array(impacts)
+	bus.ability_side_impacts.connect(on_side)
+	var other_before := other.data.hp
+	AbilityCommandScript.new(hero, foe, bow, null, everyone).execute()
+	bus.ability_side_impacts.disconnect(on_side)
+	pathfinder.set_grid(world_grid)
+	_check(other.data.hp < other_before, "Splinter: a Bow hit splashes onto the enemy beside the target")
+	_check(side.size() == 1 and side[0]["target"] == other and side[0]["amount"] == other_before - other.data.hp,
+			"and hands the splash to the animator as a side impact of that shot")
+	hero.data.feats.clear()
+
+	hero.cell = Vector2i(0, 0)
+	hero.data.feats.append(load("res://combat/feats/riposte.tres"))
+	foe.start_turn()
+	var foe_before := foe.data.hp
+	AbilityCommandScript.new(foe, hero, SWORD, null, everyone).execute()
+	_check(foe.data.hp < foe_before, "Riposte: a melee hit on the owner is struck back")
+	foe_before = foe.data.hp
+	foe.start_turn()
+	AbilityCommandScript.new(foe, hero, SWORD, null, everyone).execute()
+	_check(foe.data.hp == foe_before, "but only once between the owner's turns")
+	for f in everyone:
+		f.free()

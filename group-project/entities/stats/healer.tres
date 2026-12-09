@@ -11,6 +11,15 @@
 [ext_resource type="Resource" path="res://combat/abilities/radiance.tres" id="24_radiance"]
 [ext_resource type="Resource" path="res://combat/abilities/mass_healing.tres" id="25_mass_healing"]
 [ext_resource type="Resource" path="res://combat/abilities/cleanse.tres" id="26_cleanse"]
+[ext_resource type="Resource" path="res://combat/feats/guardian_angel.tres" id="40_guardian_angel"]
+[ext_resource type="Resource" path="res://combat/feats/field_medic.tres" id="41_field_medic"]
+[ext_resource type="Resource" path="res://combat/feats/overflow.tres" id="42_overflow"]
+[ext_resource type="Resource" path="res://combat/feats/martyr.tres" id="43_martyr"]
+[ext_resource type="Resource" path="res://combat/feats/blessed_strikes.tres" id="44_blessed_strikes"]
+[ext_resource type="Resource" path="res://combat/feats/opportunist.tres" id="45_opportunist"]
+[ext_resource type="Resource" path="res://combat/feats/lucky.tres" id="46_lucky"]
+[ext_resource type="Resource" path="res://combat/feats/second_breath.tres" id="47_second_breath"]
+[ext_resource type="Resource" path="res://combat/feats/tactician.tres" id="48_tactician"]
 
 [sub_resource type="Resource" id="Unlockable_shield_of_faith"]
 script = ExtResource("20_unlockable")
@@ -38,6 +47,54 @@ ability = ExtResource("25_mass_healing")
 script = ExtResource("20_unlockable")
 ability = ExtResource("26_cleanse")
 
+[sub_resource type="Resource" id="Unlockable_guardian_angel"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"guard"])
+feat = ExtResource("40_guardian_angel")
+
+[sub_resource type="Resource" id="Unlockable_field_medic"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("41_field_medic")
+
+[sub_resource type="Resource" id="Unlockable_overflow"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"guard"])
+feat = ExtResource("42_overflow")
+
+[sub_resource type="Resource" id="Unlockable_martyr"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("43_martyr")
+
+[sub_resource type="Resource" id="Unlockable_blessed_strikes"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("44_blessed_strikes")
+
+[sub_resource type="Resource" id="Unlockable_opportunist"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"mark"])
+feat = ExtResource("45_opportunist")
+
+[sub_resource type="Resource" id="Unlockable_lucky"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("46_lucky")
+
+[sub_resource type="Resource" id="Unlockable_second_breath"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("47_second_breath")
+
+[sub_resource type="Resource" id="Unlockable_tactician"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("48_tactician")
+
 [resource]
 script = ExtResource("4_stats")
 display_name = "Healer"
@@ -49,4 +106,4 @@ abilities = Array[ExtResource("1_ability")]([ExtResource("2_smite"), ExtResource
 uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 3
 })
-pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_bless"), SubResource("Unlockable_regenerate"), SubResource("Unlockable_radiance"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_cleanse")])
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_bless"), SubResource("Unlockable_regenerate"), SubResource("Unlockable_radiance"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_cleanse"), SubResource("Unlockable_guardian_angel"), SubResource("Unlockable_field_medic"), SubResource("Unlockable_overflow"), SubResource("Unlockable_martyr"), SubResource("Unlockable_blessed_strikes"), SubResource("Unlockable_opportunist"), SubResource("Unlockable_lucky"), SubResource("Unlockable_second_breath"), SubResource("Unlockable_tactician")])

@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="CleavingBlowFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/cleaving_blow.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"cleaving_blow"
+display_name = "Cleaving Blow"
+description = "A melee knockout swings 1d6+STR at an enemy beside the one that fell."

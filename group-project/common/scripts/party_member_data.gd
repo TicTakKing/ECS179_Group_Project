@@ -35,8 +35,7 @@ var picks_owed := 0
 var learned_abilities: Array[AbilityData] = []
 ## Uses per dungeon for learned abilities that are limited, from their Unlockable
 var learned_uses: Dictionary[AbilityData, int] = {}
-## Feat resources. Typed as Resource until the Feat class exists
-var feats: Array[Resource] = []
+var feats: Array[Feat] = []
 
 
 func _init(p_id: StringName = &"", p_name: String = "", p_stats: CharacterStats = null) -> void:

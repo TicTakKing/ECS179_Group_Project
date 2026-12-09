@@ -236,7 +236,7 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	for ability in member.learned_abilities:
 		picks.append(ability.display_name)
 	for feat in member.feats:
-		picks.append(String(feat.get(&"display_name")))
+		picks.append(feat.display_name)
 	var lines := [
 		"HP: %d/%d" % [member.hp, member.max_hp],
 		"Lv %d  XP: %d/%d" % [member.level, member.xp, next_xp],

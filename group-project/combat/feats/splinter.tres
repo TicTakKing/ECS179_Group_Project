@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="SplinterFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/splinter.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"splinter"
+display_name = "Splinter"
+description = "A Bow hit splashes half its damage onto an enemy beside the target."

@@ -24,6 +24,9 @@ var _active_actor: Node = null
 var _active_move_dest: Vector2i = Vector2i.ZERO
 var _has_active_move_dest: bool = false
 var _ability_hp_snapshots: Dictionary[Character, Array] = {}
+## The impacts of the ability queued last and whose it was, for a feat's side impacts to join
+var _last_ability_actor: Node = null
+var _last_ability_impacts: Array[Dictionary] = []
 var _dice_input: InputController
 var _dice_focus_gate: _WaitGate
 var _dice_previous_focus: Control
@@ -68,6 +71,8 @@ func _connect_bus() -> void:
 		EventBus.ability_used.connect(_on_ability_used)
 	if not EventBus.ability_area_used.is_connected(_on_ability_area_used):
 		EventBus.ability_area_used.connect(_on_ability_area_used)
+	if not EventBus.ability_side_impacts.is_connected(_on_ability_side_impacts):
+		EventBus.ability_side_impacts.connect(_on_ability_side_impacts)
 	if not EventBus.ability_resolved.is_connected(_on_ability_resolved):
 		EventBus.ability_resolved.connect(_on_ability_resolved)
 	if not EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -89,6 +94,8 @@ func _disconnect_bus() -> void:
 		EventBus.ability_used.disconnect(_on_ability_used)
 	if EventBus.ability_area_used.is_connected(_on_ability_area_used):
 		EventBus.ability_area_used.disconnect(_on_ability_area_used)
+	if EventBus.ability_side_impacts.is_connected(_on_ability_side_impacts):
+		EventBus.ability_side_impacts.disconnect(_on_ability_side_impacts)
 	if EventBus.ability_resolved.is_connected(_on_ability_resolved):
 		EventBus.ability_resolved.disconnect(_on_ability_resolved)
 	if EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -158,6 +165,7 @@ func _on_ability_resolved(actor: Node, target: Node) -> void:
 
 
 func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int) -> void:
+	_last_ability_actor = null
 	if not is_inside_tree() or not _is_valid_actor(actor):
 		return
 	var impact := _capture_impact(target, amount)
@@ -168,6 +176,7 @@ func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 
 
 func _on_ability_area_used(actor: Node, cell: Vector2i, ability: Resource, results: Array) -> void:
+	_last_ability_actor = null
 	if not is_inside_tree() or not _is_valid_actor(actor):
 		return
 	var impacts: Array[Dictionary] = []
@@ -187,7 +196,25 @@ func _capture_impact(target: Node, amount: int) -> Dictionary:
 	return {"target": target, "amount": amount, "delta": impact_delta, "lethal": lethal}
 
 
+## A feat's splash, riposte or heal joins the ability just queued, so it lands with that hit
+## With nothing queued for actor (it was skipped), it shows straight away instead
+func _on_ability_side_impacts(actor: Node, results: Array) -> void:
+	if not is_inside_tree():
+		return
+	var impacts: Array[Dictionary] = []
+	for result in results:
+		if is_instance_valid(result["target"]):
+			impacts.append(_capture_impact(result["target"], result["amount"]))
+	if _last_ability_actor == actor and is_instance_valid(actor):
+		_last_ability_impacts.append_array(impacts)
+	else:
+		_present_impacts(impacts)
+
+
 func _enqueue_ability(actor: Node, aim: Variant, ability: Resource, impacts: Array[Dictionary]) -> void:
+	# The same array the queued item holds, so side impacts added now land when it does
+	_last_ability_actor = actor
+	_last_ability_impacts = impacts
 	_enqueue({
 		"kind": &"ability",
 		"actor": actor,

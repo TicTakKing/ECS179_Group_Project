@@ -10,6 +10,16 @@
 [ext_resource type="Resource" path="res://combat/abilities/whirlwind.tres" id="23_whirlwind"]
 [ext_resource type="Resource" path="res://combat/abilities/charge.tres" id="24_charge"]
 [ext_resource type="Resource" path="res://combat/abilities/brace.tres" id="25_brace"]
+[ext_resource type="Resource" path="res://combat/feats/momentum.tres" id="40_momentum"]
+[ext_resource type="Resource" path="res://combat/feats/juggernaut.tres" id="41_juggernaut"]
+[ext_resource type="Resource" path="res://combat/feats/riposte.tres" id="42_riposte"]
+[ext_resource type="Resource" path="res://combat/feats/cleaving_blow.tres" id="43_cleaving_blow"]
+[ext_resource type="Resource" path="res://combat/feats/bulwark.tres" id="44_bulwark"]
+[ext_resource type="Resource" path="res://combat/feats/iron_stomach.tres" id="45_iron_stomach"]
+[ext_resource type="Resource" path="res://combat/feats/opportunist.tres" id="46_opportunist"]
+[ext_resource type="Resource" path="res://combat/feats/lucky.tres" id="47_lucky"]
+[ext_resource type="Resource" path="res://combat/feats/second_breath.tres" id="48_second_breath"]
+[ext_resource type="Resource" path="res://combat/feats/tactician.tres" id="49_tactician"]
 
 [sub_resource type="Resource" id="Unlockable_shield_bash"]
 script = ExtResource("20_unlockable")
@@ -36,6 +46,62 @@ script = ExtResource("20_unlockable")
 tags = Array[StringName]([&"guard"])
 ability = ExtResource("25_brace")
 
+[sub_resource type="Resource" id="Unlockable_momentum"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"melee"])
+feat = ExtResource("40_momentum")
+
+[sub_resource type="Resource" id="Unlockable_juggernaut"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"melee"])
+feat = ExtResource("41_juggernaut")
+
+[sub_resource type="Resource" id="Unlockable_riposte"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"guard"])
+feat = ExtResource("42_riposte")
+
+[sub_resource type="Resource" id="Unlockable_cleaving_blow"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"melee"])
+feat = ExtResource("43_cleaving_blow")
+
+[sub_resource type="Resource" id="Unlockable_bulwark"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"guard"])
+feat = ExtResource("44_bulwark")
+
+[sub_resource type="Resource" id="Unlockable_iron_stomach"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("45_iron_stomach")
+
+[sub_resource type="Resource" id="Unlockable_opportunist"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"mark"])
+feat = ExtResource("46_opportunist")
+
+[sub_resource type="Resource" id="Unlockable_lucky"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("47_lucky")
+
+[sub_resource type="Resource" id="Unlockable_second_breath"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("48_second_breath")
+
+[sub_resource type="Resource" id="Unlockable_tactician"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("49_tactician")
+
 [resource]
 script = ExtResource("4_qu6ur")
 display_name = "Fighter"
@@ -48,4 +114,4 @@ abilities = Array[ExtResource("1_8os82")]([ExtResource("2_hkddo"), ExtResource("
 uses = Dictionary[ExtResource("1_8os82"), int]({
 ExtResource("3_2l7ii"): 2
 })
-pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_bash"), SubResource("Unlockable_cleave"), SubResource("Unlockable_whirlwind"), SubResource("Unlockable_charge"), SubResource("Unlockable_brace")])
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_bash"), SubResource("Unlockable_cleave"), SubResource("Unlockable_whirlwind"), SubResource("Unlockable_charge"), SubResource("Unlockable_brace"), SubResource("Unlockable_momentum"), SubResource("Unlockable_juggernaut"), SubResource("Unlockable_riposte"), SubResource("Unlockable_cleaving_blow"), SubResource("Unlockable_bulwark"), SubResource("Unlockable_iron_stomach"), SubResource("Unlockable_opportunist"), SubResource("Unlockable_lucky"), SubResource("Unlockable_second_breath"), SubResource("Unlockable_tactician")])

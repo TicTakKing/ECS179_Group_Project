@@ -10,6 +10,14 @@
 [ext_resource type="Resource" path="res://combat/abilities/hold_person.tres" id="23_hold_person"]
 [ext_resource type="Resource" path="res://combat/abilities/frost_nova.tres" id="24_frost_nova"]
 [ext_resource type="Resource" path="res://combat/abilities/lightning_lance.tres" id="25_lightning_lance"]
+[ext_resource type="Resource" path="res://combat/feats/shatter.tres" id="40_shatter"]
+[ext_resource type="Resource" path="res://combat/feats/contagion.tres" id="41_contagion"]
+[ext_resource type="Resource" path="res://combat/feats/overcharge.tres" id="42_overcharge"]
+[ext_resource type="Resource" path="res://combat/feats/arcane_recovery.tres" id="43_arcane_recovery"]
+[ext_resource type="Resource" path="res://combat/feats/opportunist.tres" id="44_opportunist"]
+[ext_resource type="Resource" path="res://combat/feats/lucky.tres" id="45_lucky"]
+[ext_resource type="Resource" path="res://combat/feats/second_breath.tres" id="46_second_breath"]
+[ext_resource type="Resource" path="res://combat/feats/tactician.tres" id="47_tactician"]
 
 [sub_resource type="Resource" id="Unlockable_ray_of_frost"]
 script = ExtResource("20_unlockable")
@@ -36,6 +44,51 @@ ability = ExtResource("24_frost_nova")
 script = ExtResource("20_unlockable")
 ability = ExtResource("25_lightning_lance")
 
+[sub_resource type="Resource" id="Unlockable_shatter"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"frost"])
+requires_any = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_ray_of_frost"), SubResource("Unlockable_frost_nova")])
+feat = ExtResource("40_shatter")
+
+[sub_resource type="Resource" id="Unlockable_contagion"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"poison"])
+requires = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_poison_spray")])
+feat = ExtResource("41_contagion")
+
+[sub_resource type="Resource" id="Unlockable_overcharge"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("42_overcharge")
+
+[sub_resource type="Resource" id="Unlockable_arcane_recovery"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("43_arcane_recovery")
+
+[sub_resource type="Resource" id="Unlockable_opportunist"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"mark"])
+feat = ExtResource("44_opportunist")
+
+[sub_resource type="Resource" id="Unlockable_lucky"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("45_lucky")
+
+[sub_resource type="Resource" id="Unlockable_second_breath"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("46_second_breath")
+
+[sub_resource type="Resource" id="Unlockable_tactician"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("47_tactician")
+
 [resource]
 script = ExtResource("4_h5jvo")
 display_name = "Mage"
@@ -47,4 +100,4 @@ abilities = Array[ExtResource("1_kknaf")]([ExtResource("2_76tlo"), ExtResource("
 uses = Dictionary[ExtResource("1_kknaf"), int]({
 ExtResource("3_j2v21"): 1
 })
-pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_ray_of_frost"), SubResource("Unlockable_poison_spray"), SubResource("Unlockable_hold_person"), SubResource("Unlockable_frost_nova"), SubResource("Unlockable_lightning_lance")])
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_ray_of_frost"), SubResource("Unlockable_poison_spray"), SubResource("Unlockable_hold_person"), SubResource("Unlockable_frost_nova"), SubResource("Unlockable_lightning_lance"), SubResource("Unlockable_shatter"), SubResource("Unlockable_contagion"), SubResource("Unlockable_overcharge"), SubResource("Unlockable_arcane_recovery"), SubResource("Unlockable_opportunist"), SubResource("Unlockable_lucky"), SubResource("Unlockable_second_breath"), SubResource("Unlockable_tactician")])
