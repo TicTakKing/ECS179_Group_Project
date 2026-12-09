@@ -237,9 +237,12 @@ func owner_name() -> String:
 	return String(get_parent().name) if get_parent() != null else String(name)
 
 
-## hp_changed also fires on setup and on heals, so only a drop counts. A drop to 0 is
-## left to knocked_out, which plays death instead.
+## hp_changed also fires on setup and on heals. A drop above 0 plays hurt, and a drop to 0 is
+## left to knocked_out, which plays death instead. A rise from the floor stands a downed fighter
+## back up: a heal, or a Regen that ticks after they went down, leaves them upright and not lying there
 func _on_hp_changed(current: int, _max_hp: int) -> void:
+	if state == &"death" and current > 0:
+		play(&"idle")
 	if _character.ability_impact_hp_before < 0 and _last_hp >= 0 and current < _last_hp and current > 0:
 		play(&"hurt")
 	_last_hp = current

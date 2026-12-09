@@ -216,6 +216,17 @@ func _check_spawn_vs_damage_and_heal() -> void:
 			"heal label has zero theme overrides"
 		)
 
+	# A stunned fighter's skipped turn says so over its head, in the accent color
+	feedback.clear_floating_labels()
+	EventBus.turn_skipped.emit(hero)
+	var stunned_labels := feedback.floating_labels()
+	_expect(stunned_labels.size() == 1 and stunned_labels[0].text == "Stunned",
+		"a skipped turn spawns a floating 'Stunned'")
+	if stunned_labels.size() == 1:
+		_expect(_rgb_approx(stunned_labels[0].self_modulate, UiDesign.ACCENT), "and it uses UiDesign.ACCENT")
+	_expect(is_equal_approx(Engine.time_scale, 1.0), "and a skipped turn triggers no hitstop")
+	feedback.clear_floating_labels()
+
 	# Wait past float_sec and confirm labels queue_free cleanly.
 	await get_tree().create_timer(0.26, true, false, true).timeout
 	await get_tree().process_frame

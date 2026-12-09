@@ -41,8 +41,6 @@ const TOTAL_COLOR := Color("f7ebcd")
 
 var _scrim := ColorRect.new()
 var _container := SubViewportContainer.new()
-var _caption := Label.new()
-var _has_explained_roll := false
 var _stage := Node2D.new()
 var _rng := RandomNumberGenerator.new()
 var _playing := false
@@ -97,12 +95,6 @@ func _init() -> void:
 	_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_container)
-	_caption.name = &"RollCaption"
-	_caption.theme_type_variation = &"TooltipName"
-	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(_caption)
 	var viewport := SubViewport.new()
 	viewport.transparent_bg = true
 	viewport.snap_2d_transforms_to_pixel = true
@@ -134,8 +126,6 @@ func _fit() -> void:
 	_container.stretch_shrink = scale_factor
 	_container.size = Vector2(ART_SIZE * scale_factor)
 	_container.position = ((size - _container.size) / 2.0).floor()
-	_caption.position = Vector2(_container.position.x, _container.position.y + 6 * scale_factor)
-	_caption.size = Vector2(_container.size.x, 0.0)
 
 
 ## Tumbles one die per face of roll, then shows modifier and total, returning the total once the overlay has faded
@@ -146,15 +136,10 @@ func play(roll: Roll) -> int:
 
 
 ## Start playback without making the caller wait on finished.
-func start(roll: Roll, caption: String = "") -> void:
+func start(roll: Roll) -> void:
 	clear()
 	_total = roll.total
 	_build(roll.sides, roll.faces, roll.modifier, roll.stat)
-	_caption.text = caption
-	if not caption.is_empty() and not _has_explained_roll:
-		_caption.text += "\nDice + stat bonus = roll total"
-		_has_explained_roll = true
-	_caption.visible = not _caption.text.is_empty()
 	_playing = true
 	visible = true
 	set_process(true)
@@ -192,8 +177,6 @@ func clear() -> void:
 	_landed_count = 0
 	_shake_until = -1.0
 	_stage.position = Vector2.ZERO
-	_caption.text = ""
-	_caption.visible = false
 	_playing = false
 	visible = false
 	set_process(false)

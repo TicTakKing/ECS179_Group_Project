@@ -133,12 +133,7 @@ func _on_ability_rolled(actor: Node, ability: Resource, roll: Roll) -> void:
 		return
 	if not _is_valid_actor(actor) or not actor is Character or not actor.is_player_side:
 		return
-	var move := ability as AbilityData
-	var caption := "Ability roll"
-	if move != null:
-		caption = "%s healing" % move.display_name if move.effect == AbilityData.Effect.HEAL \
-			else "%s damage before armor" % move.display_name
-	_enqueue({"kind": &"roll", "actor": actor, "roll": roll, "caption": caption})
+	_enqueue({"kind": &"roll", "actor": actor, "roll": roll})
 
 
 func _on_ability_resolving(actor: Node, target: Node) -> void:
@@ -312,7 +307,7 @@ func _process_queue() -> void:
 		if kind == &"move":
 			await _play_move(item, my_epoch)
 		elif kind == &"roll":
-			await _play_roll(item["roll"], item["caption"])
+			await _play_roll(item["roll"])
 		elif kind == &"ability":
 			await _play_ability(item, my_epoch)
 		if my_epoch != _epoch:
@@ -326,7 +321,7 @@ func _process_queue() -> void:
 		queue_drained.emit()
 
 
-func _play_roll(roll: Roll, caption: String) -> void:
+func _play_roll(roll: Roll) -> void:
 	var overlay := dice_overlay
 	if not _is_valid_actor(_active_actor) or not is_instance_valid(overlay) or not overlay.is_inside_tree():
 		return
@@ -336,7 +331,7 @@ func _play_roll(roll: Roll, caption: String) -> void:
 	overlay.finished.connect(on_finished)
 	overlay.tree_exiting.connect(gate.emit_step)
 	_aborted.connect(gate.emit_step)
-	overlay.start(roll, caption)
+	overlay.start(roll)
 	# Ability signals can return gamepad focus to the HUD in the same call stack.
 	_grab_dice_focus.call_deferred(overlay, gate)
 	_set_dice_input_locked(true)

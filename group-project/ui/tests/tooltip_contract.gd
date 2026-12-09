@@ -17,6 +17,14 @@ const POTION: AbilityData = preload("res://combat/abilities/health_potion.tres")
 const FIREBALL: AbilityData = preload("res://combat/abilities/fireball.tres")
 const ARCHER: CharacterStats = preload("res://entities/stats/archer.tres")
 const MAGE: CharacterStats = preload("res://entities/stats/mage.tres")
+const SHIELD_BASH: AbilityData = preload("res://combat/abilities/shield_bash.tres")
+const LIGHTNING_LANCE: AbilityData = preload("res://combat/abilities/lightning_lance.tres")
+const MASS_HEALING: AbilityData = preload("res://combat/abilities/mass_healing.tres")
+const FROST_NOVA: AbilityData = preload("res://combat/abilities/frost_nova.tres")
+const BLESS: AbilityData = preload("res://combat/abilities/bless.tres")
+const BRACE: AbilityData = preload("res://combat/abilities/brace.tres")
+const CLEANSE: AbilityData = preload("res://combat/abilities/cleanse.tres")
+const HUNTERS_MARK: AbilityData = preload("res://combat/abilities/hunters_mark.tres")
 
 var _failures: int = 0
 
@@ -24,6 +32,8 @@ var _failures: int = 0
 func _ready() -> void:
 	_check_figures()
 	_check_uses()
+	_check_statuses_shapes_and_areas()
+	_check_learned_uses()
 	_check_payable()
 	_check_no_actor()
 	_check_refusals()
@@ -141,6 +151,53 @@ func _check_uses() -> void:
 		_figures_of(POTION, archer).contains("Uses  %d of %d left" % [maximum - 1, maximum]),
 		"spending a use changes the next tooltip"
 	)
+
+
+func _check_statuses_shapes_and_areas() -> void:
+	print("-- shapes, who an area catches, and statuses")
+	var mage := _actor(MAGE)
+	var lance := _figures_of(LIGHTNING_LANCE, mage)
+	_expect(lance.contains("Area  cross, 2 cells, enemies"), "a cross area names its shape, reach and who it catches (%s)" % lance)
+	var heal := _figures_of(MASS_HEALING, mage)
+	_expect(heal.contains("Area  diamond, 2 cells, allies") and heal.contains("Heals"),
+		"an ally heal says diamond, allies, and heals rather than damages (%s)" % heal)
+	var nova := _figures_of(FROST_NOVA, mage)
+	_expect(nova.contains("Range  self") and nova.contains("Area  diamond, 2 cells, enemies"),
+		"a self-centred area reads as range self")
+
+	var bash := _figures_of(SHIELD_BASH, _actor(load("res://entities/stats/fighter.tres")))
+	_expect(bash.contains("Applies  Stun: loses a turn, 1 turn, %d%% chance" % SHIELD_BASH.status_chance),
+		"a chancy status says what it does, for how long, and the odds (%s)" % bash)
+	var bless := _figures_of(BLESS, mage)
+	_expect(bless.contains("Applies  Bless: +1 damage, 3 turns") and not bless.contains("chance"),
+		"a sure status carries no chance")
+	_expect(not bless.contains("Damage") and not bless.contains("Heals"), "a status-only ability shows no dice line")
+	var brace := _figures_of(BRACE, mage)
+	_expect(brace.contains("Applies  Braced: +3 armor, 2 turns") and brace.contains("Range  self"), "a self buff reads as range self")
+	_expect(_figures_of(CLEANSE, mage).contains("Removes harmful effects"), "Cleanse says what it removes")
+	_expect(not _figures_of(BOW, mage).contains("Applies"), "an ability with no status has no Applies line")
+
+	var bless_text := TooltipText.for_ability(BLESS, mage).description
+	_expect(bless_text == "Applies Bless to everyone it catches around a cell.", "an area status describes who gets it (%s)" % bless_text)
+	_expect(TooltipText.for_ability(HUNTERS_MARK, mage).description == "Applies Marked to an enemy.", "a single-target status describes who gets it")
+	_expect(TooltipText.for_ability(CLEANSE, mage).description == "Removes harmful effects from an ally.", "Cleanse describes itself")
+	_expect(TooltipText.for_ability(BRACE, mage).description == "Applies Braced to yourself.", "a self buff describes itself")
+	mage.free()
+
+
+## A learned limited ability counts its uses off the member's learned uses, since the class sheet knows nothing of it
+func _check_learned_uses() -> void:
+	print("-- uses for a learned ability")
+	var fighter := _actor(load("res://entities/stats/fighter.tres"))
+	_expect(not _figures_of(SHIELD_BASH, fighter).contains("Uses"), "a learned ability with no limit has no uses line")
+	var whirlwind: AbilityData = load("res://combat/abilities/whirlwind.tres")
+	fighter.data.learned_abilities.append(whirlwind)
+	fighter.data.learned_uses[whirlwind] = 1
+	fighter.data.refill_uses()
+	_expect(_figures_of(whirlwind, fighter).contains("Uses  1 of 1 left"), "a learned limited ability reports its uses (%s)" % _figures_of(whirlwind, fighter))
+	fighter.data.spend_use(whirlwind)
+	_expect(_figures_of(whirlwind, fighter).contains("Uses  0 of 1 left"), "and counts them down")
+	fighter.free()
 
 
 func _check_payable() -> void:

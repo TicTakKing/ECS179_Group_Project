@@ -8,6 +8,7 @@ const CARD_SIZE := Vector2(190, 120)
 
 var _heading: Label
 var _cards: HBoxContainer
+var _input: InputController
 
 
 func _ready() -> void:
@@ -37,6 +38,56 @@ func _ready() -> void:
 	# Deferred, so a fight's XP (awarded just after the state change) is in before checking
 	EventBus.state_changed.connect(func(_state: int) -> void: _open_if_owed.call_deferred())
 	EventBus.party_changed.connect(func() -> void: _open_if_owed.call_deferred())
+
+
+## Takes the controller the menus take, so the keyboard and pad can step between the cards. Like the
+## menus, a card only shows the focus ring while one of them is driving: a mouse player gets the hover
+## highlight alone, with no first card left lit
+func bind_input(input: InputController) -> void:
+	if _input != null and _input != input:
+		if _input.navigate_requested.is_connected(_on_navigate_requested):
+			_input.navigate_requested.disconnect(_on_navigate_requested)
+		if _input.input_device_changed.is_connected(_on_input_device_changed):
+			_input.input_device_changed.disconnect(_on_input_device_changed)
+	_input = input
+	if _input != null:
+		if not _input.navigate_requested.is_connected(_on_navigate_requested):
+			_input.navigate_requested.connect(_on_navigate_requested)
+		if not _input.input_device_changed.is_connected(_on_input_device_changed):
+			_input.input_device_changed.connect(_on_input_device_changed)
+
+
+func _pad_driving() -> bool:
+	return _input != null and _input.is_pad_driving()
+
+
+## The card holding the keyboard focus, null when none does
+func _focused_card() -> Button:
+	var holder := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	return holder as Button if holder != null and _cards.is_ancestor_of(holder) else null
+
+
+func _on_navigate_requested(step: Vector2i) -> void:
+	if not visible:
+		return
+	var cards := _cards.get_children()
+	if cards.is_empty():
+		return
+	var holder := _focused_card()
+	if holder == null:
+		(cards[0] as Button).grab_focus()
+		return
+	var delta := step.x if step.x != 0 else step.y
+	if delta != 0:
+		(cards[(cards.find(holder) + delta + cards.size()) % cards.size()] as Button).grab_focus()
+
+
+func _on_input_device_changed(using_pad: bool) -> void:
+	var holder := _focused_card()
+	if not using_pad and holder != null:
+		holder.release_focus()
+	elif using_pad and visible and holder == null and _cards.get_child_count() > 0:
+		(_cards.get_child(0) as Button).grab_focus()
 
 
 func _owed() -> bool:
@@ -72,6 +123,7 @@ func _build() -> void:
 				card.tooltip_text = offer.feat.description
 			card.custom_minimum_size = CARD_SIZE
 			card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			card.focus_mode = Control.FOCUS_ALL
 			card.pressed.connect(_take.bind(member, offer))
 			_cards.add_child(card)
 			if first == null:
@@ -80,8 +132,28 @@ func _build() -> void:
 	if first == null:
 		_close()
 		return
+	_link_cards()
 	visible = true
-	first.grab_focus()
+	# Only a pad starts out on the first card. A mouse or keyboard player steps onto one themselves
+	if _pad_driving():
+		first.grab_focus()
+	elif _focused_card() != null:
+		_focused_card().release_focus()
+
+
+## The cards in a ring left and right, so the pad can't step off them onto something behind the picker
+func _link_cards() -> void:
+	var cards := _cards.get_children()
+	for i in cards.size():
+		var card := cards[i] as Button
+		var previous := cards[(i - 1 + cards.size()) % cards.size()] as Button
+		var next := cards[(i + 1) % cards.size()] as Button
+		card.focus_neighbor_left = card.get_path_to(previous)
+		card.focus_neighbor_right = card.get_path_to(next)
+		card.focus_previous = card.get_path_to(previous)
+		card.focus_next = card.get_path_to(next)
+		card.focus_neighbor_top = card.get_path_to(card)
+		card.focus_neighbor_bottom = card.get_path_to(card)
 
 
 ## Short enough for a card: the name, what it rolls and reaches, its status, then cost and uses

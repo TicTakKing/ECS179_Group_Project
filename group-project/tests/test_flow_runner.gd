@@ -39,15 +39,24 @@ func run(tree: SceneTree) -> int:
 	_test_moves_blocked_by_fighters()
 	_test_initiative_order()
 	_test_status_ticks_and_expires()
+	_test_status_effect_rules()
+	_test_area_affects_and_shapes()
 	_test_xp_and_level_ups()
 	_test_level_up_offers()
+	_test_level_up_requirements()
 	_test_area_blocked_by_walls()
 	_test_shatter()
 	_test_feat_hooks()
+	_test_fighter_feats()
+	_test_archer_feats()
+	_test_healer_feats()
+	_test_mage_feats()
+	_test_any_class_feats()
 	_test_snapshot_keeps_uses()
 	_test_dungeon_refills_uses()
 	_test_talk_ignored_outside_exploration()
 	_test_pause_party_panel()
+	_test_level_up_state()
 	_test_dialogue_queue()
 	_test_dialogue_files()
 	_test_character_definitions()
@@ -58,6 +67,7 @@ func run(tree: SceneTree) -> int:
 	await _test_restart_game()
 	await _test_player_turn_api()
 	await _test_walk_into_melee_range()
+	await _test_level_up_picker()
 
 	print("Flow tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	return 1 if _failures > 0 else 0
@@ -273,6 +283,201 @@ func _test_status_ticks_and_expires() -> void:
 	a.free()
 
 
+## A status built in code, so these tests don't depend on the content in combat/status_effects/
+func _status(id: StringName, duration := 1) -> StatusEffectData:
+	var effect := StatusEffectData.new()
+	effect.id = id
+	effect.duration_turns = duration
+	return effect
+
+
+## Effects read through Character: armor, damage, movement, stun, and refreshing instead of stacking
+func _test_status_effect_rules() -> void:
+	var a := _fighter("A", Vector2i.ZERO)
+	var b := _fighter("B", Vector2i(0, 1), 100)
+
+	# Armor: Shield lowers what a hit does, and Marked raises it
+	var shield := _status(&"shield", 2)
+	shield.armor_delta = 10
+	var plain := a.damage_from(20)
+	a.apply_status(shield)
+	_check(a.damage_from(20) < plain, "Shield's armor lowers the damage a hit does")
+	var marked := _status(&"marked", 2)
+	marked.armor_delta = -10
+	var open := _fighter("Open", Vector2i(3, 3))
+	open.apply_status(marked)
+	_check(open.damage_from(20) == 20 and open.data.stats.damage_taken(20) == 20,
+			"a negative armor effect never drops below no armor, and the sheet is untouched")
+	_check(a.data.stats.armor == 0, "effects are read through the character and never written to the shared class sheet")
+
+	# Reapplying refreshes to the longer duration, and only `stacks` adds a copy
+	var longer := _status(&"shield", 3)
+	longer.armor_delta = 10
+	a.apply_status(longer)
+	_check(a.status_effects.size() == 1 and a.status_effects[0].duration_turns == 3,
+			"reapplying a status refreshes it to the longer duration instead of adding a copy")
+	a.apply_status(shield)
+	_check(a.status_effects[0].duration_turns == 3, "and a shorter one never cuts it")
+	_check(shield.duration_turns == 2 and longer.duration_turns == 3, "the shared resources are untouched")
+	var stacking := _status(&"charge_up", 2)
+	stacking.stacks = true
+	b.apply_status(stacking)
+	b.apply_status(stacking)
+	_check(b.status_effects.size() == 2, "a stacking status adds a copy each time")
+	b.status_effects.clear()
+
+	# Movement: Slow takes moves at once, counts down at the end of the turn, and moves are restored after
+	a.status_effects.clear()
+	a.start_turn()
+	var slow := _status(&"slow")
+	slow.move_delta = -2
+	a.apply_status(slow)
+	_check(a.moves_left == a.data.move_range - 2, "Slow takes 2 moves at once, mid-turn")
+	_check(a.steps_walked() == 0, "and a lost move is not counted as a step walked")
+	a.moves_left -= 1
+	_check(a.steps_walked() == 1, "a step taken is")
+	a.tick_status_effects()
+	_check(not a.has_status(&"slow"), "a 1-turn Slow ends with that turn")
+	a.start_turn()
+	_check(a.moves_left == a.data.move_range, "and the next turn has its full moves back")
+	var haste := _status(&"haste")
+	haste.move_delta = 2
+	a.apply_status(haste)
+	_check(a.moves_left == a.data.move_range + 2, "Haste gives 2 moves at once")
+	var root := _status(&"rooted")
+	root.move_delta = -99
+	a.apply_status(root)
+	_check(a.moves_left == 0, "Rooted leaves no moves, and never negative")
+	a.status_effects.clear()
+
+	# Damage: a status on the attacker adds to each hit, before the target's armor
+	var bless := _status(&"bless", 3)
+	bless.damage_delta = 1
+	a.apply_status(bless)
+	a.start_turn()
+	var swing = AbilityCommandScript.new(a, b, SWORD)
+	swing.execute()
+	_check(b.data.hp == 100 - (swing.roll.total + 1), "Bless adds 1 to the hit, got %d from a %d" % [100 - b.data.hp, swing.roll.total])
+	a.tick_status_effects()
+	a.tick_status_effects()
+	_check(a.has_status(&"bless"), "Bless 3 survives two of its carrier's turns")
+	a.tick_status_effects()
+	_check(not a.has_status(&"bless"), "and ends after the third")
+
+	# Stun: marks the next turn as lost, and a 1-turn Stun covers exactly one
+	var stun := _status(&"stun")
+	stun.skip_turn = true
+	a.apply_status(stun)
+	_check(a.is_stunned(), "Stun marks the fighter to lose its next turn")
+	a.tick_status_effects()
+	_check(not a.is_stunned(), "and ends after that one turn")
+
+	# HP over time, and what counts as harmful
+	var regen := _status(&"regen", 2)
+	regen.hp_per_turn = 2
+	a.data.hp = 10
+	a.apply_status(regen)
+	a.tick_status_effects()
+	_check(a.data.hp == 12 and not regen.is_harmful() and stun.is_harmful() and marked.is_harmful(),
+			"Regen heals at the end of the turn, and only the bad statuses count as harmful")
+
+	# Cleanse removes the harmful ones and leaves the helpful ones
+	var cleanse: AbilityData = load("res://combat/abilities/cleanse.tres")
+	a.status_effects.clear()
+	var venom := _status(&"poison", 3)
+	venom.hp_per_turn = -1
+	a.apply_status(venom)
+	a.apply_status(bless)
+	a.start_turn()
+	AbilityCommandScript.new(a, a, cleanse).execute()
+	_check(not a.has_status(&"poison") and a.has_status(&"bless"), "Cleanse removes the harmful status and keeps the helpful one")
+	# A status only lands as often as its chance says
+	var never := AbilityData.new()
+	never.effect = AbilityData.Effect.NONE
+	never.dice_count = 0
+	never.status = _status(&"stun")
+	never.status_chance = 0
+	a.start_turn()
+	AbilityCommandScript.new(a, b, never).execute()
+	_check(not b.has_status(&"stun"), "a status with a 0% chance never lands")
+	never.status_chance = 100
+	a.start_turn()
+	AbilityCommandScript.new(a, b, never).execute()
+	_check(b.has_status(&"stun") and b.data.hp == 100 - (swing.roll.total + 1), "and at 100% always does, with no damage from a status-only ability")
+	for fighter in [a, b, open]:
+		fighter.free()
+
+
+## An area catches by its shape and `affects`: allies only, enemies only or everyone, never past its footprint
+func _test_area_affects_and_shapes() -> void:
+	var world_grid: GridModel = pathfinder.get_grid()
+	pathfinder.set_grid(GridModel.new(Rect2i(0, 0, 7, 5)))
+	var healer := _fighter("Healer", Vector2i(2, 2))
+	var ally := _fighter("Ally", Vector2i(3, 2))
+	var foe := _fighter("Foe", Vector2i(2, 3))
+	var corner := _fighter("Corner", Vector2i(3, 3))
+	var far := _fighter("Far", Vector2i(2, 0))
+	for fighter in [foe, corner, far]:
+		fighter.is_player_side = false
+	var everyone: Array[Character] = [healer, ally, foe, corner, far]
+
+	var mass_heal := AbilityData.new()
+	mass_heal.target = AbilityData.Target.CELL
+	mass_heal.effect = AbilityData.Effect.HEAL
+	mass_heal.affects = AbilityData.Affects.ALLIES
+	mass_heal.area_radius = 1
+	mass_heal.min_range = 0
+	mass_heal.max_range = 4
+	ally.data.hp = 5
+	healer.data.hp = 5
+	foe.data.hp = 5
+	healer.start_turn()
+	AbilityCommandScript.new(healer, null, mass_heal, Vector2i(2, 2), everyone).execute()
+	_check(ally.data.hp > 5 and healer.data.hp > 5 and foe.data.hp == 5,
+			"an ally area heals allies, the user included, and skips enemies")
+
+	var blast := AbilityData.new()
+	blast.target = AbilityData.Target.CELL
+	blast.area_radius = 1
+	blast.min_range = 0
+	blast.max_range = 4
+	var around := func(shape: GridModel.AreaShape, affects: AbilityData.Affects) -> Array[Character]:
+		blast.area_shape = shape
+		blast.affects = affects
+		return AbilityCommandScript.new(healer, null, blast, Vector2i(2, 2), everyone)._area_targets(Vector2i(2, 2))
+
+	var square: Array[Character] = around.call(GridModel.AreaShape.SQUARE, AbilityData.Affects.ENEMIES)
+	_check(square.has(foe) and square.has(corner) and not square.has(far) and not square.has(ally) and not square.has(healer),
+			"a square of radius 1 catches the enemies in its 3x3, corner included, and not its own side")
+	var diamond: Array[Character] = around.call(GridModel.AreaShape.DIAMOND, AbilityData.Affects.ENEMIES)
+	_check(diamond.has(foe) and not diamond.has(corner), "a diamond of radius 1 misses the diagonal")
+	var cross: Array[Character] = around.call(GridModel.AreaShape.CROSS, AbilityData.Affects.ENEMIES)
+	_check(cross.has(foe) and not cross.has(corner), "a cross of radius 1 reaches the sides but not the corners")
+	blast.area_radius = 2
+	cross = around.call(GridModel.AreaShape.CROSS, AbilityData.Affects.ENEMIES)
+	_check(cross.has(far), "a cross of radius 2 reaches two cells along a line")
+	blast.area_radius = 1
+	var allies: Array[Character] = around.call(GridModel.AreaShape.SQUARE, AbilityData.Affects.ALLIES)
+	_check(allies.has(healer) and allies.has(ally) and not allies.has(foe), "an ALLIES area catches only the user's side")
+	var all: Array[Character] = around.call(GridModel.AreaShape.SQUARE, AbilityData.Affects.ALL)
+	_check(all.has(healer) and all.has(ally) and all.has(foe) and all.has(corner) and not all.has(far),
+			"an ALL area catches both sides inside its footprint")
+
+	foe.data.hp = 100
+	corner.data.hp = 100
+	blast.area_shape = GridModel.AreaShape.DIAMOND
+	blast.affects = AbilityData.Affects.ENEMIES
+	blast.dice_count = 1
+	blast.dice_sides = 4
+	healer.start_turn()
+	AbilityCommandScript.new(healer, null, blast, Vector2i(2, 2), everyone).execute()
+	_check(foe.data.hp < 100 and corner.data.hp == 100 and ally.data.hp > 0 and healer.data.hp > 0,
+			"a damaging area hurts the enemies inside its shape and nobody outside it")
+	pathfinder.set_grid(world_grid)
+	for fighter in everyone:
+		fighter.free()
+
+
 func _test_snapshot_keeps_uses() -> void:
 	var hero: PartyMemberData = party.members[0]
 	hero.spend_use(POTION)
@@ -309,6 +514,13 @@ func _test_pause_party_panel() -> void:
 	party.members[1].portrait = face
 	panel.refresh()
 	_check(panel._portraits[1].texture == face, "a member's portrait shows in their box")
+	_check(panel._stat_labels[1][1].text == "Lv 1  XP: 0/%d" % party.LEVEL_XP[1],
+			"the box shows the level and the XP to the next one, got %s" % panel._stat_labels[1][1].text)
+	_check(panel._stat_labels[1][4].text == "No picks yet", "and says so before anything is learned")
+	party.members[1].learned_abilities.append(load("res://combat/abilities/shield_bash.tres"))
+	party.members[1].feats.append(load("res://combat/feats/shatter.tres"))
+	panel.refresh()
+	_check(panel._stat_labels[1][4].text == "Shield Bash, Shatter", "learned abilities and feats are listed, got %s" % panel._stat_labels[1][4].text)
 	panel.close(false)
 	_check(panel.open_slot() == -1 and not panel._boxes[1].visible, "closing hides the box")
 	panel.free()
@@ -669,6 +881,67 @@ func _test_level_up_offers() -> void:
 	_check(stats.abilities.size() == 2, "learning never changes the shared class sheet")
 
 
+## Cards are only offered once they can be: min_level, `requires` (all of them), `requires_any` (one of them),
+## and tags make a card likelier when an earlier pick shares one
+func _test_level_up_requirements() -> void:
+	var stats := _stats()
+	var base := _unlock("base")
+	var needs_base := _unlock("needs_base")
+	needs_base.requires = [base] as Array[Unlockable]
+	var other := _unlock("other")
+	var either := _unlock("either")
+	either.requires_any = [base, other] as Array[Unlockable]
+	var late := _unlock("late")
+	late.min_level = 4
+	var both := _unlock("both")
+	both.requires = [base, other] as Array[Unlockable]
+	stats.pool = [base, needs_base, other, either, late, both] as Array[Unlockable]
+	var member := PartyMemberData.new(&"gate", "Gate", stats)
+	member.picks_owed = 3
+	var names := func() -> Array:
+		return LevelUpDraft.offers(member, LevelUpDraft.rng_for(member), 10).map(
+			func(u: Unlockable) -> String: return String(u.ability.id))
+	var first: Array = names.call()
+	first.sort()
+	_check(first == ["base", "other"], "only the cards with nothing to wait on are offered first, got %s" % [first])
+	LevelUpDraft.take(member, base)
+	var second: Array = names.call()
+	second.sort()
+	_check(second == ["either", "needs_base", "other"],
+			"taking one card opens what needed it, and `requires_any` needs just one, got %s" % [second])
+	_check(not second.has("both") and not second.has("late"), "a card needing two, or a later level, stays closed")
+	LevelUpDraft.take(member, other)
+	var third: Array = names.call()
+	third.sort()
+	_check(third == ["both", "either", "late", "needs_base"],
+			"with both taken, the card needing both opens, and the level-4 card now its level, got %s" % [third])
+
+	# Tags: a card sharing a tag with an earlier pick is drawn first about twice as often as a plain one
+	var plain := _unlock("plain")
+	var tagged := _unlock("tagged")
+	var pick := _unlock("pick")
+	pick.tags = [&"frost"] as Array[StringName]
+	tagged.tags = [&"frost"] as Array[StringName]
+	var tag_stats := _stats()
+	tag_stats.pool = [pick, plain, tagged] as Array[Unlockable]
+	var tagger := PartyMemberData.new(&"tagger", "Tagger", tag_stats)
+	LevelUpDraft.take(tagger, pick)
+	var tagged_first := 0
+	for seed_value in 600:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		if LevelUpDraft.offers(tagger, rng, 1)[0] == tagged:
+			tagged_first += 1
+	_check(tagged_first > 330 and tagged_first < 470, "a card sharing a tag is drawn first about 2 in 3 times, got %d of 600" % tagged_first)
+
+
+func _unlock(id: String) -> Unlockable:
+	var unlock := Unlockable.new()
+	unlock.ability = AbilityData.new()
+	unlock.ability.id = StringName(id)
+	return unlock
+
+
 ## A wall stops an area's spread: a cross aimed beside a wall doesn't reach the fighter behind it
 func _test_area_blocked_by_walls() -> void:
 	var world_grid: GridModel = pathfinder.get_grid()
@@ -779,3 +1052,494 @@ func _test_feat_hooks() -> void:
 	_check(foe.data.hp == foe_before, "but only once between the owner's turns")
 	for f in everyone:
 		f.free()
+
+
+# -- Feats ---------------------------------------------------------------------------------------
+# The feats the first five tests don't reach, grouped by class. Each builds its own little fight on open
+# floor (a wall-free grid, so the Bow and Zap always see their targets), gives the hero the feat, uses a
+# real ability, and checks what changed. Armor is 0 on every test fighter, so the HP a hit takes off is
+# exactly its roll plus whatever the feat added.
+
+## Open floor for a fight, returning the world grid to put back afterwards
+func _open_floor() -> GridModel:
+	var world: GridModel = pathfinder.get_grid()
+	pathfinder.set_grid(GridModel.new(Rect2i(-6, -6, 13, 13)))
+	return world
+
+
+func _give(fighter: Character, feat_id: String) -> Feat:
+	var feat: Feat = load("res://combat/feats/%s.tres" % feat_id)
+	fighter.data.feats.append(feat)
+	return feat
+
+
+func _foe(display_name: String, cell: Vector2i, hp := 100) -> Character:
+	var foe := _fighter(display_name, cell, hp)
+	foe.is_player_side = false
+	return foe
+
+
+func _ability(id: String) -> AbilityData:
+	return load("res://combat/abilities/%s.tres" % id)
+
+
+## user spends an action on ability against target and returns the command, whose roll is what was rolled
+func _cast(user: Character, target: Character, ability: AbilityData, everyone: Array[Character]):
+	user.has_action = true
+	user.has_bonus_action = true
+	var command = AbilityCommandScript.new(user, target, ability, null, everyone)
+	command.execute()
+	return command
+
+
+## Starts fighter's turn the way the turn loop does: its moves and actions, then its feats' turn-start hooks
+func _begin_turn(fighter: Character, everyone: Array[Character]) -> void:
+	fighter.start_turn()
+	for feat in fighter.feats():
+		feat.on_turn_start(fighter, everyone)
+
+
+func _free_all(fighters: Array) -> void:
+	for fighter in fighters:
+		fighter.free()
+
+
+func _test_fighter_feats() -> void:
+	var world := _open_floor()
+
+	# Cleaving Blow: a melee knockout swings at the enemy beside the one that fell, and only a knockout
+	var hero := _fighter("Hero", Vector2i(0, 0))
+	var first := _foe("First", Vector2i(0, 1), 1)
+	var beside := _foe("Beside", Vector2i(1, 1))
+	var spared := _foe("Spared", Vector2i(-1, 0))
+	var behind := _foe("Behind", Vector2i(-2, 0))
+	var everyone: Array[Character] = [hero, first, beside, spared, behind]
+	_give(hero, "cleaving_blow")
+	_cast(hero, first, SWORD, everyone)
+	_check(first.is_knocked_out() and beside.data.hp >= 92 and beside.data.hp <= 97,
+			"Cleaving Blow: a knockout swings 1d6+STR at the enemy beside it, which took %d" % (100 - beside.data.hp))
+	_cast(hero, spared, SWORD, everyone)
+	_check(not spared.is_knocked_out() and behind.data.hp == 100, "Cleaving Blow: a blow that doesn't knock out swings no further")
+	_free_all(everyone)
+
+	# Bulwark: allies beside the owner gain Shield when its turn starts, and nobody else
+	hero = _fighter("Hero", Vector2i(0, 0))
+	var ally := _fighter("Ally", Vector2i(1, 0))
+	var distant := _fighter("Distant", Vector2i(4, 4))
+	var enemy := _foe("Enemy", Vector2i(0, 1))
+	everyone = [hero, ally, distant, enemy]
+	_give(hero, "bulwark")
+	_begin_turn(hero, everyone)
+	_check(ally.has_status(&"shield") and not distant.has_status(&"shield") and not enemy.has_status(&"shield")
+			and not hero.has_status(&"shield"), "Bulwark: only the allies beside the owner gain Shield")
+	_free_all(everyone)
+
+	# Iron Stomach: a Health Potion heals 2 more and cures Poison
+	hero = _fighter("Hero", Vector2i(0, 0))
+	everyone = [hero]
+	_give(hero, "iron_stomach")
+	hero.data.hp = 5
+	var venom := _status(&"poison", 3)
+	venom.hp_per_turn = -1
+	hero.apply_status(venom)
+	var sip = _cast(hero, hero, POTION, everyone)
+	_check(hero.data.hp == 5 + sip.roll.total + 2 and not hero.has_status(&"poison"),
+			"Iron Stomach: the Potion heals 2 more and cures Poison, healed %d from a %d" % [hero.data.hp - 5, sip.roll.total])
+	_free_all(everyone)
+	pathfinder.set_grid(world)
+
+
+func _test_archer_feats() -> void:
+	var world := _open_floor()
+	var bow := _ability("bow")
+
+	# Sniper: +2 from 6 cells away, nothing closer
+	var hero := _fighter("Hero", Vector2i(-3, 0))
+	var foe := _foe("Foe", Vector2i(3, 0))
+	var everyone: Array[Character] = [hero, foe]
+	_give(hero, "sniper")
+	var shot = _cast(hero, foe, bow, everyone)
+	_check(100 - foe.data.hp == shot.roll.total + 2, "Sniper: +2 at 6 cells, took %d from a %d" % [100 - foe.data.hp, shot.roll.total])
+	foe.data.hp = 100
+	foe.cell = Vector2i(2, 0)
+	shot = _cast(hero, foe, bow, everyone)
+	_check(100 - foe.data.hp == shot.roll.total, "Sniper: nothing extra at 5 cells")
+	_free_all(everyone)
+
+	# Steady Aim: +1d4 while the owner hasn't moved this turn
+	hero = _fighter("Hero", Vector2i(0, 0))
+	foe = _foe("Foe", Vector2i(0, 1))
+	everyone = [hero, foe]
+	_give(hero, "steady_aim")
+	hero.start_turn()
+	var swing = _cast(hero, foe, SWORD, everyone)
+	var bonus: int = 100 - foe.data.hp - swing.roll.total
+	_check(bonus >= 1 and bonus <= 4, "Steady Aim: +1d4 standing still, added %d" % bonus)
+	foe.data.hp = 100
+	hero.start_turn()
+	hero.moves_left -= 1
+	swing = _cast(hero, foe, SWORD, everyone)
+	_check(100 - foe.data.hp == swing.roll.total, "Steady Aim: nothing once the owner has moved")
+	_free_all(everyone)
+
+	# Skirmisher: a damaging hit gives 2 more moves, once a turn
+	hero = _fighter("Hero", Vector2i(0, 0))
+	foe = _foe("Foe", Vector2i(0, 1))
+	everyone = [hero, foe]
+	var skirmisher := _give(hero, "skirmisher")
+	_begin_turn(hero, everyone)
+	var moves := hero.moves_left
+	_cast(hero, foe, SWORD, everyone)
+	_check(hero.moves_left == moves + 2 and hero.steps_walked() == 0, "Skirmisher: a hit gives 2 more moves, none of them counted as walked")
+	_cast(hero, foe, SWORD, everyone)
+	_check(hero.moves_left == moves + 2, "Skirmisher: only once a turn")
+	_begin_turn(hero, everyone)
+	_cast(hero, foe, SWORD, everyone)
+	_check(hero.moves_left == moves + 2 and skirmisher != null, "Skirmisher: and again the next turn")
+	_free_all(everyone)
+
+	# Relentless Mark: damage on a Marked target refreshes the Mark, and an unmarked one stays unmarked
+	hero = _fighter("Hero", Vector2i(0, 0))
+	foe = _foe("Foe", Vector2i(0, 1))
+	var fresh := _foe("Fresh", Vector2i(1, 0))
+	everyone = [hero, foe, fresh]
+	_give(hero, "relentless_mark")
+	foe.apply_status(load("res://combat/status_effects/marked.tres"))
+	foe.status_effects[0].duration_turns = 1
+	_cast(hero, foe, SWORD, everyone)
+	_check(foe.status_effects.size() == 1 and foe.status_effects[0].duration_turns == 2, "Relentless Mark: a hit refreshes the Mark to full")
+	_cast(hero, fresh, SWORD, everyone)
+	_check(not fresh.has_status(&"marked"), "Relentless Mark: a target that wasn't Marked isn't")
+	_free_all(everyone)
+	pathfinder.set_grid(world)
+
+
+func _test_healer_feats() -> void:
+	var world := _open_floor()
+	var mend := _ability("mend")
+
+	# Guardian Angel: a heal on an ally under 25% HP also gives Shield
+	var hero := _fighter("Hero", Vector2i(0, 0))
+	var ally := _fighter("Ally", Vector2i(1, 0))
+	var everyone: Array[Character] = [hero, ally]
+	_give(hero, "guardian_angel")
+	ally.data.hp = 3
+	_cast(hero, ally, mend, everyone)
+	_check(ally.has_status(&"shield"), "Guardian Angel: a heal on an ally under 25% HP also shields them")
+	ally.status_effects.clear()
+	ally.data.hp = 12
+	_cast(hero, ally, mend, everyone)
+	_check(not ally.has_status(&"shield"), "Guardian Angel: a healthier ally gets no Shield")
+	_free_all(everyone)
+
+	# Overflow: a heal that overflows by 3 or more gives Shield. Fixed dice, so the overflow is exact
+	hero = _fighter("Hero", Vector2i(0, 0))
+	ally = _fighter("Ally", Vector2i(1, 0))
+	everyone = [hero, ally]
+	_give(hero, "overflow")
+	var burst := AbilityData.new()
+	burst.target = AbilityData.Target.ALLY
+	burst.effect = AbilityData.Effect.HEAL
+	burst.min_range = 0
+	burst.max_range = 4
+	burst.dice_sides = 1
+	ally.data.hp = ally.data.max_hp - 1
+	burst.dice_count = 3
+	_cast(hero, ally, burst, everyone)
+	_check(not ally.has_status(&"shield"), "Overflow: healing 3 into 1 missing HP overflows by 2, which is not enough")
+	ally.data.hp = ally.data.max_hp - 1
+	burst.dice_count = 5
+	_cast(hero, ally, burst, everyone)
+	_check(ally.has_status(&"shield"), "Overflow: healing 5 into 1 missing HP overflows by 4, which gives Shield")
+	_free_all(everyone)
+
+	# Field Medic: allies beside the owner regain 1 HP at the start of its turn, nobody else does
+	hero = _fighter("Hero", Vector2i(0, 0))
+	ally = _fighter("Ally", Vector2i(1, 0))
+	var distant := _fighter("Distant", Vector2i(4, 4))
+	var enemy := _foe("Enemy", Vector2i(0, 1))
+	everyone = [hero, ally, distant, enemy]
+	_give(hero, "field_medic")
+	for fighter in [ally, distant, enemy]:
+		fighter.data.hp = 5
+	_begin_turn(hero, everyone)
+	_check(ally.data.hp == 6 and distant.data.hp == 5 and enemy.data.hp == 5, "Field Medic: only the ally beside the owner heals 1")
+	_free_all(everyone)
+
+	# Martyr: Mend on an ally heals the owner for half as much, and a Mend on yourself isn't doubled
+	hero = _fighter("Hero", Vector2i(0, 0))
+	ally = _fighter("Ally", Vector2i(1, 0))
+	everyone = [hero, ally]
+	_give(hero, "martyr")
+	hero.data.hp = 5
+	ally.data.hp = 1
+	var cast = _cast(hero, ally, mend, everyone)
+	_check(hero.data.hp - 5 == maxi(1, cast.roll.total / 2),
+			"Martyr: Mend on an ally heals the owner for half, healed %d from a %d" % [hero.data.hp - 5, cast.roll.total])
+	hero.data.hp = 5
+	cast = _cast(hero, hero, mend, everyone)
+	_check(hero.data.hp - 5 == cast.roll.total, "Martyr: Mend on yourself heals once")
+	_free_all(everyone)
+
+	# Blessed Strikes: Smite heals the most wounded ally for half the damage
+	hero = _fighter("Hero", Vector2i(0, 0))
+	var worst := _fighter("Worst", Vector2i(4, 4))
+	var better := _fighter("Better", Vector2i(4, 3))
+	var foe := _foe("Foe", Vector2i(0, 2))
+	everyone = [hero, worst, better, foe]
+	_give(hero, "blessed_strikes")
+	worst.data.hp = 5
+	better.data.hp = 15
+	_cast(hero, foe, _ability("smite"), everyone)
+	var dealt: int = 100 - foe.data.hp
+	_check(worst.data.hp - 5 == maxi(1, dealt / 2) and better.data.hp == 15 and hero.data.hp == hero.data.max_hp,
+			"Blessed Strikes: the most wounded ally heals half of the %d dealt, healed %d" % [dealt, worst.data.hp - 5])
+	_free_all(everyone)
+	pathfinder.set_grid(world)
+
+
+func _test_mage_feats() -> void:
+	var world := _open_floor()
+
+	# Contagion: knocking out a Poisoned enemy poisons the ones beside it. A clean knockout spreads nothing
+	var hero := _fighter("Hero", Vector2i(0, 0))
+	var sick := _foe("Sick", Vector2i(0, 1), 1)
+	var beside := _foe("Beside", Vector2i(1, 1))
+	var far := _foe("Far", Vector2i(4, 4))
+	var clean := _foe("Clean", Vector2i(-1, 0), 1)
+	var neighbour := _foe("Neighbour", Vector2i(-2, 0))
+	var everyone: Array[Character] = [hero, sick, beside, far, clean, neighbour]
+	_give(hero, "contagion")
+	sick.apply_status(load("res://combat/status_effects/poison.tres"))
+	_cast(hero, sick, SWORD, everyone)
+	_check(sick.is_knocked_out() and beside.has_status(&"poison") and not far.has_status(&"poison"),
+			"Contagion: a Poisoned knockout poisons the enemy beside it, and not one far away")
+	_cast(hero, clean, SWORD, everyone)
+	_check(clean.is_knocked_out() and not neighbour.has_status(&"poison"), "Contagion: a knockout that wasn't Poisoned spreads nothing")
+	_free_all(everyone)
+
+	# Overcharge: a Zap that rolls its top face arcs to the nearest other enemy within 3. One-sided dice
+	# always roll the top face, so the arc is certain, and a different ability id never arcs
+	hero = _fighter("Hero", Vector2i(0, 0))
+	var target := _foe("Target", Vector2i(0, 2))
+	var nearest := _foe("Nearest", Vector2i(1, 2))
+	var edge := _foe("Edge", Vector2i(3, 2))
+	var out_of_reach := _foe("OutOfReach", Vector2i(5, 2))
+	everyone = [hero, target, nearest, edge, out_of_reach]
+	_give(hero, "overcharge")
+	var zap := AbilityData.new()
+	zap.id = &"zap"
+	zap.min_range = 1
+	zap.max_range = 8
+	zap.dice_sides = 1
+	_cast(hero, target, zap, everyone)
+	_check(nearest.data.hp < 100 and nearest.data.hp >= 90 and edge.data.hp == 100 and out_of_reach.data.hp == 100,
+			"Overcharge: a top-face Zap arcs 1d10 to the nearest other enemy only, which took %d" % (100 - nearest.data.hp))
+	nearest.data.hp = 100
+	zap.id = &"bolt"
+	_cast(hero, target, zap, everyone)
+	_check(nearest.data.hp == 100, "Overcharge: only a Zap arcs")
+	_free_all(everyone)
+
+	# Arcane Recovery: a spell knockout regains a spent use, once a fight. A weapon knockout doesn't
+	hero = _fighter("Hero", Vector2i(0, 0))
+	var first := _foe("First", Vector2i(0, 1), 1)
+	var second := _foe("Second", Vector2i(1, 2), 1)
+	everyone = [hero, first, second]
+	_give(hero, "arcane_recovery")
+	hero.data.spend_use(POTION)
+	_cast(hero, first, SWORD, everyone)
+	_check(first.is_knocked_out() and hero.data.uses_left[POTION] == 1, "Arcane Recovery: a weapon knockout regains nothing")
+	_cast(hero, second, _ability("zap"), everyone)
+	_check(second.is_knocked_out() and hero.data.uses_left[POTION] == 2, "Arcane Recovery: a spell knockout regains a spent use")
+	hero.data.spend_use(POTION)
+	var third := _foe("Third", Vector2i(2, 2), 1)
+	everyone.append(third)
+	_cast(hero, third, _ability("zap"), everyone)
+	_check(third.is_knocked_out() and hero.data.uses_left[POTION] == 1, "Arcane Recovery: only once a fight")
+	_free_all(everyone)
+	pathfinder.set_grid(world)
+
+
+func _test_any_class_feats() -> void:
+	var world := _open_floor()
+
+	# Opportunist: +1d6 against a target with any status
+	var hero := _fighter("Hero", Vector2i(0, 0))
+	var marked := _foe("Marked", Vector2i(0, 1))
+	var plain := _foe("Plain", Vector2i(1, 0))
+	var everyone: Array[Character] = [hero, marked, plain]
+	_give(hero, "opportunist")
+	marked.apply_status(_status(&"slow"))
+	var hit = _cast(hero, marked, SWORD, everyone)
+	var bonus: int = 100 - marked.data.hp - hit.roll.total
+	_check(bonus >= 1 and bonus <= 6, "Opportunist: +1d6 on a target with a status, added %d" % bonus)
+	hit = _cast(hero, plain, SWORD, everyone)
+	_check(100 - plain.data.hp == hit.roll.total, "Opportunist: nothing on a target with no status")
+	_free_all(everyone)
+
+	# Tactician: +1 move every turn, not counted as walked
+	hero = _fighter("Hero", Vector2i(0, 0))
+	everyone = [hero]
+	_give(hero, "tactician")
+	_begin_turn(hero, everyone)
+	_check(hero.moves_left == hero.data.move_range + 1 and hero.steps_walked() == 0, "Tactician: +1 move, none of it counted as walked")
+	_begin_turn(hero, everyone)
+	_check(hero.moves_left == hero.data.move_range + 1, "Tactician: and it doesn't pile up turn after turn")
+	_free_all(everyone)
+
+	# Lucky: once a turn, a roll below its average gets +2. Hooks called with built rolls, since a roll
+	# can't be forced below its average
+	hero = _fighter("Hero", Vector2i(0, 0))
+	everyone = [hero]
+	var lucky := _give(hero, "lucky")
+	var d6 := AbilityData.new()
+	var ctx := AbilityContext.new()
+	ctx.actor = hero
+	ctx.ability = d6
+	ctx.roll = Roll.new(6, [6] as Array[int])
+	lucky.modify_roll(ctx)
+	_check(ctx.bonus == 0, "Lucky: a high roll gets nothing")
+	ctx.roll = Roll.new(6, [1] as Array[int])
+	lucky.modify_roll(ctx)
+	_check(ctx.bonus == 2, "Lucky: a roll of 1 on a d6 (average 3.5) gets +2")
+	lucky.modify_roll(ctx)
+	_check(ctx.bonus == 2, "Lucky: only once a turn")
+	_begin_turn(hero, everyone)
+	lucky.modify_roll(ctx)
+	_check(ctx.bonus == 4, "Lucky: and again the next turn")
+	d6.effect = AbilityData.Effect.NONE
+	hero.feat_memory.clear()
+	lucky.modify_roll(ctx)
+	_check(ctx.bonus == 4, "Lucky: a status-only ability has nothing to boost")
+	_free_all(everyone)
+
+	# Second Breath: once a fight, a hit that leaves the owner standing under 25% HP heals 1d6
+	hero = _fighter("Hero", Vector2i(0, 0))
+	everyone = [hero]
+	var breath := _give(hero, "second_breath")
+	ctx = AbilityContext.new()
+	ctx.target = hero
+	ctx.rng = RandomNumberGenerator.new()
+	hero.data.hp = 10
+	breath.on_hit_taken(ctx)
+	_check(hero.data.hp == 10, "Second Breath: nothing while the owner is above 25% HP")
+	hero.data.hp = 3
+	breath.on_hit_taken(ctx)
+	_check(hero.data.hp >= 4 and hero.data.hp <= 9, "Second Breath: under 25% HP heals 1d6, now %d" % hero.data.hp)
+	hero.data.hp = 3
+	breath.on_hit_taken(ctx)
+	_check(hero.data.hp == 3, "Second Breath: only once a fight")
+	hero.data.hp = 0
+	hero.feat_memory.clear()
+	breath.on_hit_taken(ctx)
+	_check(hero.data.hp == 0, "Second Breath: it can't revive a fighter who went down")
+	_free_all(everyone)
+	pathfinder.set_grid(world)
+
+
+# -- Game state and the level-up picker ------------------------------------------------------------
+
+## LEVEL_UP is only reachable from exploration and only leads back to it, and it was added last so the
+## state numbers scenes store don't shift
+func _test_level_up_state() -> void:
+	party.reset()
+	gm.change_state(gm.State.EXPLORATION)
+	var keys: Array = gm.State.keys()
+	_check(keys.back() == "LEVEL_UP" and gm.State.COMBAT == 3, "LEVEL_UP is the last state, so combat.tscn's stored state number holds")
+	_check(gm.can_change_to(gm.State.LEVEL_UP), "exploration can open the level-up picker")
+	gm.change_state(gm.State.LEVEL_UP)
+	_check(gm.can_change_to(gm.State.EXPLORATION), "the picker returns to exploration")
+	_check(not gm.can_change_to(gm.State.PAUSE) and not gm.can_change_to(gm.State.COMBAT)
+			and not gm.can_change_to(gm.State.MAIN_MENU), "and nothing else, so Esc can't pause under it")
+	var audio := _tree.root.get_node("AudioManager")
+	_check(audio.track_for_state(gm.State.LEVEL_UP) == audio.current_track(), "the picker keeps whatever music was playing")
+	gm.change_state(gm.State.EXPLORATION)
+
+
+## XP that levels someone opens the picker over exploration with three cards, one member at a time, until
+## every pick is made. A level-3 pick offers feats, and picks are theirs alone
+func _test_level_up_picker() -> void:
+	party.reset()
+	if gm.current_state != gm.State.EXPLORATION:
+		gm.change_state(gm.State.EXPLORATION)
+	var main := _tree.current_scene
+	var picker := main.get_node("UI/LevelUpPicker") as LevelUpPicker
+	var toast := main.get_node("UI/XpToast") as Label
+	await _tree.process_frame
+	_check(not picker.visible and not toast.visible, "the picker and the toast start hidden")
+	var hero: PartyMemberData = party.members[0]
+	var archer := PartyMemberData.new(&"archer_probe", "Archer", load("res://entities/stats/archer.tres"))
+	party.add_member(archer)
+
+	# Both reach level 2, so both owe a pick. The first member's cards come first
+	var abilities_before := hero.abilities.size()
+	party.award_xp(2 * party.LEVEL_XP[1])
+	await _tree.process_frame
+	await _tree.process_frame
+	_check(toast.visible and toast.text == "+%d XP each" % party.LEVEL_XP[1], "the toast shows each member's share, got '%s'" % toast.text)
+	_check(gm.current_state == gm.State.LEVEL_UP and picker.visible, "a level-up opens the picker over exploration")
+	_check(not gm.can_change_to(gm.State.PAUSE), "and Esc can't pause underneath it")
+	var cards := picker._cards.get_children()
+	_check(cards.size() == 3, "three cards are offered, got %d" % cards.size())
+	_check(picker._heading.text.contains(hero.display_name) and picker._heading.text.contains("level 2"),
+			"the first member's level-2 pick is shown, got '%s'" % picker._heading.text)
+	var panel := picker.get_child(1).get_child(0) as Control
+	_check(_tree.root.get_visible_rect().encloses(panel.get_global_rect()), "the panel fits on screen")
+	for card: Button in cards:
+		_check(card.text.count("\n") >= 1 and card.tooltip_text != "", "each card shows a name and details, with the full tooltip on hover")
+	# Focus is for the keyboard and pad only, as in the menus, so a mouse player never has a card left lit
+	var input := main.get_node("InputController") as InputController
+	var lit := func() -> Array:
+		return picker._cards.get_children().filter(func(c: Button) -> bool: return c.has_focus())
+	_check(not input.is_pad_driving() and lit.call().is_empty(), "for a mouse player no card starts out highlighted")
+	input.navigate_requested.emit(Vector2i(1, 0))
+	_check(cards[0].has_focus() and lit.call().size() == 1, "the first keyboard step lands on the first card")
+	input.navigate_requested.emit(Vector2i(1, 0))
+	_check(cards[1].has_focus() and lit.call().size() == 1, "the next step moves along, one card lit at a time")
+	input.navigate_requested.emit(Vector2i(-1, 0))
+	input.navigate_requested.emit(Vector2i(-1, 0))
+	_check(cards[2].has_focus(), "stepping back from the first card wraps to the last, not out of the picker")
+	input.input_device_changed.emit(false)
+	_check(lit.call().is_empty(), "going back to the mouse drops the highlight")
+	# A pad starts on the first card of each member's cards
+	input._using_pad = true
+	(cards[0] as Button).pressed.emit()
+	await _tree.process_frame
+	await _tree.process_frame
+	_check(hero.abilities.size() == abilities_before + 1 and hero.picks_owed == 0 and archer.picks_owed == 1,
+			"the pick is the first member's alone, and the second still owes theirs")
+	_check(gm.current_state == gm.State.LEVEL_UP and picker.visible and picker._heading.text.contains("Archer"),
+			"the picker stays open and moves on to the second member, got '%s'" % picker._heading.text)
+	cards = picker._cards.get_children()
+	_check(cards[0].has_focus() and lit.call().size() == 1, "with a pad driving, the next member's cards open on their first card")
+	input._using_pad = false
+	input.input_device_changed.emit(false)
+	_check(lit.call().is_empty(), "and the highlight goes when the mouse takes over")
+	(cards[1] as Button).pressed.emit()
+	await _tree.process_frame
+	await _tree.process_frame
+	_check(archer.picks_owed == 0 and archer.learned_abilities.size() == 1, "the second member's pick is learned")
+	_check(gm.current_state == gm.State.EXPLORATION and not picker.visible, "with every pick made, the picker closes back to exploration")
+
+	# Level 3 offers feats, and a feat card shows its name and text
+	party.award_xp(2 * (party.LEVEL_XP[2] - party.LEVEL_XP[1]))
+	await _tree.process_frame
+	await _tree.process_frame
+	cards = picker._cards.get_children()
+	var offers := LevelUpDraft.offers(hero, LevelUpDraft.rng_for(hero))
+	_check(picker.visible and picker._heading.text.contains("level 3") and cards.size() == offers.size() and not offers.is_empty()
+			and offers.all(func(u: Unlockable) -> bool: return u.feat != null), "the level-3 pick offers feats")
+	for i in cards.size():
+		_check((cards[i] as Button).text.begins_with(offers[i].feat.display_name), "the feat card is named for its feat: %s" % offers[i].feat.display_name)
+	var chosen: Feat = offers[0].feat
+	(cards[0] as Button).pressed.emit()
+	await _tree.process_frame
+	await _tree.process_frame
+	_check(hero.feats.has(chosen), "a taken feat joins the member's feats")
+	(picker._cards.get_children()[0] as Button).pressed.emit()
+	await _tree.process_frame
+	await _tree.process_frame
+	_check(gm.current_state == gm.State.EXPLORATION and not picker.visible, "and the archer's level-3 pick closes it")
+	party.reset()
+	await _tree.process_frame

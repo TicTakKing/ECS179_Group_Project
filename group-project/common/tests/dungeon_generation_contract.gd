@@ -363,7 +363,8 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		await _walk_until_pulled(main, data, target, hero)
 		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell != target
 			and world_entities._pending_group.has(world_entities._encounters.get(target)),
-			"normal movement pulls encounter %s from another cell" % target)
+			"normal movement pulls encounter %s from another cell (state %s, hero on %s)"
+			% [target, GameManager.State.keys()[GameManager.current_state], hero.cell])
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			return
 		if target == data.encounter_cells[0]:

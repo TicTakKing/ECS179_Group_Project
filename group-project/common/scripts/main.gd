@@ -52,6 +52,10 @@ func _ready() -> void:
 	if menus != null and menus.has_method(&"bind_input"):
 		menus.bind_input(input_controller)
 		menus.bind_dungeon_loader(world.get_node_or_null(^"DungeonLoader") as DungeonLoader)
+	# The level-up picker follows the same rule as the menus: a focus ring only for the keyboard and pad
+	var picker := get_node_or_null(^"UI/LevelUpPicker") as LevelUpPicker
+	if picker != null:
+		picker.bind_input(input_controller)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)

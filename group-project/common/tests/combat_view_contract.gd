@@ -61,6 +61,7 @@ func _ready() -> void:
 	_check_the_board_covers_the_fight()
 	_check_live_wall_cover()
 	_check_attack_highlights_follow_targeting()
+	_check_area_footprint_follows_hover()
 	_check_the_camera_is_the_fight_s()
 	_check_the_fight_is_on_screen()
 	await _check_combat_sides()
@@ -244,6 +245,59 @@ func _check_attack_highlights_follow_targeting() -> void:
 	_hud._on_cancel()
 	_expect(not overlay.has_layer(CombatView.LAYER_ATTACK) and overlay.has_layer(CombatView.LAYER_REACH),
 		"cancel clears attack highlights while leaving move reach")
+
+
+func _check_area_footprint_follows_hover() -> void:
+	print("-- an armed area previews the cells it would reach, and walls stop it")
+	var overlay := _view.overlay
+	var bar := _hud.get_node(^"Actions/Bar") as AbilityBar
+	var wall := Battlefield.COVER_CELL
+	var aim := wall + Vector2i.RIGHT
+	var behind := wall + Vector2i.LEFT
+	var cross := AbilityData.new()
+	cross.target = AbilityData.Target.CELL
+	cross.min_range = 0
+	cross.max_range = 8
+	cross.area_radius = 2
+	cross.area_shape = GridModel.AreaShape.CROSS
+	_expect(Pathfinder.is_walkable(aim) and Pathfinder.is_walkable(behind) and Pathfinder.is_walkable(aim + Vector2i.RIGHT),
+		"the cells either side of the cover wall are floor, so the wall is what separates them")
+	bar._toggle(cross)
+	_expect(overlay.layer_cells(CombatView.LAYER_ATTACK).has(aim), "the cell beside the wall is a legal aim")
+	_expect(not overlay.has_layer(CombatView.LAYER_AREA), "nothing is previewed until the pointer is over a cell")
+	_view._on_cell_hovered(aim, {})
+	var footprint := overlay.layer_cells(CombatView.LAYER_AREA)
+	_expect(footprint.has(aim) and footprint.has(aim + Vector2i.RIGHT),
+		"hovering an aim cell previews the cross around it (%s)" % [footprint])
+	_expect(not footprint.has(wall) and not footprint.has(behind),
+		"the wall and the floor behind it are left out, because a wall stops the spread")
+	_expect(not footprint.has(aim + Vector2i(1, 1)) and not footprint.has(aim + Vector2i(1, -1)),
+		"a cross leaves its corners out")
+	_expect(overlay.layer_cells(CombatView.LAYER_HOVER) == [aim], "the hovered cell itself is still marked on top")
+
+	var square := cross.duplicate() as AbilityData
+	square.area_shape = GridModel.AreaShape.SQUARE
+	square.area_radius = 1
+	bar._toggle(square)
+	_view._on_cell_hovered(aim + Vector2i.RIGHT, {})
+	var block := overlay.layer_cells(CombatView.LAYER_AREA)
+	_expect(block.has(aim + Vector2i(1, 1)) and block.has(aim + Vector2i(2, -1)) and block.has(aim) and not block.has(wall),
+		"a square previews its 3x3 including the corners, still without the wall")
+
+	var single := AbilityData.new()
+	single.max_range = 6
+	bar._toggle(single)
+	_view._on_cell_hovered(aim, {})
+	_expect(not overlay.has_layer(CombatView.LAYER_AREA), "a single-target ability previews no footprint")
+	bar._toggle(cross)
+	_view._on_cell_hovered(aim, {})
+	_expect(overlay.has_layer(CombatView.LAYER_AREA), "arming the area again brings it back")
+	_view._on_cell_hover_cleared()
+	_expect(not overlay.has_layer(CombatView.LAYER_AREA), "moving the pointer off the board clears the footprint")
+	_view._on_cell_hovered(aim, {})
+	_hud._on_cancel()
+	_expect(not overlay.has_layer(CombatView.LAYER_AREA), "cancelling the ability clears it as well")
+	_view._on_cell_hover_cleared()
 
 
 func _check_the_board_covers_the_fight() -> void:
