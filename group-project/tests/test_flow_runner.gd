@@ -40,6 +40,7 @@ func run(tree: SceneTree) -> int:
 	_test_initiative_order()
 	_test_status_ticks_and_expires()
 	_test_status_effect_rules()
+	_test_status_applied_signal_and_popup_colors()
 	_test_area_affects_and_shapes()
 	_test_xp_and_level_ups()
 	_test_level_up_offers()
@@ -293,6 +294,64 @@ func _status(id: StringName, duration := 1) -> StatusEffectData:
 	return effect
 
 
+## What the status pop-up is built from: the signal a status announces itself with, and the
+## name and colour it floats in
+func _test_status_applied_signal_and_popup_colors() -> void:
+	var a := _fighter("A", Vector2i.ZERO)
+	var seen: Array[StatusEffectData] = []
+	a.status_applied.connect(func(effect: StatusEffectData) -> void: seen.append(effect))
+	var shield := _status(&"shield", 2)
+	a.apply_status(shield)
+	_check(seen.size() == 1 and seen[0] == shield, "a new status announces itself with `status_applied`")
+	_check(a.has_status(&"shield"), "and is already on the fighter when it does")
+	a.apply_status(shield)
+	_check(seen.size() == 2 and a.status_effects.size() == 1, "a refresh announces itself too, without adding a copy")
+	var stacking := _status(&"charge_up", 2)
+	stacking.stacks = true
+	a.apply_status(stacking)
+	a.apply_status(stacking)
+	_check(seen.size() == 4, "and so does each copy of a stacking status")
+	a.apply_status(null)
+	_check(seen.size() == 4, "a null status announces nothing")
+	a.free()
+
+	var harmful := _status(&"poison", 2)
+	harmful.hp_per_turn = -2
+	var helpful := _status(&"shield", 2)
+	helpful.armor_delta = 2
+	_check(harmful.popup_color() == UiDesign.DANGER, "an uncoloured harmful status pops in the danger colour")
+	_check(helpful.popup_color() == UiDesign.GOOD, "an uncoloured helpful status pops in the good colour")
+	var picked := Color(0.1, 0.2, 0.3, 1.0)
+	harmful.color = picked
+	_check(harmful.popup_color() == picked, "a status with a colour picked pops in it, harmful or not")
+	_check(_status(&"saving_grace").shown_name() == "Saving Grace", "an unnamed status shows its id, capitalised")
+	var named := _status(&"slow")
+	named.display_name = "Chilled"
+	_check(named.shown_name() == "Chilled", "and a named one shows its name")
+
+	# Every shipped status has a colour of its own, so a new one can't be forgotten
+	var uncoloured: PackedStringArray = []
+	var shipped := 0
+	for file in DirAccess.get_files_at("res://combat/status_effects"):
+		if not file.ends_with(".tres"):
+			continue
+		var effect := load("res://combat/status_effects/" + file) as StatusEffectData
+		shipped += 1
+		if effect == null or effect.color.a <= 0.0 or effect.shown_name().is_empty():
+			uncoloured.append(file)
+	_check(shipped > 0 and uncoloured.is_empty(), "every shipped status has a colour and a name, missing: %s" % [uncoloured])
+	var by_id := {}
+	var split: PackedStringArray = []
+	for file in DirAccess.get_files_at("res://combat/status_effects"):
+		if not file.ends_with(".tres"):
+			continue
+		var effect := load("res://combat/status_effects/" + file) as StatusEffectData
+		if effect != null and by_id.has(effect.id) and by_id[effect.id] != effect.color:
+			split.append(String(effect.id))
+		by_id[effect.id] = effect.color
+	_check(split.is_empty(), "statuses that share an id share a colour, split: %s" % [split])
+
+
 ## Effects read through Character: armor, damage, movement, stun, and refreshing instead of stacking
 func _test_status_effect_rules() -> void:
 	var a := _fighter("A", Vector2i.ZERO)
@@ -312,14 +371,16 @@ func _test_status_effect_rules() -> void:
 			"a negative armor effect never drops below no armor, and the sheet is untouched")
 	_check(a.data.stats.armor == 0, "effects are read through the character and never written to the shared class sheet")
 
-	# Reapplying refreshes to the longer duration, and only `stacks` adds a copy
+	# Reapplying refreshes instead of adding a copy: half the turns left (rounded down) plus the
+	# new duration. Only `stacks` adds a copy
 	var longer := _status(&"shield", 3)
 	longer.armor_delta = 10
 	a.apply_status(longer)
-	_check(a.status_effects.size() == 1 and a.status_effects[0].duration_turns == 3,
-			"reapplying a status refreshes it to the longer duration instead of adding a copy")
+	_check(a.status_effects.size() == 1 and a.status_effects[0].duration_turns == 4,
+			"reapplying a status refreshes it to half the turns left plus the new duration (2 / 2 + 3), not a second copy")
 	a.apply_status(shield)
-	_check(a.status_effects[0].duration_turns == 3, "and a shorter one never cuts it")
+	_check(a.status_effects.size() == 1 and a.status_effects[0].duration_turns == 4,
+			"and again off the new total (4 / 2 + 2)")
 	_check(shield.duration_turns == 2 and longer.duration_turns == 3, "the shared resources are untouched")
 	var stacking := _status(&"charge_up", 2)
 	stacking.stacks = true
@@ -626,7 +687,7 @@ func _test_brainstorm_feats() -> void:
 	_check(stunned == 20, "Stunner: 70%% plus 30 always stuns, %d of 20" % stunned)
 	_free_all(everyone)
 
-	# Scavenger: 1 in 8 to give back a use of the spent ability with the fewest left
+	# Scavenger: a kill has ScavengerFeat.REFUND_CHANCE to give back a use of the spent ability with the fewest left
 	hero = _fighter("Hero", Vector2i(0, 0))
 	foe = _foe("Foe", Vector2i(0, 1), 1)
 	var zap := _ability("zap")
@@ -640,9 +701,11 @@ func _test_brainstorm_feats() -> void:
 	for candidate in 200:
 		var probe := RandomNumberGenerator.new()
 		probe.seed = candidate
-		if probe.randf() < 0.125 and lucky_seed < 0:
+		# One draw per seed, as the feat makes, so a seed is judged on the roll it would give
+		var roll := probe.randf()
+		if roll < ScavengerFeat.REFUND_CHANCE and lucky_seed < 0:
 			lucky_seed = candidate
-		elif probe.randf() >= 0.125 and unlucky_seed < 0:
+		elif roll >= ScavengerFeat.REFUND_CHANCE and unlucky_seed < 0:
 			unlucky_seed = candidate
 	ctx = AbilityContext.new()
 	ctx.actor = hero
@@ -735,10 +798,39 @@ func _test_pause_party_panel() -> void:
 	_check(panel._stat_labels[1][1].text == "Lv 1  XP: 0/%d" % party.LEVEL_XP[1],
 			"the box shows the level and the XP to the next one, got %s" % panel._stat_labels[1][1].text)
 	_check(panel._stat_labels[1][4].text == "No picks yet", "and says so before anything is learned")
+	var tops: Array[float] = []
+	panel.card_top_changed.connect(func(top: float) -> void: tops.append(top))
+	panel.close(false)  # settle the slide `open(1)` started, so positions can be read
+	panel.open(1, false)
+	var card: Control = panel._boxes[1]
+	_check(card is NinePatchRect, "a card is a nine-patch, so it can grow without stretching its art")
+	_check(card.size.y == panel.BIG_LEFT.size.y and card.position.y == panel.BIG_OPEN_Y,
+			"a short picks list leaves the card at its drawn size and place")
+	_check(tops.back() == panel.BIG_OPEN_Y, "and the menu is told the card's top is at its usual place")
+	for child in panel.get_children():
+		_check(not (child is Label and (child as Label).text.contains("Select a name")), "the pause screen has no selection hint above the cards")
 	party.members[1].learned_abilities.append(load("res://combat/abilities/shield_bash.tres"))
 	party.members[1].feats.append(load("res://combat/feats/shatter.tres"))
 	panel.refresh()
 	_check(panel._stat_labels[1][4].text == "Shield Bash, Shatter", "learned abilities and feats are listed, got %s" % panel._stat_labels[1][4].text)
+	# A long picks list wraps, and the card grows upward to hold it, its bottom staying on the name strip
+	for ability_id in ["hunters_mark", "bless", "brace", "fleet", "frost_nova", "hex", "regenerate", "ray_of_frost"]:
+		party.members[1].learned_abilities.append(load("res://combat/abilities/%s.tres" % ability_id))
+	panel.refresh()
+	var picks: Label = panel._stat_labels[1][panel.PICKS_ROW]
+	_check(picks.text.begins_with("Shield Bash, Hunter's Mark, Bless") and picks.text.ends_with(", Shatter"),
+			"wrapping changes how the picks are drawn, not what they say, got %s" % picks.text)
+	_check(card.size.y > panel.BIG_LEFT.size.y, "a long picks list makes the card taller")
+	_check(card.position.y < panel.BIG_OPEN_Y and is_equal_approx(card.get_rect().end.y, panel.STRIP_Y),
+			"the card grows upward, its bottom staying on the name strip")
+	_check(panel.BIG_OPEN_Y - card.position.y <= panel.MAX_GROW_PX, "but never past the cap")
+	_check(is_equal_approx(picks.size.y, panel.STAT_ROW_H + (panel.BIG_OPEN_Y - card.position.y)),
+			"the picks row is as tall as the lines it shows")
+	_check(tops.back() == card.position.y, "and the menu is told where the card's top now is")
+	_check(panel._boxes[0].size.y == panel.BIG_LEFT.size.y, "each member's card is sized for their own picks")
+	panel.close(false)
+	_check(tops.back() == panel.BIG_OPEN_Y, "closing tells the menu the card's top is back at its usual place")
+	panel.open(1, false)
 	panel.close(false)
 	_check(panel.open_slot() == -1 and not panel._boxes[1].visible, "closing hides the box")
 	panel.free()

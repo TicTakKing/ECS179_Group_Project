@@ -126,7 +126,7 @@ func apply_status(effect: StatusEffectData) -> void:
 	if not effect.stacks:
 		for existing: StatusEffectData in status_effects:
 			if existing.id == effect.id:
-				existing.duration_turns = (existing.duration_turns / 2) + effect.duration_turns
+				existing.duration_turns = max(((existing.duration_turns / 2) + effect.duration_turns), max(existing.duration_turns, effect.duration_turns))
 				status_applied.emit(effect)
 				return
 	# Copy so counting down duration doesn't change the shared resource.

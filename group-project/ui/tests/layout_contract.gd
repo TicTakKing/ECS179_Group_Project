@@ -270,6 +270,27 @@ func _check_pause_menu() -> void:
 	get_viewport().push_input(confirm)
 	_expect(party_panel.open_slot() == 0, "keyboard or controller confirm opens the focused card")
 
+	# A long picks list grows the open card upward, and the title makes way for it
+	await get_tree().create_timer(0.3, true).timeout  # let the card finish sliding up
+	var title_top := title.get_global_rect().position.y
+	var hero := PartyManager.members[0]
+	var picks_before := hero.learned_abilities.size()
+	for ability_id in ["hunters_mark", "bless", "brace", "fleet", "frost_nova", "hex", "regenerate", "ray_of_frost"]:
+		hero.learned_abilities.append(load("res://combat/abilities/%s.tres" % ability_id))
+	party_panel.refresh()
+	var tall := party_panel._boxes[0]
+	_expect(tall.size.y > party_panel.BIG_LEFT.size.y, "a long picks list makes the open card taller")
+	_fits(tall, "PauseMenu tall party card")
+	_expect(is_equal_approx(tall.get_global_rect().end.y, party_panel.STRIP_Y), "the tall card's bottom stays on the name strip")
+	_expect(title.get_global_rect().position.y < title_top, "the title lifts to make room for a tall card")
+	_fits(title, "PauseMenu Title over a tall card")
+	_no_overlap(buttons, title, "PauseMenu/Buttons", "PauseMenu/Title over a tall card")
+	_no_overlap(title, tall, "PauseMenu/Title", "tall party card")
+	_no_overlap(buttons, tall, "PauseMenu/Buttons", "tall party card")
+	hero.learned_abilities.resize(picks_before)
+	party_panel.refresh()
+	_expect(is_equal_approx(title.get_global_rect().position.y, title_top), "the title drops back when the card does")
+
 	_expect(GameManager.resume_from_pause(), "resumes from PAUSE to EXPLORATION")
 	await get_tree().process_frame
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "back in EXPLORATION after resume")
