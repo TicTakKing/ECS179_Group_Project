@@ -8,6 +8,8 @@ const MAX_SEED := 2147483647
 const MIN_REGULAR_ENCOUNTERS := 2
 const MAX_REGULAR_ENCOUNTERS := 16
 const TARGET_ENCOUNTER_SPACING := 10
+## Floor cells nearest spawn, in walking order, that never hold a fight
+const SPAWN_CLEAR_CELLS := 80
 const NPC_IDS: Array[StringName] = [&"rook", &"mira", &"vella"]
 
 @export var template: Image
@@ -387,14 +389,16 @@ static func _place_encounters(data: DungeonData, final_floor: bool) -> void:
 	if cells.size() >= 4:
 		# Distribute the encounters evenly among the walkable cells.
 		# Does not take shortest path, since it never touches non-boss rooms.
-		var steps := maxi(cells.size() - 80, 5)
+		# Small floors shrink the clearance so the minimum fights still land on distinct cells short of the end
+		var clearance := clampi(cells.size() - MIN_REGULAR_ENCOUNTERS - 2, 0, SPAWN_CLEAR_CELLS)
+		var steps := cells.size() - clearance
 		@warning_ignore("integer_division")
 		var count := clampi(steps / TARGET_ENCOUNTER_SPACING - 1,
 			MIN_REGULAR_ENCOUNTERS, MAX_REGULAR_ENCOUNTERS)
 		for encounter in range(1, count + 1):
 			@warning_ignore("integer_division")
 			var cell_index := encounter * steps / (count + 1)
-			data.encounter_cells.append(cells[min(cell_index + 80, cells.size() - 1)])
+			data.encounter_cells.append(cells[clearance + cell_index])
 	else:
 		data.encounter_cells = [cells[-3], cells[-2]]
 
