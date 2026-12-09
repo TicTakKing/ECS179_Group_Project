@@ -63,6 +63,7 @@ func _ready() -> void:
 		await _check_fireball()
 	await _check_autoplay()
 	await _check_last_move_ends_turn()
+	await _check_melee_click_walks_into_reach()
 	await _check_last_ability_ends_turn()
 	_finish()
 
@@ -589,6 +590,14 @@ func _check_targeting() -> void:
 	# lets it refuse, which is the only way the two can never disagree.
 	var distance := absi(hero.cell.x - enemy.cell.x) + absi(hero.cell.y - enemy.cell.y)
 	_expect(distance > SWORD.max_range, "the enemy starts outside sword reach (%d cells)" % distance)
+	# Sword walks up to a target in walking range, so with moves left the readout offers the walk
+	_hud._on_cell_hovered(enemy.cell, {})
+	_expect(_hud.hover_text().ends_with("(walk %d)" % (distance - 1))
+			and _combat.approach_cell(SWORD, enemy) == step,
+		"hovering an enemy a walk away offers the walk (%s)" % _hud.hover_text())
+	# With no moves left it's genuinely out of reach, which is what the refusals below check
+	var moves_for_refusal := hero.moves_left
+	hero.moves_left = 0
 	_hud._on_cell_hover_cleared()
 	_expect(_hud.hover_text() == "Sword: No target in range",
 		"aiming Sword explains that there is no target before the player picks a cell")
@@ -601,6 +610,7 @@ func _check_targeting() -> void:
 	_hud._on_cell_selected(hero.cell)
 	_expect(_hud.hover_text() == "Sword: choose an enemy" and _bar().armed == SWORD,
 		"an ally click explains the required side without disarming")
+	hero.moves_left = moves_for_refusal
 
 	# Walk into reach. Nothing armed would have moved; with something armed, a move needs
 	# the ability dropped first, which is what cancel is for.
@@ -818,10 +828,18 @@ func _check_target_sides() -> void:
 	)
 	hero.cell = saved_cell
 	if not SWORD.in_range(hero.cell, enemy.cell):
+		if _combat.approach_cell(SWORD, enemy) != null:
+			_expect(
+				_hud._target_for(SWORD, enemy.cell) == enemy,
+				"an enemy a walk away resolves to that enemy, for a melee ability"
+			)
+		var moves := hero.moves_left
+		hero.moves_left = 0
 		_expect(
 			_hud._target_for(SWORD, enemy.cell) == null,
-			"an out-of-range enemy resolves to nobody"
+			"an out-of-range enemy with no walk left resolves to nobody"
 		)
+		hero.moves_left = moves
 
 
 ## An ability whose cost gets spent elsewhere must not stay armed: its button greys out,
@@ -1156,6 +1174,45 @@ func _check_last_move_ends_turn() -> void:
 		"the next fighter's turn starts without pressing End Turn")
 	_expect(_hud.hover_text() == "Turn ended: movement and actions spent",
 		"the auto-end notice remains visible after the next turn starts")
+
+
+## A melee attack armed and clicked on an enemy it can't reach yet walks up to it and swings
+func _check_melee_click_walks_into_reach() -> void:
+	print("-- an armed melee click on an enemy a walk away walks up and swings")
+	if not await _wait_for_player_turn() or _combat.auto_play_party:
+		return
+	var actor := _hero()
+	var target := _enemy()
+	var melee: AbilityData = null
+	for ability in actor.data.abilities:
+		if ability.is_melee():
+			melee = ability
+	if target == null or melee == null:
+		return  # This fighter has no melee ability, or nobody is left to swing at
+	# Any free cell three steps from the enemy that the fighter can walk in from
+	var stand: Variant = null
+	for dx in range(-3, 4):
+		for dy: int in [3 - absi(dx), absi(dx) - 3]:
+			var start := target.cell + Vector2i(dx, dy)
+			if stand == null and Pathfinder.is_walkable(start) and _hud.occupant_of(start) == null:
+				actor.cell = start
+				stand = _combat.approach_cell(melee, target)
+	if stand == null:
+		_fail("no free cell three steps from the enemy to walk in from")
+		return
+	target.data.hp = 100
+	var steps: int = _combat.reachable_cells()[stand]
+	var moves := actor.moves_left
+	for button in _buttons():
+		if button.ability == melee:
+			button.emit_signal("pressed")
+	_hud._on_cell_selected(target.cell)
+	_expect(actor.cell == stand and actor.moves_left == moves - steps,
+		"the click walks the fighter next to the enemy, spending the steps")
+	_expect(target.data.hp < 100 and not actor.has_action and _bar().armed == null,
+		"and the swing lands, spends the action and disarms")
+	if _combat.current_actor == actor:
+		_combat.end_turn()
 
 
 func _check_last_ability_ends_turn() -> void:

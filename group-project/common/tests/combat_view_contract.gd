@@ -207,12 +207,20 @@ func _check_attack_highlights_follow_targeting() -> void:
 
 	var melee := AbilityData.new()
 	bar._toggle(melee)
+	# With no moves left, a melee attack can only reach who is beside it now
+	var moves := actor.moves_left
+	actor.moves_left = 0
 	enemy.cell = diagonal
 	EventBus.combat_state_changed.emit()
 	_expect(not overlay.has_layer(CombatView.LAYER_ATTACK), "a one-step melee attack excludes diagonal targets")
 	enemy.cell = adjacent
 	EventBus.combat_state_changed.emit()
 	_expect(overlay.layer_cells(CombatView.LAYER_ATTACK) == [adjacent], "a one-step melee attack marks the adjacent enemy")
+	actor.moves_left = moves
+	enemy.cell = diagonal
+	EventBus.combat_state_changed.emit()
+	_expect(overlay.layer_cells(CombatView.LAYER_ATTACK) == [diagonal],
+		"with moves left, a melee attack also marks an enemy it can walk up to")
 
 	var ranged := AbilityData.new()
 	ranged.max_range = 6

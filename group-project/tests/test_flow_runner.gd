@@ -52,6 +52,7 @@ func run(tree: SceneTree) -> int:
 	await _test_menus_follow_state()
 	await _test_restart_game()
 	await _test_player_turn_api()
+	await _test_walk_into_melee_range()
 
 	print("Flow tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	return 1 if _failures > 0 else 0
@@ -531,8 +532,10 @@ func _test_player_turn_api() -> void:
 	_check(not combat.use_ability(SWORD, dummy), "out-of-range attack refused")
 	_check(combat.turn_status(hero) == combat.TurnStatus.IN_PROGRESS, "the acting fighter shows in progress")
 	_check(combat.turn_order().has(hero) and combat.turn_order().has(dummy), "turn order lists both fighters")
-	_check(combat.why_not(SWORD) == "No target in range" and combat.targets_for(SWORD).is_empty(),
-			"sword greyed out while nobody is in range, got '%s'" % combat.why_not(SWORD))
+	var walkable_targets: Array[Character] = combat.approach_targets_for(SWORD)
+	_check(combat.why_not(SWORD) == "" and combat.targets_for(SWORD).is_empty()
+			and walkable_targets.size() == 1 and walkable_targets[0] == dummy,
+			"sword stays usable while the enemy is a walk away, got '%s'" % combat.why_not(SWORD))
 	var reach: Dictionary = combat.reachable_cells()
 	_check(reach.has(attack_cell) and not reach.has(start) and not reach.has(dummy.cell),
 			"move range covers open cells but not your own or the enemy's")
@@ -560,4 +563,44 @@ func _test_player_turn_api() -> void:
 	await _tree.process_frame
 	var left := combat.get_children().filter(func(child: Node) -> bool: return child is Character)
 	_check(not combat._running and left.is_empty(), "leaving combat mid-fight stops the battle and frees its fighters")
+	combat.auto_play_party = true
+
+
+## An armed melee attack on an enemy a walk away walks up and swings, in one call
+func _test_walk_into_melee_range() -> void:
+	var combat := _tree.current_scene.get_node("Combat")
+	combat.auto_play_party = false
+	bus.encounter_started.emit({"enemies": [{"id": &"dummy", "name": "Dummy", "stats": _stats(999)}]})
+	for i in 100:
+		if combat.current_actor != null and combat.current_actor.is_player_side:
+			break
+		await _tree.create_timer(0.05).timeout
+	var hero: Character = combat.current_actor
+	_check(hero != null and hero.is_player_side, "walk-in: combat waits on the player's turn")
+	if hero == null:
+		return
+	var dummy: Character = combat._enemies[0]
+	var start := hero.cell
+	# Along the party's row, clear of the cover pillar, as in _test_player_turn_api
+	var attack_cell := start + Vector2i(2, 0)
+	dummy.cell = attack_cell + Vector2i.RIGHT
+	var hp_before := dummy.data.hp
+	var short_shot := AbilityData.new()
+	short_shot.max_range = 2
+	_check(not combat.walk_and_use(short_shot, dummy) and hero.cell == start and hero.has_action,
+			"walk-in: a ranged ability out of range still refuses, with nothing moved or spent")
+	var moves := hero.moves_left
+	hero.moves_left = 1
+	_check(combat.approach_cell(SWORD, dummy) == null and not combat.walk_and_use(SWORD, dummy)
+			and hero.cell == start and hero.has_action and hero.moves_left == 1,
+			"walk-in: an enemy beyond walking range refuses, with nothing moved or spent")
+	hero.moves_left = moves
+	_check(combat.approach_cell(SWORD, dummy) == attack_cell,
+			"walk-in: the attack is made from the cell with the fewest steps")
+	_check(combat.walk_and_use(SWORD, dummy) and hero.cell == attack_cell
+			and hero.moves_left == moves - 2 and not hero.has_action and dummy.data.hp < hp_before,
+			"walk-in: a melee attack a walk away moves next to the enemy and lands")
+	combat.end_turn()
+	gm.change_state(gm.State.EXPLORATION)
+	await _tree.process_frame
 	combat.auto_play_party = true
