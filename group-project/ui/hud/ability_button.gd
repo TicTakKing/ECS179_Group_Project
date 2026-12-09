@@ -5,7 +5,7 @@ extends Button
 ## checks `use_ability()` itself makes.
 ##
 ## The face stays static: a name and a pip row. Every figure -- dice, range, cost, uses,
-## accuracy -- is in the tooltip, which keeps the 640x480 layout off text length and the
+## status -- is in the tooltip, which keeps the 640x480 layout off text length and the
 ## frame art off number plates.
 
 ## The ability this button arms. Armed, not fired: the target comes from the grid.
@@ -61,7 +61,9 @@ func refresh() -> void:
 	):
 		_pips.set_uses(0, 0)
 		return
-	var maximum := int(live_actor.data.stats.uses.get(ability, 0))
+	# max_uses() covers learned abilities too, whose count lives on the member rather than the class sheet.
+	# An unlimited ability answers UNLIMITED, which is no pips at all
+	var maximum := maxi(0, live_actor.data.max_uses(ability))
 	_pips.set_uses(int(live_actor.data.uses_left.get(ability, maximum)), maximum)
 
 

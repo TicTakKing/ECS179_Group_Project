@@ -63,6 +63,7 @@ func _ready() -> void:
 		await _check_fireball()
 	await _check_autoplay()
 	await _check_last_move_ends_turn()
+	await _check_melee_click_walks_into_reach()
 	await _check_last_ability_ends_turn()
 	_finish()
 
@@ -319,6 +320,17 @@ func _check_bar_reflects_the_rules() -> void:
 			found_unlimited = true
 			var pips := button.get_node("Pips") as UsesPips
 			_expect(not pips.visible, "an unlimited ability shows no pips at all")
+	# A learned ability keeps its count on the member (learned_uses), not on the class sheet
+	var savage := load("res://combat/abilities/savage_attack.tres") as AbilityData
+	hero.data.learned_uses[savage] = 3
+	hero.data.uses_left[savage] = 2
+	var learned_button := AbilityButton.new()
+	_hud.add_child(learned_button)
+	learned_button.setup(savage, hero, _combat)
+	_expect((learned_button.get_node("Pips") as UsesPips).visible, "a learned limited ability shows a pip row too")
+	learned_button.queue_free()
+	hero.data.learned_uses.erase(savage)
+	hero.data.uses_left.erase(savage)
 	_expect(found_limited, "the bar includes a limited ability to verify its pips")
 	_expect(found_unlimited, "the bar includes an unlimited ability to verify no pips")
 	hero.has_action = false
@@ -589,6 +601,14 @@ func _check_targeting() -> void:
 	# lets it refuse, which is the only way the two can never disagree.
 	var distance := absi(hero.cell.x - enemy.cell.x) + absi(hero.cell.y - enemy.cell.y)
 	_expect(distance > SWORD.max_range, "the enemy starts outside sword reach (%d cells)" % distance)
+	# Sword walks up to a target in walking range, so with moves left the readout offers the walk
+	_hud._on_cell_hovered(enemy.cell, {})
+	_expect(_hud.hover_text().ends_with("(walk %d)" % (distance - 1))
+			and _combat.approach_cell(SWORD, enemy) == step,
+		"hovering an enemy a walk away offers the walk (%s)" % _hud.hover_text())
+	# With no moves left it's genuinely out of reach, which is what the refusals below check
+	var moves_for_refusal := hero.moves_left
+	hero.moves_left = 0
 	_hud._on_cell_hover_cleared()
 	_expect(_hud.hover_text() == "Sword: No target in range",
 		"aiming Sword explains that there is no target before the player picks a cell")
@@ -601,6 +621,7 @@ func _check_targeting() -> void:
 	_hud._on_cell_selected(hero.cell)
 	_expect(_hud.hover_text() == "Sword: choose an enemy" and _bar().armed == SWORD,
 		"an ally click explains the required side without disarming")
+	hero.moves_left = moves_for_refusal
 
 	# Walk into reach. Nothing armed would have moved; with something armed, a move needs
 	# the ability dropped first, which is what cancel is for.
@@ -617,6 +638,8 @@ func _check_targeting() -> void:
 		resources.text.contains("Move %d/%d" % [hero.moves_left, hero.data.move_range]),
 		"and the panel follows it without being told (%s)" % resources.text
 	)
+
+	_check_body_picking_with_nothing_armed(hero, enemy)
 
 	# Make the last blow deterministic. The prior move still has animation work queued.
 	enemy.data.hp = 1
@@ -816,10 +839,18 @@ func _check_target_sides() -> void:
 	)
 	hero.cell = saved_cell
 	if not SWORD.in_range(hero.cell, enemy.cell):
+		if _combat.approach_cell(SWORD, enemy) != null:
+			_expect(
+				_hud._target_for(SWORD, enemy.cell) == enemy,
+				"an enemy a walk away resolves to that enemy, for a melee ability"
+			)
+		var moves := hero.moves_left
+		hero.moves_left = 0
 		_expect(
 			_hud._target_for(SWORD, enemy.cell) == null,
-			"an out-of-range enemy resolves to nobody"
+			"an out-of-range enemy with no walk left resolves to nobody"
 		)
+		hero.moves_left = moves
 
 
 ## An ability whose cost gets spent elsewhere must not stay armed: its button greys out,
@@ -993,6 +1024,38 @@ func _check_hover_line_of_sight() -> void:
 
 ## A walkable, unoccupied cell next to `cell`, or null. Returns the cell itself rather than
 ## the direction, so the caller can step further along the same axis.
+## With nothing armed a reachable tile wins over whoever's sprite covers it, the acting
+## fighter's own head included, and any other pick on a body means that fighter. The camera is
+## turned all four ways so a free tile ends up behind the actor's head at least once.
+func _check_body_picking_with_nothing_armed(actor: Character, enemy: Character) -> void:
+	var input := _main.get_node("InputController") as InputController
+	var rig := get_viewport().get_camera_3d().get_parent() as CameraRig
+	var original_yaw := rig.yaw_steps
+	var moves := actor.moves_left
+	# At least the 2 the earlier 3-step move leaves from 5, even if the Slime's Bash slowed him
+	actor.moves_left = maxi(moves, 2)
+	var clicked_through := 0
+	for yaw in range(4):
+		rig.yaw_steps = yaw
+		for fighter: Character in [actor, enemy]:
+			var sprite := fighter.visuals.sprite
+			sprite._update_artwork()
+			var body := sprite.screen_body_rect()
+			var head := body.position + body.size * Vector2(0.5, 0.15)
+			var under: Variant = input._cell_at_screen(head)
+			var reachable: bool = _combat.reachable_cells().has(under)
+			var expected: Vector2i = under if reachable else fighter.cell
+			_expect(input._pointer_cell_at_screen(head) == expected,
+				"picking %s's head at yaw %d gives %s" % [fighter.name, yaw, expected])
+			if reachable and fighter == actor:
+				clicked_through += 1
+	_expect(clicked_through > 0, "a reachable tile behind the acting fighter's head is picked through them")
+	actor.moves_left = moves
+	rig.yaw_steps = original_yaw
+	enemy.visuals.sprite._update_artwork()
+	actor.visuals.sprite._update_artwork()
+
+
 func _free_cell_beside(cell: Vector2i) -> Variant:
 	for offset: Vector2i in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
 		var candidate: Vector2i = cell + offset
@@ -1123,6 +1186,48 @@ func _check_last_move_ends_turn() -> void:
 		"the next fighter's turn starts without pressing End Turn")
 	_expect(_hud.hover_text() == "Turn ended: movement and actions spent",
 		"the auto-end notice remains visible after the next turn starts")
+
+
+## A melee attack armed and clicked on an enemy it can't reach yet walks up to it and swings
+func _check_melee_click_walks_into_reach() -> void:
+	print("-- an armed melee click on an enemy a walk away walks up and swings")
+	if not await _wait_for_player_turn() or _combat.auto_play_party:
+		return
+	var actor := _hero()
+	var target := _enemy()
+	var melee: AbilityData = null
+	for ability in actor.data.abilities:
+		if ability.is_melee():
+			melee = ability
+	if target == null or melee == null:
+		return  # This fighter has no melee ability, or nobody is left to swing at
+	# Any free cell three steps from the enemy that the fighter can walk in from
+	var stand: Variant = null
+	for dx in range(-3, 4):
+		for dy: int in [3 - absi(dx), absi(dx) - 3]:
+			var start := target.cell + Vector2i(dx, dy)
+			if stand == null and Pathfinder.is_walkable(start) and _hud.occupant_of(start) == null:
+				actor.cell = start
+				stand = _combat.approach_cell(melee, target)
+	if stand == null:
+		_fail("no free cell three steps from the enemy to walk in from")
+		return
+	target.data.hp = 100
+	# Full HP, so the enemies' round after this swing can't end the fight before the next check
+	# The three Slimes deal at most 21 a round, under the Fighter's 24
+	actor.heal(actor.data.max_hp)
+	var steps: int = _combat.reachable_cells()[stand]
+	var moves := actor.moves_left
+	for button in _buttons():
+		if button.ability == melee:
+			button.emit_signal("pressed")
+	_hud._on_cell_selected(target.cell)
+	_expect(actor.cell == stand and actor.moves_left == moves - steps,
+		"the click walks the fighter next to the enemy, spending the steps")
+	_expect(target.data.hp < 100 and not actor.has_action and _bar().armed == null,
+		"and the swing lands, spends the action and disarms")
+	if _combat.current_actor == actor:
+		_combat.end_turn()
 
 
 func _check_last_ability_ends_turn() -> void:

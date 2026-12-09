@@ -44,6 +44,7 @@ func _ready() -> void:
 	await _check_attack_then_move_and_chained_move_undo()
 	await _check_ability_anim_selection_and_hit_timing()
 	await _check_command_feedback_at_impact()
+	await _check_feat_side_damage_lands_with_the_hit()
 	await _check_player_roll_before_impact()
 	await _check_ability_interrupted_by_hurt_and_death()
 	await _check_stalled_attack()
@@ -110,6 +111,18 @@ func _teardown_harness(harness: Dictionary) -> void:
 	if is_instance_valid(fighters_root):
 		fighters_root.queue_free()
 	await get_tree().process_frame
+
+
+## Every piece of text a visible Label or RichTextLabel under node is showing, joined, so a test can say a pop-up has none
+func _visible_text_of(node: Node) -> String:
+	var found := ""
+	if node is Label and (node as Label).is_visible_in_tree():
+		found += (node as Label).text
+	elif node is RichTextLabel and (node as RichTextLabel).is_visible_in_tree():
+		found += (node as RichTextLabel).text
+	for child in node.get_children():
+		found += _visible_text_of(child)
+	return found
 
 
 func _wait_until(predicate: Callable, timeout_ms: int = 2500) -> bool:
@@ -462,6 +475,47 @@ func _check_command_feedback_at_impact() -> void:
 	await _teardown_harness(harness)
 
 
+## A feat's own damage (Splinter's splash) resolves with the shot in the rules, but its number and its hurt
+## reaction wait for the shot to land, alongside the main target's
+func _check_feat_side_damage_lands_with_the_hit() -> void:
+	print("-- a feat's side damage shows when the ability lands, not before")
+	var harness := _make_harness()
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var attacker := _make_actor(root, &"rook", "Rook", ARCHER_STATS, ARCHER_VISUAL, Vector2i.ZERO)
+	var target := _make_actor(root, &"hero", "Hero", FIGHTER_STATS, HERO_VISUAL, Vector2i(3, 0), false)
+	var beside := _make_actor(root, &"beside", "Beside", FIGHTER_STATS, HERO_VISUAL, Vector2i(3, 1), false)
+	var feedback := HitFeedback.new()
+	feedback.fighters = root
+	feedback.hitstop_enabled = false
+	root.add_child(feedback)
+	attacker.data.feats.append(load("res://combat/feats/splinter.tres"))
+	attacker.start_turn()
+	var everyone: Array[Character] = [attacker, target, beside]
+	var target_before := target.data.hp
+	var beside_before := beside.data.hp
+
+	AbilityCommandScript.new(attacker, target, load("res://combat/abilities/bow.tres"), null, everyone).execute()
+	var shot := target_before - target.data.hp
+	var splash := beside_before - beside.data.hp
+	_expect(shot > 0 and splash > 0, "the shot and its splash both resolve in the rules at once (%d and %d)" % [shot, splash])
+	_expect(target.ability_impact_hp_before == -1 and beside.ability_impact_hp_before == -1,
+		"and both presentation snapshots are closed afterwards")
+	_expect(feedback.floating_labels().is_empty(), "no number shows before the shot lands, the splash's included")
+	_expect(target.visuals.state == &"idle" and beside.visuals.state == &"idle", "and neither reacts before it lands")
+
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	var texts: Array[String] = []
+	for label in feedback.floating_labels():
+		texts.append(label.text)
+	texts.sort()
+	var expected: Array[String] = ["-%d" % shot, "-%d" % splash]
+	expected.sort()
+	_expect(texts == expected, "at impact both numbers show, each its own actual damage (%s)" % [texts])
+	_expect(target.visuals.state == &"hurt" and beside.visuals.state == &"hurt", "and both play their hurt reaction")
+	await _teardown_harness(harness)
+
+
 func _check_player_roll_before_impact() -> void:
 	print("-- player dice precede impact and release input on pause or combat end")
 	var harness := _make_harness()
@@ -492,9 +546,8 @@ func _check_player_roll_before_impact() -> void:
 	var command := AbilityCommandScript.new(attacker, target, SWORD)
 	command.execute()
 	_expect(overlay.visible and input.is_locked() and events.is_empty(), "the player roll opens before any impact")
-	var caption := overlay.get_node("RollCaption") as Label
-	_expect(caption.text == "Sword damage before armor\nDice + stat bonus = roll total",
-		"the first roll explains the result and names the attack")
+	_expect(overlay.get_node_or_null("RollCaption") == null and _visible_text_of(overlay) == "",
+		"the roll pop-up shows only the dice, with no caption text over them")
 	# The HUD can refocus the ability bar after the command spends the action.
 	hud_button.grab_focus()
 	await get_tree().process_frame
@@ -517,8 +570,8 @@ func _check_player_roll_before_impact() -> void:
 	_expect(not animator.is_playing(), "enemy rolls skip the dice cut-in")
 
 	EventBus.ability_rolled.emit(attacker, SWORD, command.roll)
-	_expect(caption.text == "Sword damage before armor",
-		"later rolls retain the attack caption without repeating the explanation")
+	_expect(overlay.get_node_or_null("RollCaption") == null and _visible_text_of(overlay) == "",
+		"later rolls carry no caption either")
 	EventBus.ability_used.emit(attacker, target, SWORD, 1)
 	EventBus.combat_ended.emit(false)
 	_expect(not animator.is_playing() and not overlay.visible and not input.is_locked(),

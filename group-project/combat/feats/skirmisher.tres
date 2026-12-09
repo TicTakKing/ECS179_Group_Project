@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="SkirmisherFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/skirmisher.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"skirmisher"
+display_name = "Skirmisher"
+description = "Once a turn, a damaging hit gives you 2 more moves."

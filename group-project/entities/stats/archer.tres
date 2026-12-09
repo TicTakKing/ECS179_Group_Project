@@ -4,6 +4,122 @@
 [ext_resource type="Resource" path="res://combat/abilities/bow.tres" id="2_8asv8"]
 [ext_resource type="Resource" path="res://combat/abilities/health_potion.tres" id="3_jfwd2"]
 [ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_vn1bn"]
+[ext_resource type="Script" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Resource" path="res://combat/abilities/ensnaring_shot.tres" id="21_ensnaring_shot"]
+[ext_resource type="Resource" path="res://combat/abilities/hunters_mark.tres" id="22_hunters_mark"]
+[ext_resource type="Resource" path="res://combat/abilities/pinning_shot.tres" id="23_pinning_shot"]
+[ext_resource type="Resource" path="res://combat/abilities/volley.tres" id="24_volley"]
+[ext_resource type="Resource" path="res://combat/abilities/fleet.tres" id="25_fleet"]
+[ext_resource type="Resource" path="res://combat/feats/splinter.tres" id="40_splinter"]
+[ext_resource type="Resource" path="res://combat/feats/sniper.tres" id="41_sniper"]
+[ext_resource type="Resource" path="res://combat/feats/steady_aim.tres" id="42_steady_aim"]
+[ext_resource type="Resource" path="res://combat/feats/skirmisher.tres" id="43_skirmisher"]
+[ext_resource type="Resource" path="res://combat/feats/relentless_mark.tres" id="44_relentless_mark"]
+[ext_resource type="Resource" path="res://combat/feats/opportunist.tres" id="45_opportunist"]
+[ext_resource type="Resource" path="res://combat/feats/lucky.tres" id="46_lucky"]
+[ext_resource type="Resource" path="res://combat/feats/second_breath.tres" id="47_second_breath"]
+[ext_resource type="Resource" path="res://combat/feats/tactician.tres" id="48_tactician"]
+[ext_resource type="Resource" path="res://combat/abilities/medkit.tres" id="50_medkit"]
+[ext_resource type="Resource" path="res://combat/feats/stunner.tres" id="60_stunner"]
+[ext_resource type="Resource" path="res://combat/feats/scavenger.tres" id="61_scavenger"]
+[ext_resource type="Resource" path="res://combat/feats/ace.tres" id="62_ace"]
+
+[sub_resource type="Resource" id="Unlockable_ensnaring_shot"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"range"])
+ability = ExtResource("21_ensnaring_shot")
+
+[sub_resource type="Resource" id="Unlockable_hunters_mark"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"mark"])
+ability = ExtResource("22_hunters_mark")
+
+[sub_resource type="Resource" id="Unlockable_pinning_shot"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"range"])
+ability = ExtResource("23_pinning_shot")
+
+[sub_resource type="Resource" id="Unlockable_volley"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"range"])
+uses = 1
+ability = ExtResource("24_volley")
+
+[sub_resource type="Resource" id="Unlockable_fleet"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("25_fleet")
+
+[sub_resource type="Resource" id="Unlockable_splinter"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"range"])
+feat = ExtResource("40_splinter")
+
+[sub_resource type="Resource" id="Unlockable_sniper"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"range"])
+feat = ExtResource("41_sniper")
+
+[sub_resource type="Resource" id="Unlockable_steady_aim"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"range"])
+feat = ExtResource("42_steady_aim")
+
+[sub_resource type="Resource" id="Unlockable_skirmisher"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("43_skirmisher")
+
+[sub_resource type="Resource" id="Unlockable_relentless_mark"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"mark"])
+requires = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_hunters_mark")])
+feat = ExtResource("44_relentless_mark")
+
+[sub_resource type="Resource" id="Unlockable_opportunist"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"mark"])
+feat = ExtResource("45_opportunist")
+
+[sub_resource type="Resource" id="Unlockable_lucky"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("46_lucky")
+
+[sub_resource type="Resource" id="Unlockable_second_breath"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("47_second_breath")
+
+[sub_resource type="Resource" id="Unlockable_tactician"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("48_tactician")
+
+[sub_resource type="Resource" id="Unlockable_medkit"]
+script = ExtResource("20_unlockable")
+uses = 2
+ability = ExtResource("50_medkit")
+
+[sub_resource type="Resource" id="Unlockable_stunner"]
+script = ExtResource("20_unlockable")
+min_level = 3
+requires_any = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_pinning_shot")])
+feat = ExtResource("60_stunner")
+
+[sub_resource type="Resource" id="Unlockable_scavenger"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("61_scavenger")
+
+[sub_resource type="Resource" id="Unlockable_ace"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("62_ace")
 
 [resource]
 script = ExtResource("4_vn1bn")
@@ -16,3 +132,4 @@ abilities = Array[ExtResource("1_o10r2")]([ExtResource("2_8asv8"), ExtResource("
 uses = Dictionary[ExtResource("1_o10r2"), int]({
 ExtResource("3_jfwd2"): 1
 })
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_ensnaring_shot"), SubResource("Unlockable_hunters_mark"), SubResource("Unlockable_pinning_shot"), SubResource("Unlockable_volley"), SubResource("Unlockable_fleet"), SubResource("Unlockable_splinter"), SubResource("Unlockable_sniper"), SubResource("Unlockable_steady_aim"), SubResource("Unlockable_skirmisher"), SubResource("Unlockable_relentless_mark"), SubResource("Unlockable_opportunist"), SubResource("Unlockable_lucky"), SubResource("Unlockable_second_breath"), SubResource("Unlockable_tactician"), SubResource("Unlockable_medkit"), SubResource("Unlockable_stunner"), SubResource("Unlockable_scavenger"), SubResource("Unlockable_ace")])

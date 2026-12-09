@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Resource" path="res://combat/status_effects/rooted.tres" id="2_status"]
+
+[resource]
+script = ExtResource("1_ability")
+id = &"pinning_shot"
+display_name = "Pinning Shot"
+max_range = 10
+needs_clear_line = true
+dice_sides = 4
+stat = 2
+status_chance = 60
+status = ExtResource("2_status")

@@ -24,7 +24,7 @@ const FRAME_BUDGET_MS: float = 16.67
 const MAX_GRID_RENDERER_SURFACES: int = 1
 const MAX_GRID_OVERLAY_SURFACES: int = 1
 # Includes World/GridOverlay added for #191 Part 1 (up from 33).
-const MAX_WORLD_SCENE_NODES: int = 34
+const MAX_WORLD_SCENE_NODES: int = 35
 const MAX_COMBAT_SCENE_NODES: int = 33
 # One fixture batch per resident grid plus the floor's markers and fighters, less the tutorial checklist controls
 # COMBAT costs most since the world stays mounted behind the fight: 312 on BENCHMARK_SEED

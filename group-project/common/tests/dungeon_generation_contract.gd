@@ -363,7 +363,8 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		await _walk_until_pulled(main, data, target, hero)
 		_expect(GameManager.is_state(GameManager.State.COMBAT) and hero.cell != target
 			and world_entities._pending_group.has(world_entities._encounters.get(target)),
-			"normal movement pulls encounter %s from another cell" % target)
+			"normal movement pulls encounter %s from another cell (state %s, hero on %s)"
+			% [target, GameManager.State.keys()[GameManager.current_state], hero.cell])
 		if not GameManager.is_state(GameManager.State.COMBAT):
 			return
 		if target == data.encounter_cells[0]:
@@ -380,11 +381,11 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 				and combat_view.overlay.model == tiles.model and combat_view.cursor.grid_override == tiles.model,
 				"the in-place fight picks cells and draws highlights on the dungeon grid")
 			_expect(camera.is_current() and combat_view.camera() == camera
-				and rig.bounds == tiles.model.rect and rig.follow_target() == null,
-				"in-place combat keeps the world camera and dungeon bounds without following Hero")
+				and rig.bounds == tiles.model.rect and rig.follow_target() == combat.get_node(^"CombatCameraAnchor"),
+				"in-place combat keeps the world camera and dungeon bounds, following the fight")
 			GameManager.request_pause()
 			GameManager.resume_from_pause()
-			_expect(camera.is_current() and rig.follow_target() == null,
+			_expect(camera.is_current() and rig.follow_target() == combat.get_node(^"CombatCameraAnchor"),
 				"pausing and resuming keeps the same in-place fight camera")
 			checked_trail = true
 			var moved := 0
@@ -406,7 +407,7 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 				% [reach, trailing, party_follow.followers.size()])
 		combat._finish(true, false)
 		await get_tree().process_frame
-		_expect(camera.is_current() and rig.follow_target() == hero and rig.bounds == tiles.model.rect,
+		_expect(camera.is_current() and rig.follow_target() == main.get_node(^"World/PartyCameraAnchor") and rig.bounds == tiles.model.rect,
 			"returning from combat restores the world camera, hero tracking, and dungeon bounds")
 
 	_expect(checked_trail, "the traversal reached the first encounter, so the trail was checked")
@@ -427,7 +428,7 @@ func _walk_through_floors(main: Node, data: DungeonData, hero: ExplorationCharac
 		"the recruit and party roster carry over on distinct cells")
 	_expect(final_floor.exit_cell.x < 0 and tiles.model.is_walkable(final_floor.boss_cell)
 		and hero.cell == final_floor.player_spawn and camera.is_current()
-		and rig.bounds == tiles.model.rect and rig.follow_target() == hero
+		and rig.bounds == tiles.model.rect and rig.follow_target() == main.get_node(^"World/PartyCameraAnchor")
 		and not rig.focus.is_equal_approx(exit_focus),
 		"the camera follows Hero into the distinct final floor")
 	var template_size := Vector2i(loader.map_width, loader.map_height)

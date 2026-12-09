@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="JuggernautFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/juggernaut.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"juggernaut"
+display_name = "Juggernaut"
+description = "Melee hits deal +1 per 2 cells walked this turn."

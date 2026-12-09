@@ -18,3 +18,4 @@ uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 2
 })
 ai_profile = ExtResource("4_profile")
+xp_value = 15

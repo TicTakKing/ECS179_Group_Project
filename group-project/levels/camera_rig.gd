@@ -129,6 +129,12 @@ var bounds: Rect2i = Rect2i():
 		bounds = value
 		_reclamp()
 
+## Off, the view stays on whatever it follows, even past the level's edge
+@export var clamp_to_bounds := true:
+	set(value):
+		clamp_to_bounds = value
+		_reclamp()
+
 ## Exponential follow rate (1/s). Higher tracks tighter; <= 0 snaps immediately.
 @export var follow_damping: float = DEFAULT_FOLLOW_DAMPING
 
@@ -137,6 +143,8 @@ var bounds: Rect2i = Rect2i():
 @export var teleport_distance: float = DEFAULT_TELEPORT_CELLS * IsoMetrics.CELL
 
 @onready var _camera: Camera3D = $Camera3D
+
+var follow_offset := Vector3.ZERO
 
 var _follow_target: Node3D = null
 var _last_target_position: Vector3 = Vector3.ZERO
@@ -400,13 +408,15 @@ func follow(target: Node3D, snap: bool = false) -> void:
 	if target == null or not is_instance_valid(target):
 		clear_follow()
 		return
+	if target != _follow_target:
+		follow_offset = Vector3.ZERO  # A new target doesn't inherit the old one's lean
 	_follow_target = target
 	var pos := local_position_of(target)
 	_last_target_position = pos
-	_desired_focus = _keep_target_in_frame(_clamp_focus(pos))
+	_desired_focus = _keep_target_in_frame(_clamp_focus(pos + follow_offset))
 	if snap:
 		_panning = false
-		_set_focus_immediate(pos)
+		_set_focus_immediate(pos + follow_offset)
 	else:
 		_panning = true
 
@@ -429,8 +439,8 @@ func pan_to_cell(cell: Vector2i) -> void:
 
 func clear_follow() -> void:
 	_follow_target = null
+	follow_offset = Vector3.ZERO
 	_panning = false
-
 
 func follow_target() -> Node3D:
 	return _follow_target
@@ -452,15 +462,14 @@ func _step_follow(delta: float) -> void:
 			_panning = false
 			return
 		var target_pos := local_position_of(_follow_target)
-		if target_pos.distance_to(_last_target_position) >= teleport_distance:
-			_last_target_position = target_pos
-			_desired_focus = _keep_target_in_frame(_clamp_focus(target_pos))
-			_panning = false
-			_set_focus_immediate(target_pos)
-			return
+		var teleported := target_pos.distance_to(_last_target_position) >= teleport_distance
 		_last_target_position = target_pos
-		_desired_focus = _keep_target_in_frame(_clamp_focus(target_pos))
-		_panning = true
+		var aim := target_pos + follow_offset
+		_desired_focus = _keep_target_in_frame(_clamp_focus(aim))
+		_panning = not teleported
+		if teleported:
+			_set_focus_immediate(aim)
+			return
 
 	if not _panning:
 		return
@@ -475,6 +484,7 @@ func _step_follow(delta: float) -> void:
 		next = _desired_focus
 		_panning = false
 	_set_focus_immediate(next)
+
 
 
 ## Position of `target` in this rig's parent coordinate space.
@@ -548,8 +558,9 @@ func _keep_target_in_frame(value: Vector3) -> Vector3:
 ## a `Rect2i` of cells says nothing about height, and the focus's Y is there for looking at
 ## raised ground.
 func _clamp_focus(value: Vector3) -> Vector3:
-	if not bounds.has_area():
+	if not clamp_to_bounds or not bounds.has_area():
 		return value
+
 	var half := visible_size() * 0.5
 	var low := Vector2(bounds.position) * IsoMetrics.CELL
 	var high := Vector2(bounds.end) * IsoMetrics.CELL
@@ -558,6 +569,7 @@ func _clamp_focus(value: Vector3) -> Vector3:
 		value.y,
 		_clamp_axis(value.z, low.y, high.y, half.y),
 	)
+
 
 
 static func _clamp_axis(value: float, low: float, high: float, half: float) -> float:

@@ -243,6 +243,7 @@ func run() -> void:
 		"the hero and encounter use distinct world labels")
 	await _check_leader_only_input(mover, hero, party_follow.followers)
 	await _check_ally_takes_the_lead(world, world_entities, input, mover, hero, combat)
+	await _check_body_picking(world, world_entities, input, mover, hero)
 	GameManager.load_dungeon(data)
 	await get_tree().process_frame
 
@@ -262,6 +263,11 @@ func run() -> void:
 	_click(input, Vector2i(5, 0))
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "defeated Vella can no longer open dialogue")
 
+	# This fight closes the party up around (4, 1), which can put a member beside the idle hostile
+	# on (6, 1). Since #221 that member pulls it in once the first turn ends, if the enemy goes first.
+	# These checks need it left idle for the second fight, so sight is off until then
+	var hold_sight := func(_actor: Node) -> void: world_entities.aggro_range = 0
+	EventBus.turn_started.connect(hold_sight, CONNECT_ONE_SHOT)
 	_click(input, hero.cell)
 	_click(input, Vector2i(4, 1))
 	await mover.move_finished
@@ -326,6 +332,7 @@ func run() -> void:
 		and guidance._instructions.text.contains("Move onto Exit to Floor 2"),
 		"the first regular victory retires the arrows and keeps the exit tile and prompt")
 
+	world_entities.aggro_range = 1
 	_click(input, hero.cell)
 	# Beside the hostile, not onto it: #184 stands it on its own cell.
 	_click(input, Vector2i(5, 1))
@@ -461,6 +468,91 @@ func run() -> void:
 		"corridor encounter closes trailing followers up next to the hero without touching the enemy cell")
 	combat._finish(true)
 	await get_tree().process_frame
+
+	# A two-fighter pack at a dead end keeps the cell beside its marker for its second fighter, rather
+	# than an ally spreading onto it and sending the fight to the arena.
+	var dead_end := DungeonData.new()
+	dead_end.seed_value = 3
+	for x in range(4, 10):
+		dead_end.walkable_cells.append(Vector2i(x, 0))
+	dead_end.player_spawn = Vector2i(6, 0)
+	dead_end.encounter_cells = [Vector2i(9, 0)]
+	GameManager.load_dungeon(dead_end)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	(party_follow.followers[0] as ExplorationCharacter).cell = Vector2i(5, 0)
+	(party_follow.followers[1] as ExplorationCharacter).cell = Vector2i(4, 0)
+	party_follow.reset_after_combat()
+	var dead_end_body := world_entities._encounters[Vector2i(9, 0)] as ExplorationCharacter
+	var dead_end_group: Array = []
+	for record in world_entities._hostiles:
+		if record.get("body") == dead_end_body:
+			record["spec"] = EncounterData.spitter_pack()
+			dead_end_group.append(record)
+	var dead_end_fight: Dictionary = world_entities._group_payload(dead_end_group)
+	var dead_end_party: Array = dead_end_fight.get("party_cells", [])
+	var dead_end_enemies: Array[Vector2i] = []
+	for spec: Dictionary in dead_end_fight.get("enemies", []):
+		dead_end_enemies.append(spec.get("cell", Vector2i(-1, -1)))
+	_expect(EncounterData.payload_in_place(dead_end_fight)
+		and dead_end_party.size() == PartyManager.members.size()
+		and dead_end_party[0] == hero.cell
+		and dead_end_enemies == [Vector2i(9, 0), Vector2i(8, 0)]
+		and not dead_end_party.has(Vector2i(8, 0)),
+		"a dead-end pack keeps its spill cell, so a spread-out party still fights in place")
+
+	# The hero plugs the dead end: the pack's second fighter has nowhere on its own side of the
+	# party, so it sits the fight out instead of the fight moving to the arena.
+	dead_end.player_spawn = Vector2i(8, 0)
+	GameManager.load_dungeon(dead_end)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	(party_follow.followers[0] as ExplorationCharacter).cell = Vector2i(7, 0)
+	(party_follow.followers[1] as ExplorationCharacter).cell = Vector2i(6, 0)
+	party_follow.reset_after_combat()
+	var plugged_body := world_entities._encounters[Vector2i(9, 0)] as ExplorationCharacter
+	var plugged_group: Array = []
+	for record in world_entities._hostiles:
+		if record.get("body") == plugged_body:
+			record["spec"] = EncounterData.spitter_pack()
+			plugged_group.append(record)
+	var plugged_fight: Dictionary = world_entities._group_payload(plugged_group)
+	var plugged_enemies: Array = plugged_fight.get("enemies", [])
+	var plugged_party: Array = plugged_fight.get("party_cells", [])
+	_expect(EncounterData.payload_in_place(plugged_fight)
+		and plugged_enemies.size() == 1
+		and plugged_enemies[0].get("cell") == Vector2i(9, 0)
+		and plugged_party.size() == PartyManager.members.size()
+		and plugged_party[0] == hero.cell,
+		"a pack with no room for its extra fighter fights in place without it")
+
+	# A pocket too small for the party: the followers are pushed past an idle hostile to the
+	# nearest free floor, never through the pack being fought.
+	var pocket := DungeonData.new()
+	pocket.seed_value = 4
+	for x in range(2, 7):
+		pocket.walkable_cells.append(Vector2i(x, 0))
+	pocket.player_spawn = Vector2i(5, 0)
+	pocket.encounter_cells = [Vector2i(4, 0), Vector2i(6, 0)]
+	GameManager.load_dungeon(pocket)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Standing on the idle hostile and on the hero, the way a trail can leave them
+	(party_follow.followers[0] as ExplorationCharacter).cell = Vector2i(4, 0)
+	(party_follow.followers[1] as ExplorationCharacter).cell = Vector2i(5, 0)
+	party_follow.reset_after_combat()
+	var pocket_body := world_entities._encounters[Vector2i(6, 0)] as ExplorationCharacter
+	var pocket_group: Array = []
+	for record in world_entities._hostiles:
+		if record.get("body") == pocket_body:
+			record["spec"] = EncounterData.slime_default()
+			pocket_group.append(record)
+	var pocket_fight: Dictionary = world_entities._group_payload(pocket_group)
+	var pocket_party: Array = pocket_fight.get("party_cells", [])
+	_expect(EncounterData.payload_in_place(pocket_fight)
+		and pocket_party == [Vector2i(5, 0), Vector2i(3, 0), Vector2i(2, 0)]
+		and (pocket_fight.get("enemies", []) as Array).size() == 1,
+		"a party with no room around the leader is pushed along the floor instead of into the arena")
 
 	combat.turn_finished.connect(main._on_combat_turn_finished)
 	await _check_round_join(main, world_entities, tiles, input, mover, hero, combat)
@@ -917,7 +1009,7 @@ func _check_ally_takes_the_lead(world: Node, world_entities: Node, input: InputC
 	var ally := party_follow.followers[0] as ExplorationCharacter
 	_click(input, ally.cell)
 	_expect(party_follow.leader == ally and mover.selected() == ally and party_follow.followers.has(hero)
-		and rig._follow_target == ally,
+		and rig.follow_target() == world.get_node(^"PartyCameraAnchor"),
 		"clicking an ally gives them the lead, the selection and the camera")
 
 	GameManager.load_dungeon(data)
@@ -953,6 +1045,49 @@ func _check_ally_takes_the_lead(world: Node, world_entities: Node, input: InputC
 			"a win hands the lead back to the hero, regrouped on their fighter's cell")
 	_fights.resize(fights_before)
 	world_entities._intro_fight_started = intro_before
+
+
+## A click on someone's head picks them, except on the selected character, whose head
+## is clicked through to the tile behind
+func _check_body_picking(world: Node, world_entities: Node, input: InputController,
+		mover: UnitMover, hero: ExplorationCharacter) -> void:
+	var party_follow := world.get_node("PartyFollow") as PartyFollow
+	var data := DungeonData.new()
+	data.seed_value = 1
+	for y in range(4):
+		for x in range(9):
+			data.walkable_cells.append(Vector2i(x, y))
+	data.player_spawn = Vector2i(2, 2)
+	data.npc_spawns = [{"id": &"vella", "cell": Vector2i(6, 2)}]
+	GameManager.load_dungeon(data)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var npc := world_entities._npcs[Vector2i(6, 2)] as ExplorationCharacter
+	var npc_head := _head_point(npc)
+	_expect(input._cell_at_screen(npc_head) != npc.cell and input._pointer_cell_at_screen(npc_head) == npc.cell,
+		"a click on an NPC's head picks their cell, not the floor behind them")
+
+	var ally := party_follow.followers[0] as ExplorationCharacter
+	_expect(input._pointer_cell_at_screen(_head_point(ally)) == ally.cell,
+		"a click on an ally's head picks the ally")
+
+	var behind := hero.cell + Vector2i.UP
+	var hero_head := _head_point(hero)
+	_expect(mover.selected() == hero and not world_entities._world_grid.is_occupied(behind)
+		and input._pointer_cell_at_screen(hero_head) == behind,
+		"the selected character's head is clicked through to the tile behind")
+	input._select_pointer_cell(hero_head)
+	_expect(mover.is_walking(hero), "and that click starts a walk there")
+	if mover.is_walking(hero):
+		await mover.move_finished
+		await get_tree().process_frame
+	_expect(hero.cell == behind, "which ends on the tile behind where their head was")
+
+
+func _head_point(body: ExplorationCharacter) -> Vector2:
+	var rect := body.screen_body_rect()
+	return rect.position + rect.size * Vector2(0.5, 0.15)
 
 
 func _click_visible_cell(cell: Vector2i) -> void:

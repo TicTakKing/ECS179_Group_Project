@@ -130,7 +130,13 @@ var _cursor_seed: Vector2i = Vector2i.ZERO
 ## or a camera rotation is not the player changing their mind about which cell they want.
 var _cursor_resumes: bool = false
 var _using_pad: bool = false
+
+## Where the camera was last frame, so a view moving under a still mouse updates the hover
+var _seen_camera := Transform3D()
+
 var combat_pointer_picker: Callable
+## Set by WorldEntities: in exploration a click on a character's body picks their cell
+var exploration_pointer_picker: Callable
 
 
 func _ready() -> void:
@@ -294,6 +300,7 @@ func _set_using_pad(using_pad: bool) -> void:
 
 
 func _process(_delta: float) -> void:
+	_refresh_hover_under_moving_camera()
 	# Held movement is polled rather than event-driven: a held key emits no new events, and
 	# an analog stick resting off-center emits none either.
 	# A focused Control owns the keyboard: typing WASD into a text field must not also walk
@@ -569,14 +576,21 @@ func _move_cursor(cell: Vector2i) -> void:
 	cell_hovered.emit(cell)
 
 
-## An armed combat ability can pick a visible fighter above the floor. Gamepad selection
-## still follows the stepped grid cursor.
+## A visible character's body under the pointer picks their cell, if the current context's
+## picker finds one. Otherwise the floor cell under the pointer. Gamepad selection still
+## follows the stepped grid cursor.
 func _pointer_cell_at_screen(screen: Vector2) -> Variant:
-	if context == Context.COMBAT and combat_pointer_picker.is_valid():
-		var fighter_cell: Variant = combat_pointer_picker.call(screen)
-		if fighter_cell is Vector2i:
-			return fighter_cell
+	var picker := Callable()
+	if context == Context.COMBAT:
+		picker = combat_pointer_picker
+	elif context == Context.EXPLORATION:
+		picker = exploration_pointer_picker
+	if picker.is_valid():
+		var picked: Variant = picker.call(screen)
+		if picked is Vector2i:
+			return picked
 	return _cell_at_screen(screen)
+
 
 
 ## Screen position -> the grid cell under it, or `null` when there is no camera or the ray
@@ -599,3 +613,14 @@ func _cell_at_screen(screen: Vector2) -> Variant:
 	if distance < 0.0:
 		return null
 	return IsoMetrics.world_to_cell(origin + direction * distance)
+	
+	
+## The camera can move while the mouse is still, which changes the cell it points at
+func _refresh_hover_under_moving_camera() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or camera.global_transform.is_equal_approx(_seen_camera):
+		return
+	_seen_camera = camera.global_transform
+	if (_has_hover and not _cursor_is_stepped and not _using_pad and _accepts_world_input()
+			and get_viewport().gui_get_hovered_control() == null):
+		_update_hover(get_viewport().get_mouse_position())

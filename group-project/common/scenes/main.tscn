@@ -12,6 +12,8 @@
 [ext_resource type="PackedScene" uid="uid://b2jyawq0ktn3v" path="res://ui/hud/combat_hud.tscn" id="9_combat_hud"]
 [ext_resource type="PackedScene" path="res://ui/party/party_hud.tscn" id="10_party_hud"]
 [ext_resource type="Script" uid="uid://clda4ugnb6jaf" path="res://common/scripts/day_night_cycle.gd" id="11_day_night"]
+[ext_resource type="Script" path="res://ui/level_up/level_up_picker.gd" id="12_level_up_picker"]
+[ext_resource type="Script" path="res://ui/level_up/xp_toast.gd" id="13_xp_toast"]
 
 [node name="Main" type="Node" unique_id=415875837]
 script = ExtResource("1_main")
@@ -54,6 +56,28 @@ drive_player_turns = true
 [node name="PartyHud" parent="UI" unique_id=1598222682 instance=ExtResource("10_party_hud")]
 
 [node name="Menus" parent="UI" unique_id=380228598 instance=ExtResource("7_menus")]
+
+[node name="XpToast" type="Label" parent="UI" unique_id=1739204611]
+layout_mode = 3
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -80.0
+offset_top = 8.0
+offset_right = 80.0
+offset_bottom = 31.0
+grow_horizontal = 2
+horizontal_alignment = 1
+script = ExtResource("13_xp_toast")
+
+[node name="LevelUpPicker" type="Control" parent="UI" unique_id=1739204612]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("12_level_up_picker")
 
 [node name="Transition" type="CanvasLayer" parent="." unique_id=1452409308]
 script = ExtResource("5_transition")

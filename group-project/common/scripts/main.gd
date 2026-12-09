@@ -11,6 +11,7 @@ extends Node
 @onready var _world_entities: Node = world.get_node_or_null(^"WorldEntities")
 @onready var _hero := world.get_node_or_null(^"Characters/Hero") as ExplorationCharacter
 @onready var _party_follow := world.get_node_or_null(^"PartyFollow") as PartyFollow
+@onready var _camera_anchor := world.get_node_or_null(^"PartyCameraAnchor") as PartyCameraAnchor
 
 ## Re-sent on retry so you re-fight the same enemies.
 var _last_encounter: Dictionary = {}
@@ -33,6 +34,8 @@ func _ready() -> void:
 		mover.bind_input(input_controller)
 	if _world_rig != null:
 		_world_rig.bind_input(input_controller)
+		if _camera_anchor != null:
+			_camera_anchor.bind_input(input_controller)
 		# Main connects after WorldEntities, so the hero is already on the new floor.
 		EventBus.grid_ready.connect(_on_world_grid_ready)
 		_snap_world_camera()
@@ -49,6 +52,10 @@ func _ready() -> void:
 	if menus != null and menus.has_method(&"bind_input"):
 		menus.bind_input(input_controller)
 		menus.bind_dungeon_loader(world.get_node_or_null(^"DungeonLoader") as DungeonLoader)
+	# The level-up picker follows the same rule as the menus: a focus ring only for the keyboard and pad
+	var picker := get_node_or_null(^"UI/LevelUpPicker") as LevelUpPicker
+	if picker != null:
+		picker.bind_input(input_controller)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.combat_ended.connect(_on_combat_ended)
@@ -139,19 +146,18 @@ func _on_world_grid_ready(grid: GridModel) -> void:
 	if _world_tiles != null and grid == _world_tiles.model:
 		_snap_world_camera()
 
-
 func _snap_world_camera() -> void:
 	if _world_rig == null or _world_tiles == null or _world_tiles.model == null:
 		return
 	_world_rig.bounds = _world_tiles.model.rect
-	_world_rig.follow(_party_follow.leader if _party_follow != null else _hero, true)
+	_world_rig.follow(_camera_target(), true)
 
 
 ## Pans across to whoever the player picked. A change made during a fight or a floor load
 ## is left to the snap on the way back, since the fight is using this camera.
-func _on_party_leader_changed(leader: Node3D) -> void:
+func _on_party_leader_changed(_leader: Node3D) -> void:
 	if _world_rig != null and GameManager.is_state(GameManager.State.EXPLORATION):
-		_world_rig.follow(leader)
+		_world_rig.follow(_camera_target())
 
 
 func _apply_state(state: int) -> void:
@@ -178,3 +184,10 @@ func _set_branch_active(node: Node, active: bool) -> void:
 	node.process_mode = (
 		Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 	)
+
+## The party's weighted middle, or just the leader in a scene without the anchor
+func _camera_target() -> Node3D:
+	if _camera_anchor != null:
+		_camera_anchor.refresh()
+		return _camera_anchor
+	return _party_follow.leader if _party_follow != null else _hero

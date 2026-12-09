@@ -23,7 +23,16 @@ const JOIN_OVERLAY_COLOR := Color(0.92, 0.34, 0.30, 0.32)
 ## Followers never trigger aggro in this milestone.
 @export var aggro_range: int = 5
 ## How far a hostile already pulled sees far enough to drag its neighbours into the same fight.
-@export var join_range: int = 4
+@export var join_range: int = 6
+## Mid-fight reach. A party member or any living fighter pulls an idle hostile it can see within
+## this many cells after each turn, and each hostile pulled chains to its own neighbours at the same reach.
+@export var combat_join_range: int = 8
+## Coyote time: once a hostile spots the leader, the fight waits this many more leader steps, so a party
+## standing in a doorway can walk into the room first. 0 starts the fight on the spotting step.
+@export var aggro_grace_steps: int = 2
+## How far past monsters and NPCs a pack's extra fighter may start when nothing it can walk to from
+## its marker is free. One with no cell even then sits the fight out.
+@export var spawn_reach: int = 4
 
 var _dialogue: Node
 var _world_grid: GridModel
@@ -47,6 +56,9 @@ var _talking_to: ExplorationCharacter
 ## The bodies the current fight was pulled from. A win removes all of them; a loss keeps
 ## them, so Retry re-fights the same group.
 var _pending_group: Array[ExplorationCharacter] = []
+## Hostile records that spotted the leader while the grace countdown runs. Empty means nothing is pending.
+var _grace_group: Array = []
+var _grace_steps_left := 0
 ## Idle hostiles pulled into an in-place fight on round 2+. Cleared back onto the world on
 ## defeat so Retry re-fights only the initial encounter, and removed on victory.
 var _joined_group: Array[ExplorationCharacter] = []
@@ -75,6 +87,8 @@ func _ready() -> void:
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
 	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
 	_input = get_parent().get_node_or_null(^"../InputController") as InputController
+	if _input != null:
+		_input.exploration_pointer_picker = _body_cell_at_pointer
 	_aggro_overlay = get_parent().get_node_or_null(^"GridOverlay") as GridOverlay
 	if _input != null and _input.has_signal(&"aggro_overlay_toggle_requested"):
 		_input.aggro_overlay_toggle_requested.connect(toggle_aggro_overlay)
@@ -113,9 +127,14 @@ func _connect_step_listener() -> void:
 	mover.move_finished.connect(_on_move_finished)
 
 
-func _on_move_finished(_unit: Node, _cell: Vector2i) -> void:
+func _on_move_finished(unit: Node, _cell: Vector2i) -> void:
 	_tutorial_walked = true
 	_guidance_dirty = true
+	# A walk that stops before the countdown ends would otherwise leave the pack pending until the next step.
+	# move_finished also fires for a walk cut short by a state change, and for any unit, hence the guards
+	if unit == leader() and not _grace_group.is_empty() and not _floor_change_pending \
+			and GameManager.is_state(GameManager.State.EXPLORATION):
+		_start_grace_encounter()
 
 
 ## A new leader moves the trail and the sight overlay to their cell
@@ -230,6 +249,9 @@ static func _tag_position(viewport: Rect2, bounds: Rect2, size: Vector2, occupie
 
 func _on_state_changed(state: int) -> void:
 	_guidance_dirty = true
+	# Dialogue, combat and menus end the countdown. A pause keeps it, since the walk resumes afterwards
+	if state != GameManager.State.EXPLORATION and state != GameManager.State.PAUSE:
+		_clear_grace()
 	if state != GameManager.State.EXPLORATION:
 		_guidance.hide()
 		for label: Label in _labels.values():
@@ -326,6 +348,7 @@ func _install_preview() -> void:
 
 
 func _install(data: DungeonData) -> void:
+	_clear_grace()
 	_clear_triggers()
 	# The hero leads onto every new floor, and the parking below is built around that
 	party_follow.set_leader(hero)
@@ -545,11 +568,40 @@ func _on_cell_clicked(cell: Vector2i, info: Dictionary) -> void:
 			_talking_to = null
 
 
+## The cell of the frontmost character whose body is under the pointer, null for none, so a click
+## on a head picks that character rather than the floor behind them. The selected character is
+## clicked straight through: they're already picked, and the tile behind their head is a move.
+func _body_cell_at_pointer(screen: Vector2) -> Variant:
+	var picked: Variant = null
+	var best_order := -INF
+	var best_distance := INF
+	for child in tiles.characters.get_children():
+		var body := child as ExplorationCharacter
+		if body == null or body == mover.selected() or not body.is_visible_in_tree():
+			continue
+		var rect := body.screen_body_rect()
+		if not rect.has_point(screen):
+			continue
+		var order := body.draw_order()
+		var distance := screen.distance_squared_to(rect.get_center())
+		if order > best_order or (order == best_order and distance < best_distance):
+			picked = body.cell
+			best_order = order
+			best_distance = distance
+	return picked
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_input) and _input.exploration_pointer_picker == _body_cell_at_pointer:
+		_input.exploration_pointer_picker = Callable()
+
+
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 	_guidance_dirty = true
 	if unit != leader() or _floor_change_pending or not GameManager.is_state(GameManager.State.EXPLORATION):
 		return
 	if cell == _exit_cell:
+		_clear_grace()
 		_request_next_floor()
 		return
 	# Line of sight rather than the exact cell (#182). The old exact-cell check is the
@@ -557,9 +609,49 @@ func _on_step_taken(unit: Node, cell: Vector2i) -> void:
 	# conversation ends: it needs another leader step, which keeps a win from chaining into the
 	# next room's fight unprompted (#193).
 	var group := AggroQuery.find_group(cell, _hostiles, _sight_grid(), aggro_range, join_range)
+	if aggro_grace_steps > 0 and (not group.is_empty() or not _grace_group.is_empty()):
+		_tick_grace(group)
+		return
 	if group.is_empty():
 		_refresh_aggro_overlay()
 		return
+	_start_encounter(group)
+
+
+## One leader step while a pack is watching. The first sighting arms the countdown and raises the marks.
+func _tick_grace(seen: Array) -> void:
+	if _grace_group.is_empty():
+		_grace_steps_left = aggro_grace_steps
+		for record in seen:
+			_show_alert_mark(record["body"])
+	else:
+		_grace_steps_left -= 1
+	# Whoever spotted the leader stays in, even after the leader steps out of their sight
+	for record in seen:
+		if not _grace_group.has(record):
+			_grace_group.append(record)
+	if _grace_steps_left <= 0:
+		_start_grace_encounter()
+
+
+## Re-asks from where the leader stands now, so a room that opened up pulls its other packs, then adds
+## the packs that spotted the leader earlier. Hostiles that have since left the roster are dropped
+func _start_grace_encounter() -> void:
+	var group := AggroQuery.find_group(leader().cell, _hostiles, _sight_grid(), aggro_range, join_range)
+	for record in _grace_group:
+		if not group.has(record) and _hostiles.has(record) and is_instance_valid(record["body"]):
+			group.append(record)
+	_clear_grace()
+	if not group.is_empty():
+		_start_encounter(group)
+
+
+func _clear_grace() -> void:
+	_grace_group.clear()
+	_grace_steps_left = 0
+
+
+func _start_encounter(group: Array) -> void:
 	_pending_group = []
 	var has_boss := false
 	for record in group:
@@ -735,6 +827,7 @@ func _place_alert_label(body: ExplorationCharacter, viewport_rect: Rect2, bounds
 func _request_next_floor() -> void:
 	if _loader == null or _floor_change_pending or not _loader.generate_next_floor():
 		return
+	_clear_grace()
 	_floor_change_pending = true
 	_guidance_dirty = true
 	if _input != null:
@@ -864,33 +957,134 @@ func _group_payload(group: Array) -> Dictionary:
 	for hostile in _hostiles:
 		if not group.has(hostile):
 			blocked.append(hostile["cell"])
-	var closed_blocked: Dictionary[Vector2i, bool] = {}
-	for cell in blocked + anchors:
-		closed_blocked[cell] = true
-	var party_cells := _party_combat_cells(path_grid, closed_blocked)
-	# Tiny authored fixtures or a roster without matching exploration bodies can
-	# still play the encounter in the arena.
-	if party_cells.size() != PartyManager.members.size() or not _valid_party_cells(party_cells, blocked, anchors):
+	# The pack's extra fighters claim their cells first, so a spread-out ally can't stand on the only
+	# cell next to a marker and seal it in. Party-first is the fallback for a cramped hallway or room:
+	# it pushes whoever has no room further along the floor, and leaves out an extra fighter that
+	# still has nowhere to stand, rather than moving the whole fight off the dungeon.
+	var placed := _place_fight(path_grid, blocked, anchors, true)
+	if placed.is_empty():
+		placed = _place_fight(path_grid, blocked, anchors, false)
+	# Only a roster without matching exploration bodies, or a floor with fewer free cells
+	# than the party, still plays the encounter in the arena.
+	if placed.is_empty():
 		return payload
-	var taken: Dictionary[Vector2i, bool] = {}
-	for cell in blocked + party_cells + anchors:
-		taken[cell] = true
+	var spawns: Array = placed[1]
+	var kept: Array[Dictionary] = []
 	var enemy_cells: Array[Vector2i] = []
-	for anchor in anchors:
-		var cell: Vector2i = anchor
-		if enemy_cells.has(anchor):
-			var nearby := path_grid.steps_from([anchor], taken)
-			nearby.erase(anchor)
-			if nearby.is_empty():
-				return payload
-			cell = nearby.keys()[0]
+	for index in spawns.size():
+		if spawns[index] != null:
+			kept.append(payload["enemies"][index])
+			enemy_cells.append(spawns[index])
+	payload["enemies"] = kept
+	return EncounterData.with_cells(payload, placed[0], enemy_cells, blocked)
+
+
+## `[party_cells, spawns]` for one placement order, or empty when the party can't all stand.
+## `spawns` lines up with `anchors`, null for an extra fighter left out of the fight. The
+## enemies-first order is strict: it gives up rather than push or leave out anybody.
+func _place_fight(paths: PathGrid, blocked: Array[Vector2i], anchors: Array[Vector2i], enemies_first: bool) -> Array:
+	var taken: Dictionary[Vector2i, bool] = {}
+	for cell in blocked + anchors:
 		taken[cell] = true
-		enemy_cells.append(cell)
-	return EncounterData.with_cells(payload, party_cells, enemy_cells, blocked)
+	# Each marker's first fighter stands on the marker itself
+	var spawns: Array = []
+	for anchor in anchors:
+		spawns.append(null if spawns.has(anchor) else anchor)
+	if enemies_first:
+		var hero_cell := leader().cell
+		taken[hero_cell] = true
+		_spill_extras(paths, anchors, spawns, taken, -1)
+		taken.erase(hero_cell)
+		if spawns.has(null):
+			return []
+	var party_cells := _party_combat_cells(paths, taken)
+	if party_cells.size() != PartyManager.members.size():
+		return []
+	var enemy_side: Dictionary[Vector2i, bool] = {}
+	for cell in spawns:
+		if cell != null:
+			enemy_side[cell] = true
+	if not _settle_party(paths, party_cells, taken, enemy_side, not enemies_first):
+		return []
+	if not enemies_first:
+		var party_side: Dictionary[Vector2i, bool] = {}
+		for cell in party_cells:
+			party_side[cell] = true
+		_spill_extras(paths, anchors, spawns, taken, spawn_reach, party_side)
+	return [party_cells, spawns]
+
+
+## Gives each extra fighter still without a cell the nearest free cell it can walk to from its marker.
+## With `reach` >= 0 it then looks past monsters and NPCs in the way, up to `reach` steps out, but
+## never past `party_side`, so nobody starts behind the party. Claims what it hands out in `taken`.
+func _spill_extras(
+	paths: PathGrid, anchors: Array[Vector2i], spawns: Array, taken: Dictionary[Vector2i, bool],
+	reach: int, party_side: Dictionary[Vector2i, bool] = {},
+) -> void:
+	for index in anchors.size():
+		if spawns[index] != null:
+			continue
+		var anchor := anchors[index]
+		var nearby := paths.steps_from([anchor], taken)
+		nearby.erase(anchor)
+		var cell: Variant = null
+		if not nearby.is_empty():
+			cell = nearby.keys()[0]
+		elif reach >= 0:
+			cell = _nearest_free_cell(paths, anchor, taken, party_side, reach)
+		if cell != null:
+			taken[cell] = true
+			spawns[index] = cell
+
+
+## Claims a cell in `taken` for each party member, the leader's first. With `may_move`, a member whose
+## cell is taken, doubled up or not floor moves to the nearest free cell from the leader: first without
+## passing the enemies, then past them as a last resort. False when someone is left without a cell.
+func _settle_party(
+	paths: PathGrid, cells: Array[Vector2i], taken: Dictionary[Vector2i, bool],
+	enemy_side: Dictionary[Vector2i, bool], may_move: bool,
+) -> bool:
+	var order: Array[int] = []
+	for index in cells.size():
+		if _party_body(PartyManager.members[index].id) == leader():
+			order.push_front(index)
+		else:
+			order.append(index)
+	var anywhere: Dictionary[Vector2i, bool] = {}
+	for index in order:
+		var cell := cells[index]
+		if taken.has(cell) or not tiles.model.is_walkable(cell):
+			if not may_move:
+				return false
+			var free: Variant = _nearest_free_cell(paths, leader().cell, taken, enemy_side)
+			if free == null:
+				free = _nearest_free_cell(paths, leader().cell, taken, anywhere)
+			if free == null:
+				return false
+			cell = free
+			cells[index] = cell
+		taken[cell] = true
+	return true
+
+
+## The free floor cell nearest `from`, walking past anyone in the way except `walls`, never through
+## a real wall. Null when there is none within `reach` steps (any distance when negative).
+func _nearest_free_cell(
+	paths: PathGrid, from: Vector2i, taken: Dictionary[Vector2i, bool],
+	walls: Dictionary[Vector2i, bool], reach: int = -1,
+) -> Variant:
+	var steps := paths.steps_from([from], walls)
+	# The flood fills nearest first
+	for cell: Vector2i in steps:
+		if reach >= 0 and steps[cell] > reach:
+			break
+		if not taken.has(cell):
+			return cell
+	return null
 
 
 ## A cell for each party member, in `PartyManager` order, which is how the fight reads them.
-## The line closes up on the leader, whoever that is, since their step started the fight.
+## The line spreads out around the leader, whoever that is, since their step started the fight.
 ## Shorter than the roster when a member has no exploration body.
 func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
 	var bodies: Array[ExplorationCharacter] = []
@@ -908,9 +1102,9 @@ func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -
 	var other_cells: Array[Vector2i] = []
 	for body in others:
 		other_cells.append(body.cell)
-	var closed := PartyFollow.close_up_cells(leader().cell, other_cells, paths, blocked)
+	var closed := PartyFollow.spread_cells(leader().cell, other_cells, paths, blocked)
 	for index in bodies.size():
-		# close_up_cells answers with the leader first, then the others as they were given
+		# spread_cells answers with the leader first, then the others as they were given
 		result[index] = closed[others.find(bodies[index]) + 1]
 	return result
 
@@ -923,15 +1117,6 @@ func _party_body(id: StringName) -> ExplorationCharacter:
 		if is_instance_valid(unit) and unit.get_meta(&"npc_id", &"") == id:
 			return unit as ExplorationCharacter
 	return null
-
-
-func _valid_party_cells(cells: Array[Vector2i], blocked: Array[Vector2i], anchors: Array[Vector2i]) -> bool:
-	var seen: Dictionary[Vector2i, bool] = {}
-	for cell in cells:
-		if seen.has(cell) or blocked.has(cell) or anchors.has(cell) or not tiles.model.is_walkable(cell):
-			return false
-		seen[cell] = true
-	return true
 
 
 func _on_dialogue_finished(outcome: StringName) -> void:
@@ -982,7 +1167,7 @@ func begin_in_place_combat() -> void:
 
 
 ## Pulls idle hostiles into an in-place fight, checked between turns
-## A party member pulls what it can see within `aggro_range`, any living fighter what it can see within `join_range`.
+## A party member or any living fighter pulls what it can see within `combat_join_range`.
 ## Both living and knocked-out fighters reserve space for spawns.
 func pull_joiners(
 	living_cells: Array[Vector2i], occupied_cells: Array[Vector2i], party_cells: Array[Vector2i] = [],
@@ -1000,7 +1185,7 @@ func pull_joiners(
 	if idle_hostiles.is_empty():
 		return []
 	var path_grid := _sight_grid()
-	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, join_range, party_cells, aggro_range)
+	var pulled := AggroQuery.find_joiners(living_cells, idle_hostiles, path_grid, combat_join_range, party_cells, combat_join_range)
 	if pulled.is_empty():
 		return []
 

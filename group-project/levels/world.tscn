@@ -8,14 +8,14 @@
 [ext_resource type="Script" uid="uid://i8vqqqryccdk" path="res://levels/unit_mover.gd" id="7_mover"]
 [ext_resource type="Script" uid="uid://dj3bdglten5ox" path="res://levels/party_follow.gd" id="8_follow"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
-
 [ext_resource type="Script" uid="uid://3xmxi72vbovc" path="res://levels/world_entities.gd" id="10_entities"]
 [ext_resource type="Script" uid="uid://byjcy0apourf4" path="res://levels/dungeon/dungeon_loader.gd" id="11_dungeon"]
 [ext_resource type="Script" uid="uid://xu6e2iapi54n" path="res://levels/dungeon/wfc_processor.gd" id="12_wfc"]
+[ext_resource type="Script" uid="uid://bgvvtcljj8lyv" path="res://levels/party_camera_anchor.gd" id="12_wrd2w"]
 [ext_resource type="Image" uid="uid://mo5163d6cbpb" path="res://levels/dungeon/generation_template.exr" id="13_template"]
 [ext_resource type="Image" uid="uid://c341q2tcyuj7o" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
 [ext_resource type="Shader" uid="uid://c6d3ubkc6vj7a" path="res://levels/grid/dungeon_backdrop.gdshader" id="15_backdrop"]
-[ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="16_overlay"]
+[ext_resource type="Script" uid="uid://iortnvwh1d2e" path="res://levels/grid/grid_overlay.gd" id="16_overlay"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
 render_priority = 0
@@ -43,6 +43,7 @@ directional_shadow_max_distance = 64.0
 
 [node name="CameraRig" type="Node3D" parent="." unique_id=412764477]
 script = ExtResource("1_camera")
+clamp_to_bounds = false
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=277084582]
 
@@ -104,6 +105,11 @@ script = ExtResource("8_follow")
 mover = NodePath("../UnitMover")
 leader = NodePath("../Characters/Hero")
 followers = [NodePath("../Characters/Follower")]
+
+[node name="PartyCameraAnchor" type="Node3D" parent="." unique_id=850891128 node_paths=PackedStringArray("party_follow", "rig")]
+script = ExtResource("12_wrd2w")
+party_follow = NodePath("../PartyFollow")
+rig = NodePath("../CameraRig")
 
 [node name="DungeonLoader" type="Node" parent="." unique_id=758278720]
 script = ExtResource("11_dungeon")

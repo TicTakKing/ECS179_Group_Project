@@ -112,7 +112,29 @@ func _update_artwork() -> void:
 	mat.set_shader_parameter(&"world_right", world_right)
 	mat.set_shader_parameter(&"view_dir", view_dir)
 	mat.set_shader_parameter(&"body_size_px", Vector2(body.size))
+	
+	var fighter := _fighter()
+	mat.set_shader_parameter(&"silhouette_color", WallOcclusion.side_color(fighter.is_player_side) \
+			if fighter != null else WallOcclusion.NEUTRAL_SILHOUETTE)
+	WallOcclusion.apply(mat, _terrain(fighter), global_position)
+
 	artwork.z_index = clampi(roundi(foot.y) - roundi(viewport_size.y), -4096, -1)
+
+## The Character this sprite draws (Character > CharacterVisuals > IsoSprite3D), null in a bare scene
+func _fighter() -> Character:
+	var node := get_parent()
+	while node != null and not node is Character:
+		node = node.get_parent()
+	return node as Character
+
+
+## The board the fighter stands on: its own grid when it has one, otherwise the one Pathfinder
+## routes over. That's the arena battlefield, or the dungeon during an in-place fight.
+func _terrain(fighter: Character) -> GridModel:
+	if fighter != null and fighter.grid != null:
+		return fighter.grid
+	return Pathfinder.get_grid()
+
 
 ## Editor only: a Sprite3D that shows the current sheet and frame, so animations
 ## can be keyframed by eye. It is internal and has no owner, so it is never saved

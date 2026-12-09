@@ -4,6 +4,115 @@
 [ext_resource type="Resource" path="res://combat/abilities/smite.tres" id="2_smite"]
 [ext_resource type="Resource" path="res://combat/abilities/mend.tres" id="3_mend"]
 [ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_stats"]
+[ext_resource type="Script" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Resource" path="res://combat/abilities/shield_of_faith.tres" id="21_shield_of_faith"]
+[ext_resource type="Resource" path="res://combat/abilities/bless.tres" id="22_bless"]
+[ext_resource type="Resource" path="res://combat/abilities/regenerate.tres" id="23_regenerate"]
+[ext_resource type="Resource" path="res://combat/abilities/radiance.tres" id="24_radiance"]
+[ext_resource type="Resource" path="res://combat/abilities/mass_healing.tres" id="25_mass_healing"]
+[ext_resource type="Resource" path="res://combat/abilities/cleanse.tres" id="26_cleanse"]
+[ext_resource type="Resource" path="res://combat/feats/guardian_angel.tres" id="40_guardian_angel"]
+[ext_resource type="Resource" path="res://combat/feats/field_medic.tres" id="41_field_medic"]
+[ext_resource type="Resource" path="res://combat/feats/overflow.tres" id="42_overflow"]
+[ext_resource type="Resource" path="res://combat/feats/martyr.tres" id="43_martyr"]
+[ext_resource type="Resource" path="res://combat/feats/blessed_strikes.tres" id="44_blessed_strikes"]
+[ext_resource type="Resource" path="res://combat/feats/opportunist.tres" id="45_opportunist"]
+[ext_resource type="Resource" path="res://combat/feats/lucky.tres" id="46_lucky"]
+[ext_resource type="Resource" path="res://combat/feats/second_breath.tres" id="47_second_breath"]
+[ext_resource type="Resource" path="res://combat/feats/tactician.tres" id="48_tactician"]
+[ext_resource type="Resource" path="res://combat/abilities/saving_grace.tres" id="50_saving_grace"]
+[ext_resource type="Resource" path="res://combat/feats/scavenger.tres" id="61_scavenger"]
+[ext_resource type="Resource" path="res://combat/feats/ace.tres" id="62_ace"]
+
+[sub_resource type="Resource" id="Unlockable_shield_of_faith"]
+script = ExtResource("20_unlockable")
+tags = Array[StringName]([&"guard"])
+ability = ExtResource("21_shield_of_faith")
+
+[sub_resource type="Resource" id="Unlockable_bless"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("22_bless")
+
+[sub_resource type="Resource" id="Unlockable_regenerate"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("23_regenerate")
+
+[sub_resource type="Resource" id="Unlockable_radiance"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("24_radiance")
+
+[sub_resource type="Resource" id="Unlockable_mass_healing"]
+script = ExtResource("20_unlockable")
+uses = 1
+ability = ExtResource("25_mass_healing")
+
+[sub_resource type="Resource" id="Unlockable_cleanse"]
+script = ExtResource("20_unlockable")
+ability = ExtResource("26_cleanse")
+
+[sub_resource type="Resource" id="Unlockable_guardian_angel"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"guard"])
+feat = ExtResource("40_guardian_angel")
+
+[sub_resource type="Resource" id="Unlockable_field_medic"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("41_field_medic")
+
+[sub_resource type="Resource" id="Unlockable_overflow"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"guard"])
+feat = ExtResource("42_overflow")
+
+[sub_resource type="Resource" id="Unlockable_martyr"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("43_martyr")
+
+[sub_resource type="Resource" id="Unlockable_blessed_strikes"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("44_blessed_strikes")
+
+[sub_resource type="Resource" id="Unlockable_opportunist"]
+script = ExtResource("20_unlockable")
+min_level = 3
+tags = Array[StringName]([&"mark"])
+feat = ExtResource("45_opportunist")
+
+[sub_resource type="Resource" id="Unlockable_lucky"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("46_lucky")
+
+[sub_resource type="Resource" id="Unlockable_second_breath"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("47_second_breath")
+
+[sub_resource type="Resource" id="Unlockable_tactician"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("48_tactician")
+
+[sub_resource type="Resource" id="Unlockable_saving_grace"]
+script = ExtResource("20_unlockable")
+uses = 2
+tags = Array[StringName]([&"guard"])
+ability = ExtResource("50_saving_grace")
+
+[sub_resource type="Resource" id="Unlockable_scavenger"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("61_scavenger")
+
+[sub_resource type="Resource" id="Unlockable_ace"]
+script = ExtResource("20_unlockable")
+min_level = 3
+feat = ExtResource("62_ace")
 
 [resource]
 script = ExtResource("4_stats")
@@ -16,3 +125,4 @@ abilities = Array[ExtResource("1_ability")]([ExtResource("2_smite"), ExtResource
 uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 3
 })
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_bless"), SubResource("Unlockable_regenerate"), SubResource("Unlockable_radiance"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_cleanse"), SubResource("Unlockable_guardian_angel"), SubResource("Unlockable_field_medic"), SubResource("Unlockable_overflow"), SubResource("Unlockable_martyr"), SubResource("Unlockable_blessed_strikes"), SubResource("Unlockable_opportunist"), SubResource("Unlockable_lucky"), SubResource("Unlockable_second_breath"), SubResource("Unlockable_tactician"), SubResource("Unlockable_saving_grace"), SubResource("Unlockable_scavenger"), SubResource("Unlockable_ace")])

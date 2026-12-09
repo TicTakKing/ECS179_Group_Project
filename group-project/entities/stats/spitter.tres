@@ -13,3 +13,4 @@ dexterity = 2
 move_range = 4
 abilities = Array[ExtResource("1_ability")]([ExtResource("2_spit")])
 ai_profile = ExtResource("3_profile")
+xp_value = 12

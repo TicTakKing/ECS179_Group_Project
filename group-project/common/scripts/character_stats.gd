@@ -37,6 +37,10 @@ const STAT_LABELS := {
 @export var form_visual: PackedScene
 ## Prefix for boss transitions
 @export var form_anim_prefix: StringName
+## What this class can learn on level-up
+@export var pool: Array[Unlockable] = []
+## XP the party shares out for defeating one of these
+@export var xp_value := 10
 
 
 func max_hp() -> int:
@@ -44,16 +48,14 @@ func max_hp() -> int:
 
 
 ## Share of a hit that gets through armor, falling off so each point helps less but nothing becomes immune
-func damage_multiplier() -> float:
-	return ARMOR_HALVES_AT / float(ARMOR_HALVES_AT + maxi(armor, 0))
-
+func damage_multiplier(armor_bonus := 0) -> float:
+	return ARMOR_HALVES_AT / float(ARMOR_HALVES_AT + maxi(armor + armor_bonus, 0))
 
 ## Damage this unit takes from a hit of raw, at least 1 so every landed hit counts
-func damage_taken(raw: int) -> int:
+func damage_taken(raw: int, armor_bonus := 0) -> int:
 	if raw <= 0:
 		return 0
-	return maxi(1, roundi(raw * damage_multiplier()))
-
+	return maxi(1, roundi(raw * damage_multiplier(armor_bonus)))
 
 func modifier(stat: Stat) -> int:
 	match stat:

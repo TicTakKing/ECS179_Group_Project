@@ -133,13 +133,27 @@ func _update_occlusion(camera: Camera3D, foot: Vector2, pixel_scale: float) -> v
 	if count == 0:
 		return
 	var right := basis.x.normalized()
-	var down := -basis.y.normalized() / IsoMetrics.STRETCH
-	var rounding := (_sprite.position - foot) / pixel_scale
+	var down := Vector3.DOWN
+	var rounding := (_sprite.position - foot) / (pixel_scale * IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"anchor", global_position + right * rounding.x + down * rounding.y)
 	_occlusion.set_shader_parameter(&"pixel_right", right * artwork_scale / IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"pixel_down", down * artwork_scale / IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"toward_camera", basis.z.normalized())
 	_occlusion.set_shader_parameter(&"wall_cells", _wall_cells)
+
+
+## Where a click counts as clicking this character, in viewport coordinates. A little smaller
+## than the 32x32 figure, so the middle of the tile behind (32 px up) still reads as floor.
+func screen_body_rect() -> Rect2:
+	if _sprite == null or not _sprite.is_visible_in_tree():
+		return Rect2()
+	var body := Rect2(Vector2(-12.0, -28.0), Vector2(24.0, 28.0))
+	return _sprite.get_global_transform_with_canvas() * body
+
+
+## Higher draws in front, so the frontmost body wins a click
+func draw_order() -> int:
+	return _sprite.z_index if _sprite != null else -4096
 
 
 func _play() -> void:

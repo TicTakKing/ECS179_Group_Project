@@ -1,9 +1,12 @@
 [gd_resource type="Resource" script_class="AbilityData" format=3]
 
 [ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_lxab5"]
+[ext_resource type="Resource" path="res://combat/status_effects/slow.tres" id="2_status"]
 
 [resource]
 script = ExtResource("1_lxab5")
 id = &"slime_bash"
 display_name = "Bash"
 stat = 1
+status_chance = 30
+status = ExtResource("2_status")

@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="AceFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/ace.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"ace"
+display_name = "Ace"
+description = "Each turn in a row you knock out an enemy, your next turn's first attack deals +1, stacking."

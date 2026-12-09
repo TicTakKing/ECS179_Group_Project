@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="BlessedStrikesFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/blessed_strikes.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"blessed_strikes"
+display_name = "Blessed Strikes"
+description = "Smite heals your most wounded ally for half its damage."

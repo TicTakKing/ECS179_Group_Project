@@ -170,6 +170,8 @@ func fight() -> void:
 		"id": enemy_id,
 		"name": enemy.display_name if enemy else "NPC",
 		"stats": enemy.stats if enemy else ARCHER,
+		# Someone the party could have recruited, so defeating them is worth far more than a monster
+		"xp": PartyManager.NPC_FIGHT_XP,
 	}
 	if enemy != null:
 		var character := CharacterDefinition.find(enemy_id)

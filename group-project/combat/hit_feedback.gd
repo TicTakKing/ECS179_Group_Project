@@ -58,6 +58,8 @@ func _enter_tree() -> void:
 	_bind_fighters()
 	if not EventBus.state_changed.is_connected(_on_state_changed):
 		EventBus.state_changed.connect(_on_state_changed)
+	if not EventBus.turn_skipped.is_connected(_on_turn_skipped):
+		EventBus.turn_skipped.connect(_on_turn_skipped)
 
 
 func _ready() -> void:
@@ -68,6 +70,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if EventBus.state_changed.is_connected(_on_state_changed):
 		EventBus.state_changed.disconnect(_on_state_changed)
+	if EventBus.turn_skipped.is_connected(_on_turn_skipped):
+		EventBus.turn_skipped.disconnect(_on_turn_skipped)
 	_unbind_fighters()
 	_reset_hitstop()
 	_clear_strike_shake()
@@ -492,3 +496,8 @@ func _restore_all_flashes() -> void:
 		elif rec["kind"] == &"sprite":
 			(key as SpriteBase3D).modulate = rec["base_modulate"]
 	_flash_records.clear()
+
+
+func _on_turn_skipped(actor: Node) -> void:
+	if actor is Node3D and is_instance_valid(actor):
+		spawn_text((actor as Node3D).global_position, "Stunned", UiDesign.ACCENT)
