@@ -364,7 +364,7 @@ static func _pick_close_up_cell(
 ## `max_steps` of the hero, that leaves it the most open neighbours, then the widest gap (up to `spacing`)
 ## from everyone already placed, then the fewest steps. Every candidate comes from the same flood over
 ## walkable cells as `close_up_cells`, so nobody lands behind a wall. Falls back to the close-up rule
-## when nothing is in range.
+## when nothing is in range, and when the hero stands in a passage one cell wide.
 static func spread_cells(
 	hero_cell: Vector2i,
 	follower_cells: Array[Vector2i],
@@ -377,6 +377,9 @@ static func spread_cells(
 	if paths == null:
 		result.append_array(follower_cells)
 		return result
+	# Spacing in a corridor only strings followers out behind each other, out of reach for rounds (#192)
+	if _in_passage(hero_cell, paths):
+		return close_up_cells(hero_cell, follower_cells, paths, blocked)
 	var steps := paths.steps_from([hero_cell], blocked)
 	steps.erase(hero_cell)
 	var placed: Array[Vector2i] = [hero_cell]
@@ -434,6 +437,15 @@ static func _spread_key(
 	for other in placed:
 		gap = mini(gap, PathGrid.distance(cell, other))
 	return [1 if open < 2 else 0, -gap, step_count, PathGrid.distance(cell, current_cell), cell.y, cell.x]
+
+
+## Whether cell has at most two walkable neighbours, as in a corridor or a doorway
+static func _in_passage(cell: Vector2i, paths: PathGrid) -> bool:
+	var open := 0
+	for direction in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		if paths.is_walkable(cell + direction):
+			open += 1
+	return open <= 2
 
 
 static func _key_less(a: Array, b: Array) -> bool:
