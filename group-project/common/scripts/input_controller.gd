@@ -613,8 +613,8 @@ func _cell_at_screen(screen: Vector2) -> Variant:
 	if distance < 0.0:
 		return null
 	return IsoMetrics.world_to_cell(origin + direction * distance)
-	
-	
+
+
 ## The camera can move while the mouse is still, which changes the cell it points at
 func _refresh_hover_under_moving_camera() -> void:
 	var camera := get_viewport().get_camera_3d()

@@ -638,7 +638,7 @@ func _test_brainstorm_abilities() -> void:
 	_check(warps.size() == 1 and warps[0][1] == Vector2i(0, 0) and warps[0][2] == Vector2i(4, 4), "the warp is announced with where it left and landed")
 	_free_all(everyone)
 
-	# Saving Grace: a blow that would knock the ally out leaves them on 1 HP, for 10 turns
+	# Saving Grace: the first blow that would knock the ally out leaves them on 1 HP and ends it
 	var healer := _fighter("Healer", Vector2i(0, 0))
 	var ward := _fighter("Ward", Vector2i(0, 6))
 	everyone = [healer, ward]
@@ -646,15 +646,43 @@ func _test_brainstorm_abilities() -> void:
 	_cast(healer, ward, grace, everyone)
 	_check(ward.has_status(&"saving_grace"), "Saving Grace blesses an ally 6 cells away")
 	_check(healer.has_action and not healer.has_bonus_action, "Saving Grace is a bonus action")
+	ward.take_hit(3)
+	_check(ward.has_status(&"saving_grace"), "a hit that doesn't threaten a knockout leaves Saving Grace on")
+	var before := ward.data.hp
 	var dealt := ward.take_hit(500)
-	_check(ward.data.hp == 1 and not ward.is_knocked_out() and dealt == 19, "a lethal hit leaves them on 1 HP, taking %d" % dealt)
+	_check(ward.data.hp == 1 and not ward.is_knocked_out() and dealt == before - 1,
+		"a lethal hit leaves them on 1 HP, taking %d" % dealt)
+	_check(not ward.has_status(&"saving_grace"), "Saving Grace is used up by the save")
 	ward.take_hit(5)
-	_check(ward.data.hp == 1 and not ward.is_knocked_out(), "and the next hit does not knock them out either")
-	for turn in 10:
+	_check(ward.is_knocked_out(), "so the next lethal hit knocks them out")
+	_free_all(everyone)
+
+	# Unused, it lasts 10 turns. A damage-over-time tick is a blow, and uses the save up too
+	healer = _fighter("Healer", Vector2i(0, 0))
+	ward = _fighter("Ward", Vector2i(0, 6))
+	everyone = [healer, ward]
+	_cast(healer, ward, grace, everyone)
+	for turn in 9:
 		ward.tick_status_effects()
+	_check(ward.has_status(&"saving_grace"), "Saving Grace is still on after 9 turns")
+	ward.tick_status_effects()
 	_check(not ward.has_status(&"saving_grace"), "Saving Grace lasts 10 turns")
-	ward.take_hit(5)
-	_check(ward.is_knocked_out(), "and once it ends a hit knocks them out")
+	ward.take_hit(500)
+	_check(ward.is_knocked_out(), "and once it ends a lethal hit knocks them out")
+	_free_all(everyone)
+	healer = _fighter("Healer", Vector2i(0, 0))
+	ward = _fighter("Ward", Vector2i(0, 6))
+	everyone = [healer, ward]
+	_cast(healer, ward, grace, everyone)
+	var bleed := StatusEffectData.new()
+	bleed.id = &"test_bleed"
+	bleed.hp_per_turn = -ward.data.hp
+	bleed.duration_turns = 2
+	ward.apply_status(bleed)
+	ward.tick_status_effects()
+	_check(ward.data.hp == 1 and not ward.has_status(&"saving_grace"), "a lethal bleed tick is saved once, on 1 HP")
+	ward.tick_status_effects()
+	_check(ward.is_knocked_out(), "and the next tick knocks them out")
 	_free_all(everyone)
 	pathfinder.set_grid(world)
 
@@ -824,8 +852,10 @@ func _test_pause_party_panel() -> void:
 	_check(card.position.y < panel.BIG_OPEN_Y and is_equal_approx(card.get_rect().end.y, panel.STRIP_Y),
 			"the card grows upward, its bottom staying on the name strip")
 	_check(panel.BIG_OPEN_Y - card.position.y <= panel.MAX_GROW_PX, "but never past the cap")
-	_check(is_equal_approx(picks.size.y, panel.STAT_ROW_H + (panel.BIG_OPEN_Y - card.position.y)),
+	_check(is_equal_approx(picks.size.y, picks.get_line_height() + (panel.BIG_OPEN_Y - card.position.y)),
 			"the picks row is as tall as the lines it shows")
+	_check(picks.get_visible_line_count() == mini(picks.get_line_count(), picks.max_lines_visible),
+			"and draws every line it has room for, %d of %d" % [picks.get_visible_line_count(), picks.get_line_count()])
 	_check(tops.back() == card.position.y, "and the menu is told where the card's top now is")
 	_check(panel._boxes[0].size.y == panel.BIG_LEFT.size.y, "each member's card is sized for their own picks")
 	panel.close(false)
@@ -1736,7 +1766,7 @@ func _test_any_class_feats() -> void:
 	_check(hero.data.hp == 10, "Second Breath: nothing while the owner is above 25% HP")
 	hero.data.hp = 3
 	breath.on_hit_taken(ctx)
-	_check(hero.data.hp >= 4 and hero.data.hp <= 9, "Second Breath: under 25% HP heals 1d6, now %d" % hero.data.hp)
+	_check(hero.data.hp >= 4 and hero.data.hp <= 9, "Second Breath: under 25%% HP heals 1d6, now %d" % hero.data.hp)
 	hero.data.hp = 3
 	breath.on_hit_taken(ctx)
 	_check(hero.data.hp == 3, "Second Breath: only once a fight")

@@ -270,6 +270,24 @@ func _check_pause_menu() -> void:
 	get_viewport().push_input(confirm)
 	_expect(party_panel.open_slot() == 0, "keyboard or controller confirm opens the focused card")
 
+	# The picks row draws its text: a wrapping, clipping Label shorter than one line draws nothing
+	var picks_row: Label = party_panel._stat_labels[0][party_panel.PICKS_ROW]
+	_expect(picks_row.text == "No picks yet" and picks_row.get_visible_line_count() == 1,
+		"the picks row shows 'No picks yet' before any pick (%d lines visible)" % picks_row.get_visible_line_count())
+	var hero_picks := PartyManager.members[0].learned_abilities
+	hero_picks.append(load("res://combat/abilities/bless.tres"))
+	party_panel.refresh()
+	_expect(picks_row.text == "Bless" and picks_row.get_visible_line_count() == 1,
+		"the picks row shows a learned ability (%d lines visible)" % picks_row.get_visible_line_count())
+	hero_picks.resize(hero_picks.size() - 1)
+	party_panel.refresh()
+	# Every party class's STR/DEX/INT line fits its row whole, since the row clips
+	var stat_row: Label = party_panel._stat_labels[0][2]
+	for sheet in ["fighter", "archer", "healer", "mage"]:
+		var line := PartyPanel.stat_line(load("res://entities/stats/%s.tres" % sheet))
+		var width := party_panel.FONT.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, party_panel.FONT_SIZE).x
+		_expect(width <= stat_row.size.x, "the %s's stat line '%s' fits its row (%d of %d px)" % [sheet, line, width, stat_row.size.x])
+
 	# A long picks list grows the open card upward, and the title makes way for it
 	await get_tree().create_timer(0.3, true).timeout  # let the card finish sliding up
 	var title_top := title.get_global_rect().position.y

@@ -31,6 +31,7 @@ func run() -> void:
 	# `common/tests/world_routes_contract.gd`.
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 	var tiles := world.get_node("TileController") as TileController
 	var hero := world.get_node("Characters/Hero") as ExplorationCharacter
 	var party_follow := world.get_node("PartyFollow") as PartyFollow
@@ -241,7 +242,7 @@ func run() -> void:
 	_expect(tiles.model.is_occupied(data.boss_cell), "the boss stands on its own trigger cell")
 	_expect(world_entities._labels[hero].text == "%s (You)" % hero_name and fight_label.text == "Fight",
 		"the hero and encounter use distinct world labels")
-	await _check_leader_only_input(mover, hero, party_follow.followers)
+	await _check_leader_only_input(input, mover, hero, party_follow.followers)
 	await _check_ally_takes_the_lead(world, world_entities, input, mover, hero, combat)
 	await _check_body_picking(world, world_entities, input, mover, hero)
 	GameManager.load_dungeon(data)
@@ -442,7 +443,8 @@ func run() -> void:
 		and not tiles.model.is_occupied(Vector2i(5, 0)),
 		"arena victory returns to exploration with world grid and camera restored")
 
-	# Corridor encounter closes trailing followers up behind the hero while avoiding the enemy's cell.
+	# Corridor encounter spreads the followers out behind the hero, two cells apart, never onto the
+	# enemy's cell and never between the hero and the enemy.
 	var corridor := DungeonData.new()
 	corridor.seed_value = 2
 	for x in range(8):
@@ -461,11 +463,13 @@ func run() -> void:
 	_click(input, hero.cell)
 	_click(input, Vector2i(6, 0))
 	await mover.move_finished
-	var expected_corridor_party: Array[Vector2i] = [Vector2i(6, 0), Vector2i(5, 0), Vector2i(4, 0)]
+	var expected_corridor_party: Array[Vector2i] = [Vector2i(6, 0), Vector2i(4, 0), Vector2i(2, 0)]
+	var corridor_party: Array = _fights[-1].get("party_cells", [])
 	_expect(GameManager.is_state(GameManager.State.COMBAT)
-		and _fights[-1].get("party_cells", []) == expected_corridor_party
-		and not _fights[-1].get("party_cells", []).has(Vector2i(7, 0)),
-		"corridor encounter closes trailing followers up next to the hero without touching the enemy cell")
+		and corridor_party == expected_corridor_party
+		and not corridor_party.has(Vector2i(7, 0))
+		and corridor_party.all(func(cell: Vector2i) -> bool: return cell.x <= 6),
+		"corridor encounter spreads followers out behind the hero without touching the enemy cell, got %s" % [corridor_party])
 	combat._finish(true)
 	await get_tree().process_frame
 
@@ -569,6 +573,7 @@ func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
 		combat: Node) -> void:
 	world_entities.aggro_range = 1
 	world_entities.join_range = 2
+	world_entities.combat_join_range = 2
 	var join_room := DungeonData.new()
 	join_room.seed_value = 3
 	for y in range(3):
@@ -668,6 +673,7 @@ func _check_round_join(main: Node, world_entities: Node, tiles: TileController,
 		"victory removes both initial and joined hostiles from _encounters and the world grid")
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _check_round_join_boss(main: Node, world_entities: Node, tiles: TileController,
@@ -675,6 +681,7 @@ func _check_round_join_boss(main: Node, world_entities: Node, tiles: TileControl
 		combat: Node) -> void:
 	world_entities.aggro_range = 1
 	world_entities.join_range = 2
+	world_entities.combat_join_range = 2
 	var boss_room := DungeonData.new()
 	boss_room.seed_value = 5
 	for y in range(3):
@@ -730,6 +737,7 @@ func _check_round_join_boss(main: Node, world_entities: Node, tiles: TileControl
 	await get_tree().process_frame
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileController,
@@ -737,6 +745,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 		combat: Node) -> void:
 	world_entities.aggro_range = 1
 	world_entities.join_range = 1
+	world_entities.combat_join_range = 1
 	var adjacent_room := DungeonData.new()
 	adjacent_room.seed_value = 6
 	for y in range(3):
@@ -765,6 +774,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 	var spill_corridor := DungeonData.new()
 	spill_corridor.seed_value = 7
 	for x in range(7):
@@ -796,6 +806,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 
 	var used_ids_before: Dictionary = world_entities._used_enemy_ids.duplicate()
 	world_entities.join_range = 2
+	world_entities.combat_join_range = 2
 	var living_cells: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
 	var occupied_cells := living_cells.duplicate()
 	occupied_cells.append(Vector2i(5, 0))
@@ -823,6 +834,7 @@ func _check_round_join_multi_pack_and_alerts(world_entities: Node, tiles: TileCo
 	await get_tree().process_frame
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _advance_to_round(combat: Node, target_round: int) -> void:
@@ -852,6 +864,7 @@ func _check_aggro_overlay(world: Node, world_entities: Node,
 	room.encounter_cells = [Vector2i(4, 1)]
 	world_entities.aggro_range = 2
 	world_entities.join_range = 1
+	world_entities.combat_join_range = 1
 	GameManager.load_dungeon(room)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -903,6 +916,7 @@ func _check_aggro_overlay(world: Node, world_entities: Node,
 		"pressing F9 again disables and clears the aggro overlay")
 	world_entities.aggro_range = 1
 	world_entities.join_range = 0
+	world_entities.combat_join_range = 0
 
 
 func _press_f9() -> void:
@@ -962,7 +976,9 @@ func _check_class_art(body: ExplorationCharacter, sheet_prefix: String) -> void:
 				"%s up-facing idle frame %d contains artwork" % [body.name, index])
 
 
-func _check_leader_only_input(mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D]) -> void:
+func _check_leader_only_input(
+	input: InputController, mover: UnitMover, hero: ExplorationCharacter, followers: Array[Node3D],
+) -> void:
 	if followers.size() != 2:
 		return
 	var ally := followers[0] as ExplorationCharacter
@@ -971,8 +987,11 @@ func _check_leader_only_input(mover: UnitMover, hero: ExplorationCharacter, foll
 	other.cell = Vector2i(4, 2)
 	var speed := mover.seconds_per_step
 	mover.seconds_per_step = 0.15
-	_click_visible_cell(hero.cell)
-	_click_visible_cell(Vector2i(3, 2))
+	# The leader starts selected, and a click on the selected character goes through to the tile behind
+	# it, so the hero isn't clicked first. The destination is picked by cell: (3, 2) sits under the head of
+	# whoever stands on (4, 2), and body picking would take that click as one on the follower
+	_expect(mover.selected() == hero, "the leader starts selected")
+	_click(input, Vector2i(3, 2))
 	await get_tree().process_frame
 	_click_visible_cell(ally.cell)
 	await get_tree().process_frame

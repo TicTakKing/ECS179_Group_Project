@@ -170,12 +170,15 @@ func _open_y(slot: int) -> float:
 ## The card grows from the top, not the bottom, so the strip and the screen edge never cover text
 func _fit_picks(slot: int) -> void:
 	var picks: Label = _stat_labels[slot][PICKS_ROW]
-	var pitch := picks.get_line_height() + picks.get_theme_constant(&"line_spacing")
+	var spacing := picks.get_theme_constant(&"line_spacing")
+	var pitch := picks.get_line_height() + spacing
 	var max_lines := 1 + floori(float(MAX_GROW_PX) / pitch)
 	picks.max_lines_visible = max_lines
 	var lines := clampi(picks.get_line_count(), 1, max_lines)
 	var grow := roundi((lines - 1) * pitch)
-	picks.size.y = STAT_ROW_H + grow
+	# Sized to whole lines by hand: a wrapping, clipping Label's minimum height is 1, so unlike the
+	# other rows it never grows to fit its text, and at STAT_ROW_H (shorter than one line) draws none
+	picks.size.y = lines * picks.get_line_height() + (lines - 1) * spacing
 	_grow[slot] = grow
 	_boxes[slot].size.y = BIG_LEFT.size.y + grow  # all three card shapes are 241 tall
 	if slot == _open_slot:
@@ -291,7 +294,8 @@ func _build_big_box(slot: int) -> void:
 	_stat_labels.append(rows)
 
 
-## One line per icon: heart = HP, bolt = DEX + Move, shield = Armor, sword = STR, swirl = INT.
+## One line per icon: heart = HP, bolt = level and XP, shield = STR/DEX/INT, sword = Armor and Move,
+## swirl = the abilities and feats picked on level-up.
 func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	var s := member.stats
 	_name_labels[slot].text = member.display_name
@@ -304,7 +308,7 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	var lines := [
 		"HP: %d/%d" % [member.hp, member.max_hp],
 		"Lv %d  XP: %d/%d" % [member.level, member.xp, next_xp],
-		"STR %s DEX %s INT %s" % [_signed(s.strength), _signed(s.dexterity), _signed(s.intelligence)],
+		stat_line(s),
 		"Armor: %d  Move: %d" % [s.armor, s.move_range],
 		", ".join(picks) if not picks.is_empty() else "No picks yet",
 	]
@@ -314,8 +318,9 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	_fit_picks(slot)
 
 
-func _signed(value: int) -> String:
-	return "+%d" % value if value > 0 else str(value)
+## No spaces and no plus signs: the row is only 123px wide, and "STR -1 DEX +1 INT +3" needs 152
+static func stat_line(s: CharacterStats) -> String:
+	return "STR%d DEX%d INT%d" % [s.strength, s.dexterity, s.intelligence]
 
 
 func _sprite(region: Rect2) -> TextureRect:

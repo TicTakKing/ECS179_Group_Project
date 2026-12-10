@@ -76,7 +76,7 @@ A **self-centred** area (range "self") is aimed at the user's own cell. If it ca
 | Haste | `haste.tres` | +2 moves | 1 | no |
 | Regen | `regen.tres` | +2 HP at the end of each turn (6 total) | 3 | no |
 | Bleed | `bleed.tres` | −2 HP at the end of each turn (6 total). Its own status, so it runs beside Poison | 3 | yes |
-| Saving Grace | `saving_grace.tres` | A hit that would knock the carrier out leaves them on 1 HP instead. Every hit, not just the first | 10 | no |
+| Saving Grace | `saving_grace.tres` | The first hit that would knock the carrier out leaves them on 1 HP instead, and ends the status. One save, not one per hit | 10 | no |
 
 "Harmful" is what Cleanse removes.
 
@@ -156,7 +156,7 @@ INT +3, armor 1, 4 moves, 14 HP.
 - **Radiance:** a burst of light over a diamond of cells. It can be aimed without a clear line, so it lands around corners and behind cover. Its burst still stops at walls.
 - **Mass Healing:** heals every ally within 2 steps of the aimed cell, one roll for all of them. Takes the whole turn. 1 use per dungeon.
 - **Cleanse:** removes every harmful status from one ally: Stun, Slow, Rooted, Poison, Bleed, Marked and Bane. Helpful ones like Bless and Shield stay.
-- **Saving Grace:** for the next 10 of their turns, any blow that would knock the ally out leaves them on 1 HP instead. Damage over time counts as a blow, so a Poisoned or Bleeding ally sits on 1 HP rather than dropping.
+- **Saving Grace:** for the next 10 of their turns, the first blow that would knock the ally out leaves them on 1 HP instead, and the status ends there. Damage over time counts as a blow, so a poison or bleed tick can use the save up.
 
 ## Mage
 

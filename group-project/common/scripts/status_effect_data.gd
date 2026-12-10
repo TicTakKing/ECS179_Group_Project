@@ -17,7 +17,8 @@ extends Resource
 @export var skip_turn := false
 ## Reapplying refreshes the duration unless this is true
 @export var stacks := false
-## A hit that would knock the carrier out leaves them on 1 HP instead: Saving Grace
+## The first hit that would knock the carrier out leaves them on 1 HP instead, and ends the
+## status: Saving Grace
 @export var prevents_knockout := false
 ## Colour of the name that pops up over the carrier when this lands. Leave it see-through
 ## (the default) and the pop-up falls back to red for harmful statuses, green for helpful ones
@@ -55,6 +56,6 @@ func summary() -> String:
 	if skip_turn:
 		parts.append("loses a turn")
 	if prevents_knockout:
-		parts.append("can't be knocked out")
+		parts.append("survives one knockout on 1 HP")
 	parts.append("%d turn%s" % [duration_turns, "" if duration_turns == 1 else "s"])
 	return "%s: %s" % [display_name, ", ".join(parts)]

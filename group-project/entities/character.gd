@@ -192,10 +192,7 @@ func apply_damage(amount: int) -> void:
 		push_error("Character.apply_damage: call setup() first")
 		return
 	# Here rather than in take_hit, so a feat's splash and a poison or bleed tick are caught too
-	data.apply_damage(_after_saving_grace(amount))
-	hp_changed.emit(data.hp, data.max_hp)
-	if data.is_knocked_out():
-		knocked_out.emit()
+	_land_damage(_after_saving_grace(amount))
 
 
 ## Lands an attack's raw damage after this unit's armor, returning what got through
@@ -204,17 +201,28 @@ func take_hit(raw: int) -> int:
 		push_error("Character.take_hit: call setup() first")
 		return 0
 	var dealt := _after_saving_grace(damage_from(raw))
-	apply_damage(dealt)
+	_land_damage(dealt)
 	return dealt
 
 
-## Saving Grace: a hit that would knock this fighter out leaves them on 1 HP instead
+## Takes HP off once Saving Grace has had its say
+func _land_damage(amount: int) -> void:
+	data.apply_damage(amount)
+	hp_changed.emit(data.hp, data.max_hp)
+	if data.is_knocked_out():
+		knocked_out.emit()
+
+
+## Saving Grace: the first blow that would knock this fighter out leaves them on 1 HP instead,
+## and uses the status up
 func _after_saving_grace(amount: int) -> int:
 	if data == null or data.hp <= 0 or amount < data.hp:
 		return amount
-	if status_effects.any(func(e: StatusEffectData) -> bool: return e.prevents_knockout):
-		return data.hp - 1
-	return amount
+	if not status_effects.any(func(e: StatusEffectData) -> bool: return e.prevents_knockout):
+		return amount
+	status_effects = status_effects.filter(func(e: StatusEffectData) -> bool: return not e.prevents_knockout)
+	print("[Character] %s was saved from a knockout" % name)
+	return data.hp - 1
 
 
 func heal(amount: int) -> void:
