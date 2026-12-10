@@ -9,7 +9,7 @@ extends Control
 signal card_top_changed(top_y: float)
 
 const SHEET := preload("res://ui/assets/pause_sheet.png")
-const FONT := preload("res://ui/assets/fonts/simplified_gothic.otf")
+const FONT := preload("res://ui/assets/fonts/glyphstate_micro.tres")
 const SLOTS := 4
 const SLOT_WIDTH := 160
 
@@ -50,7 +50,7 @@ const STAT_X := 34
 const STAT_ROWS_Y: Array[int] = [154, 170, 186, 202, 218]
 
 const TEXT_COLOR := Color.WHITE
-const FONT_SIZE := 16
+const FONT_SIZE := UiDesign.FONT_SIZE
 
 var _plate_labels: Array[Label] = []
 var _slot_buttons: Array[Button] = []
@@ -318,7 +318,7 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	_fit_picks(slot)
 
 
-## No spaces and no plus signs: the row is only 123px wide, and "STR -1 DEX +1 INT +3" needs 152
+## No plus signs: the row is only 123px wide, and at 12px "STR-1 DEX1 INT3" already takes 109 of it
 static func stat_line(s: CharacterStats) -> String:
 	return "STR%d DEX%d INT%d" % [s.strength, s.dexterity, s.intelligence]
 

@@ -3,7 +3,7 @@ extends Control
 ## Styled from Macie's combat UI sheet (buttons, panels) and the Craftpix Gothic font.
 
 const COMBAT_SHEET := preload("res://ui/assets/combat_sheet.png")
-const FONT := preload("res://ui/assets/fonts/simplified_gothic.otf")
+const FONT := preload("res://ui/assets/fonts/glyphstate_micro.tres")
 ## 48x48 button states and the dark box on ui/assets/combat_sheet.png.
 const BUTTON_NORMAL := Rect2(144, 48, 48, 48)
 const BUTTON_HOVER := Rect2(208, 48, 48, 48)
@@ -345,7 +345,7 @@ func _link_ring(buttons: Array[Control], vertical: bool) -> void:
 func _build_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = FONT
-	t.default_font_size = 16
+	t.default_font_size = UiDesign.FONT_SIZE
 	t.set_color(&"font_color", &"Label", Color.WHITE)
 	for state in [&"font_color", &"font_hover_color", &"font_pressed_color"]:
 		t.set_color(state, &"Button", Color.WHITE)
@@ -359,7 +359,7 @@ func _build_theme() -> Theme:
 	# override. The older panels still carry their own separation, which wins where set.
 	t.set_constant(&"separation", &"VBoxContainer", UiDesign.PAD * 2)
 	t.set_type_variation(&"TitleLabel", &"Label")
-	t.set_font_size(&"font_size", &"TitleLabel", 24)
+	t.set_font_size(&"font_size", &"TitleLabel", UiDesign.FONT_SIZE * 3 / 2)
 	# Volume sliders: a dark track that fills with the accent, outlined in it while focused
 	var track := StyleBoxFlat.new()
 	track.bg_color = UiDesign.INK
