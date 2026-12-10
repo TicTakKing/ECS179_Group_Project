@@ -16,6 +16,8 @@
 [ext_resource type="Image" uid="uid://c341q2tcyuj7o" path="res://levels/dungeon/generation_color_palette.exr" id="14_palette"]
 [ext_resource type="Shader" uid="uid://c6d3ubkc6vj7a" path="res://levels/grid/dungeon_backdrop.gdshader" id="15_backdrop"]
 [ext_resource type="Script" uid="uid://iortnvwh1d2e" path="res://levels/grid/grid_overlay.gd" id="16_overlay"]
+[ext_resource type="Script" uid="uid://bpfhi1l856ey" path="res://ui/grid_selector_ui.gd" id="17_og45p"]
+[ext_resource type="Texture2D" uid="uid://8lm8uyvvbbjb" path="res://ui/assets/UI-assets-selector.png" id="18_yfe8t"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
 render_priority = 0
@@ -120,3 +122,11 @@ map_height = 34
 
 [node name="WFCProcessor" type="Node" parent="DungeonLoader" unique_id=1870677138]
 script = ExtResource("12_wfc")
+
+[node name="GridSelectorUI" type="Node3D" parent="." unique_id=534945854 node_paths=PackedStringArray("selector")]
+script = ExtResource("17_og45p")
+selector = NodePath("Selector")
+
+[node name="Selector" type="Sprite3D" parent="GridSelectorUI" unique_id=867070623]
+axis = 1
+texture = ExtResource("18_yfe8t")
