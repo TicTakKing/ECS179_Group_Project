@@ -164,6 +164,7 @@ INT +3, armor 1, 4 moves, 14 HP.
 | Mass Healing *new* | Both | Cell | 0–4 | 2d4+3 (5–11) heal | Diamond 2, allies | | 1 |
 | Cleanse *new* | Bonus | Ally | 0–4 | none | | removes harmful | |
 | Saving Grace *new* | Bonus | Ally | 0–8, clear line | none | | Saving Grace | 2 |
+| Revive *new* | Action | Downed ally | 1–4 | 1d6+3 (4–9) heal | | removes harmful | 1 |
 
 "Ally" includes the Healer.
 
@@ -175,6 +176,7 @@ INT +3, armor 1, 4 moves, 14 HP.
 - **Radiance:** a burst of light over a diamond of cells. It can be aimed without a clear line, so it lands around corners and behind cover. Its burst still stops at walls.
 - **Mass Healing:** heals every ally within 2 steps of the aimed cell, one roll for all of them. Takes the whole turn. 1 use per dungeon.
 - **Cleanse:** removes every harmful status from one ally: Stun, Slow, Rooted, Poison, Bleed, Marked and Bane. Helpful ones like Bless and Shield stay.
+- **Revive:** brings a downed ally back to their feet on the HP the roll gives, at least 1, and clears whatever harmful statuses were still on them. It targets a downed ally and only a downed one, so the button says "No downed ally in range" until someone falls. Offered at level 4, 1 use per dungeon. The AI never casts it, so an auto-playing party won't revive anyone.
 - **Saving Grace:** for the next 10 of their turns, the first blow that would knock the ally out leaves them on 1 HP instead, and the status ends there. Damage over time counts as a blow, so a poison or bleed tick can use the save up.
 
 ## Mage

@@ -872,15 +872,29 @@ func _install_hostiles(seed_value: int) -> void:
 	cells.assign(_encounters.keys())
 	for index in cells.size():
 		var cell := cells[index]
-		register_hostile(_encounters[cell], cell,
-			_next_regular_encounter(cells.size() - index), false)
+		var pack := _next_regular_encounter(cells.size() - index)
+		_stamp_enemy_level(pack)
+		register_hostile(_encounters[cell], cell, pack, false)
 	if is_instance_valid(_boss):
 		var boss_spec := EncounterData.boss_stub()
 		var dungeon := GameManager.current_dungeon as DungeonData
 		if dungeon != null and not dungeon.boss_encounter.is_empty():
 			var authored: Dictionary = dungeon.boss_encounter
 			boss_spec = EncounterData.new(StringName(authored.get("id", &"boss")), authored.get("enemies", EncounterData.slime_default().enemies), true)
+		_stamp_enemy_level(boss_spec)
 		register_hostile(_boss, _boss.cell, boss_spec, true)
+
+
+## In endless mode, marks every enemy of a pack with the level its floor has reached. CombatManager teaches
+## them the abilities that level unlocks from their sheet's pool when the fight spawns them
+func _stamp_enemy_level(spec: EncounterData) -> void:
+	if not GameManager.is_endless():
+		return
+	var level: int = GameManager.endless.config.enemy_level(GameManager.endless_depth())
+	if level <= 1:
+		return
+	for enemy in spec.enemies:
+		enemy["level"] = level
 
 
 ## The pack the next marker on the floor carries, `remaining` counting it and the markers
@@ -892,7 +906,13 @@ func _next_regular_encounter(remaining: int) -> EncounterData:
 	if not _intro_fight_started and not _intro_assigned:
 		_intro_assigned = true
 		return EncounterData.slime_default()
-	var encounter := EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
+	var encounter: EncounterData
+	if GameManager.is_endless():
+		# Deeper floors add fighters to the pack, on top of the one the party's size picks
+		encounter = EncounterData.endless_regular(_encounter_rng, PartyManager.members.size(),
+				GameManager.endless_depth(), GameManager.endless.config)
+	else:
+		encounter = EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
 	if not _needs_enemy_variety:
 		return encounter
 	for enemy in encounter.enemies:
@@ -1372,6 +1392,9 @@ func _on_combat_ended(won: bool) -> void:
 			_boss = null
 		elif _npcs.get(body.cell) == body:
 			_npcs.erase(body.cell)
+			# A recruit beaten in endless mode stays beaten, rather than turning up on every floor for 75 XP
+			if GameManager.is_endless() and body.has_meta(&"npc_id"):
+				GameManager.endless.defeated[body.get_meta(&"npc_id")] = true
 		else:
 			_encounters.erase(body.cell)
 		unregister_hostile(body)

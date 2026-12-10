@@ -262,6 +262,37 @@ Enemies take the same `AbilityData` files. Add one to an enemy sheet's `abilitie
 
 ---
 
+## Endless mode
+
+The title's **Endless** button starts a run with no ending: floors keep coming, each a little bigger, and the party meets its recruits on random early floors. Every number for it is in one file, `common/endless_config.tres`. Select it and edit the fields in the Inspector. A field you leave alone keeps the default written in `common/scripts/endless_config.gd`.
+
+| Field | What it does |
+|---|---|
+| `start_map_size`, `grow_every`, `max_map_size` | The first floor's side length, one more every this many floors, and the cap. 16 gives about 170 walkable cells |
+| `first_floor_fights`, `floors_per_extra_fight`, `max_fights` | How many ordinary fights a floor aims for: this many on floor 1, one more every few floors, up to the cap. This, not the map size, is what sets how crowded a floor is |
+| `fight_spacing` | Fights are also spread at least this many walkable cells apart, which only matters on a small floor |
+| `first_boss_depth`, `boss_every` | The first floor with a boss, then one every this many floors |
+| `extra_boss_every`, `max_bosses` | Another boss joins the fight this often after the first, up to the cap |
+| `boss_xp` | XP each boss is worth |
+| `floors_per_enemy_level` | Enemies gain a level this often. Each level teaches them one ability from their sheet's `pool` |
+| `extra_enemy_every`, `max_extra_enemies` | An extra fighter joins every ordinary pack this often, up to the cap |
+| `earliest_recruit_floor`, `latest_recruit_floor` | Each recruit's first floor is rolled once per run inside this window |
+| `recruit_level_lag` | A recruit joins this many levels below the party's lowest member. 0 is level with them |
+| `level_xp` | Total XP for levels 1, 2, 3 and so on, quicker than story's 0, 25, 65, 130 |
+| `xp_step_start`, `xp_step_growth` | Past the table, XP for the next level, and how much more each level after costs. Story mode stops at level 4 |
+| `kill_bonus_share` | The share of a victim's XP the party member who landed the killing blow earns on top of the split. Only an ability's own damage counts, so poison ticks and a feat's splash don't |
+| `hp_per_level` | Max HP a party member gains at each level-up, arriving full. Enemies don't level up, so it's the party only |
+| `armor_per_dexterity` | Points of DEX for each point of armor: 2 means every second point of DEX adds 1 armor |
+| `intelligence_per_damage` | Points of INT for each +1 damage on every damaging ability, never on heals: 3 means every third point |
+
+**Level HP and stat passives.** In endless mode every level-up adds `hp_per_level` max HP (1) to every class alike, arriving full. DEX and INT also do something on their own, the way STR's +2 max HP does: every `armor_per_dexterity` points of DEX (2) add 1 armor, and every `intelligence_per_damage` points of INT (3) add 1 damage to each hit of a damaging ability. A very low INT (-3 or less) takes damage off instead. Points from +1 stat feats count, and enemies on endless floors get the passives too, so a Spitter's 2 DEX is 1 armor. Story mode uses none of this.
+
+**The party's endless stats** are the sheets in `entities/stats/endless/`: +1 in the class's damage stat and 0 elsewhere, and a `base_hp` of their own, so an endless class can have more or less HP than its story sheet. Each one sets `pool_source` to its story sheet, so it offers the story sheet's level-up cards as well as its own, and a new card added to a story sheet shows up in both modes. To give endless mode a card of its own, add an `Unlockable` to the endless sheet's `pool`. The three +1 stat feats are there, with `max_takes` 0 so a member can take them again and again.
+
+**Making an enemy learn abilities.** Enemies level by floor, not by XP. Put ability `Unlockable`s in the enemy class sheet's `pool` (`entities/stats/slime.tres`, `spitter.tres`, `shaman.tres`), with `min_level` for the enemy level that first allows it, and `uses` for a limited one. Enemies take abilities only, never feats. Story mode never reads these pools.
+
+---
+
 ## When something goes wrong
 
 | Symptom | Likely cause |

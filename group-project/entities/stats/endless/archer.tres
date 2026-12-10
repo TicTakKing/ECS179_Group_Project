@@ -1,11 +1,11 @@
-[gd_resource type="Resource" script_class="CharacterStats" format=3]
+[gd_resource type="Resource" script_class="CharacterStats" format=3 uid="uid://ccsniids4m2ne"]
 
 [ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_o10r2"]
 [ext_resource type="Resource" path="res://combat/abilities/bow.tres" id="2_8asv8"]
 [ext_resource type="Resource" path="res://combat/abilities/health_potion.tres" id="3_jfwd2"]
 [ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="4_vn1bn"]
 [ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
-[ext_resource type="Resource" path="res://entities/stats/archer.tres" id="90_story"]
+[ext_resource type="Resource" uid="uid://des3s3o5bogl" path="res://entities/stats/archer.tres" id="90_story"]
 [ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="91_plus_strength"]
 [ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="92_plus_dexterity"]
 [ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="93_plus_intelligence"]
@@ -33,7 +33,7 @@ feat = ExtResource("93_plus_intelligence")
 [resource]
 script = ExtResource("4_vn1bn")
 display_name = "Archer"
-base_hp = 16
+base_hp = 14
 dexterity = 1
 move_range = 6
 armor = 2

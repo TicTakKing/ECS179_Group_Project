@@ -1,8 +1,28 @@
-[gd_resource type="Resource" script_class="CharacterStats" format=3]
+[gd_resource type="Resource" script_class="CharacterStats" format=3 uid="uid://d1fm66x12i4sf"]
 
-[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_mddln"]
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_mddln"]
 [ext_resource type="Resource" path="res://combat/abilities/slime_bash.tres" id="2_v24ht"]
-[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="3_janqc"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="3_janqc"]
+[ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="90_unlockable"]
+[ext_resource type="Resource" path="res://combat/abilities/savage_attack.tres" id="91_savage_attack"]
+[ext_resource type="Resource" path="res://combat/abilities/cleave.tres" id="92_cleave"]
+[ext_resource type="Resource" path="res://combat/abilities/whirlwind.tres" id="93_whirlwind"]
+
+[sub_resource type="Resource" id="Unlockable_savage_attack"]
+script = ExtResource("90_unlockable")
+uses = 3
+ability = ExtResource("91_savage_attack")
+
+[sub_resource type="Resource" id="Unlockable_cleave"]
+script = ExtResource("90_unlockable")
+min_level = 3
+ability = ExtResource("92_cleave")
+
+[sub_resource type="Resource" id="Unlockable_whirlwind"]
+script = ExtResource("90_unlockable")
+min_level = 4
+uses = 1
+ability = ExtResource("93_whirlwind")
 
 [resource]
 script = ExtResource("3_janqc")
@@ -13,4 +33,4 @@ intelligence = -2
 move_range = 3
 armor = 1
 abilities = Array[ExtResource("1_mddln")]([ExtResource("2_v24ht")])
-xp_value = 10
+pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_savage_attack"), SubResource("Unlockable_cleave"), SubResource("Unlockable_whirlwind")])

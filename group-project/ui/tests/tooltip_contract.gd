@@ -25,6 +25,7 @@ const BLESS: AbilityData = preload("res://combat/abilities/bless.tres")
 const BRACE: AbilityData = preload("res://combat/abilities/brace.tres")
 const CLEANSE: AbilityData = preload("res://combat/abilities/cleanse.tres")
 const HUNTERS_MARK: AbilityData = preload("res://combat/abilities/hunters_mark.tres")
+const REVIVE: AbilityData = preload("res://combat/abilities/revive.tres")
 
 var _failures: int = 0
 
@@ -184,6 +185,10 @@ func _check_statuses_shapes_and_areas() -> void:
 	var brace := _figures_of(BRACE, mage)
 	_expect(brace.contains("Applies  Braced: +3 armor, 2 turns") and brace.contains("Range  self"), "a self buff reads as range self")
 	_expect(_figures_of(CLEANSE, mage).contains("Removes harmful effects"), "Cleanse says what it removes")
+	var revive := _figures_of(REVIVE, mage)
+	_expect(revive.contains("Revives a downed ally") and revive.contains("Heals") and revive.contains("Range  1-4 cells"),
+			"Revive says it revives, and what it heals (%s)" % revive)
+	_expect(TooltipText.for_ability(REVIVE, mage).description == "Brings a downed ally back to their feet.", "and describes itself")
 	_expect(not _figures_of(BOW, mage).contains("Applies"), "an ability with no status has no Applies line")
 
 	var bless_text := TooltipText.for_ability(BLESS, mage).description

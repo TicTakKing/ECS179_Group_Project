@@ -45,7 +45,7 @@ name and card text.
 
 "Any" feats are in all four pools.
 
-**+1 stat feats (endless mode).** Plus Strength, Plus Dexterity and Plus Intelligence (`stat_boost.gd`, `plus_*.tres`) add 1 to a stat each time they're taken. They sit in the pools of the endless class sheets (`entities/stats/endless/`) with `max_takes = 0`, so they can be taken again and again, and a class's own damage stat is offered more often. +1 STR also adds 2 max HP. They never appear in story mode.
+**+1 stat feats (endless mode).** Plus Strength, Plus Dexterity and Plus Intelligence (`stat_boost.gd`, `plus_*.tres`) add 1 to a stat each time they're taken. They sit in the pools of the endless class sheets (`entities/stats/endless/`) with `max_takes = 0`, so they can be taken again and again, and a class's own damage stat is offered more often. +1 STR also adds 2 max HP, and in endless mode +1 DEX and +1 INT count toward the passives too: every 2 DEX adds 1 armor and every 3 INT adds 1 damage (`common/endless_config.tres`). They never appear in story mode.
 - "Once a turn" resets when the owner's turn starts.
 - "Once a fight" resets when the next fight begins.
 

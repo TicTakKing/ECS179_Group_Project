@@ -74,6 +74,7 @@ func run(tree: SceneTree) -> int:
 	await _test_walk_into_melee_range()
 	await _test_turn_ends_when_nothing_is_left()
 	await _test_level_up_picker()
+	await _test_endless_mode()
 
 	print("Flow tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	return 1 if _failures > 0 else 0
@@ -1210,6 +1211,363 @@ func _test_turn_ends_when_nothing_is_left() -> void:
 	gm.change_state(gm.State.EXPLORATION)
 	await _tree.process_frame
 	combat.auto_play_party = true
+
+
+## Endless mode end to end, on a fresh title screen: the button, the run it starts, floors that grow, bosses and
+## recruits, XP past level 4, recruits joining at the party's level, a boss win that doesn't end the run, and the
+## game over panel. Last in the suite, since it leaves an endless floor loaded
+func _test_endless_mode() -> void:
+	gm.restart_game()
+	await _tree.process_frame
+	await _tree.process_frame
+	_let_the_ai_play_the_party()
+	var main := _tree.current_scene
+	var menus := main.get_node("UI/Menus")
+	var box := menus.get_node("MainMenu/Box/VBox")
+	_check(not gm.is_endless() and gm.endless_depth() == 0, "story mode has no endless run")
+	_check(party.xp_to_reach(4) == party.LEVEL_XP[3] and party.xp_to_reach(5) == -1 and party.xp_for_next_level(4) == -1,
+			"story mode still stops at level 4")
+	_check(party.members[0].strength == 3 and party.members[0].max_hp == 24, "story mode's hero keeps the story sheet")
+	var story_hero: PartyMemberData = party.members[0]
+	story_hero.xp = party.LEVEL_XP[1]
+	party.award_xp(1)
+	_check(story_hero.level == 2 and story_hero.bonus_hp == 0 and story_hero.max_hp == 24, "story level-ups add no HP")
+	story_hero.level = 1
+	story_hero.xp = 0
+	story_hero.picks_owed = 0
+	var endless_button := box.get_node("Endless") as Button
+	_check(box.get_node("Start").get_index() + 1 == endless_button.get_index()
+			and endless_button.get_index() + 1 == box.get_node("Settings").get_index(), "Endless sits under Start")
+	_check(menus.get_node("GameOverMenu/VBox/Depth").visible == false, "the game over panel shows no floor in story mode")
+
+	endless_button.pressed.emit()
+	var deadline := Time.get_ticks_msec() + 15000
+	while gm.current_state == gm.State.MAIN_MENU and Time.get_ticks_msec() < deadline:
+		await _tree.process_frame
+	await _tree.process_frame
+	var world := main.get_node("World")
+	var loader := world.get_node("DungeonLoader") as DungeonLoader
+	var entities := world.get_node("WorldEntities")
+	var config: EndlessConfig = gm.endless.config
+	_check(gm.current_state == gm.State.EXPLORATION and gm.is_endless() and gm.endless_depth() == 1,
+			"the Endless button starts an endless run on floor 1")
+	var hero: PartyMemberData = party.members[0]
+	_check(hero.stats.pool_source != null and hero.strength == 1 and hero.dexterity == 0 and hero.intelligence == 0
+			and hero.max_hp == 20, "the hero starts on the endless sheet: +1 STR and nothing else")
+	var first: DungeonData = gm.current_dungeon
+	_check(first.depth == 1 and first.exit_cell.x >= 0 and first.boss_encounter.is_empty() and first.walkable_cells.size() < 400,
+			"floor 1 is a small floor with an exit and no boss (%d cells)" % first.walkable_cells.size())
+	_check(not entities.hostiles().is_empty(), "and has fights on it")
+	_check(entities.hostiles().all(func(r: Dictionary) -> bool: return r["spec"].enemies.all(
+			func(e: Dictionary) -> bool: return not e.has("level"))), "level 1 enemies carry no level mark")
+
+	# Floors: the exit leads on, the map grows, and the first boss floor brings a boss, company later
+	gm.endless.recruit_floors.assign({&"rook": 3, &"mira": 1, &"vella": 99})
+	var sizes: Array[int] = []
+	for depth in [2, 3, 4]:
+		entities._request_next_floor()
+		await _wait_for_floor_generation(loader)
+		sizes.append(loader.map_width)
+		_check(gm.endless_depth() == depth and (gm.current_dungeon as DungeonData).depth == depth,
+				"taking the exit reaches floor %d" % depth)
+		_check(loader.map_width == config.map_size(depth), "floor %d's map is %d wide" % [depth, config.map_size(depth)])
+	_check(sizes[2] >= sizes[0], "floors don't shrink")
+	await _generate_endless_floor(loader, 5)
+	var boss_floor: DungeonData = gm.current_dungeon
+	_check(boss_floor.exit_cell.x >= 0 and boss_floor.boss_encounter["enemies"].size() == 1
+			and boss_floor.walkable_cells.has(boss_floor.boss_cell) and not boss_floor.encounter_cells.has(boss_floor.boss_cell),
+			"floor 5 has an exit and one boss, standing where an ordinary fight would")
+	_check(entities.hostiles().any(func(r: Dictionary) -> bool: return r["is_boss"]), "the boss is on the floor's roster")
+	await _generate_endless_floor(loader, 15)
+	_check((gm.current_dungeon as DungeonData).boss_encounter["enemies"].size() == 2, "floor 15 has two bosses")
+	await _generate_endless_floor(loader, 6)
+	_check((gm.current_dungeon as DungeonData).boss_encounter.is_empty() and (gm.current_dungeon as DungeonData).depth == 6,
+			"floor 6 has none")
+	_check(not entities.hostiles().is_empty() and entities.hostiles().all(func(r: Dictionary) -> bool: return r["spec"].enemies.all(
+			func(e: Dictionary) -> bool: return e.get("level", 1) == config.enemy_level(6) and config.enemy_level(6) == 2)),
+			"floor 6's enemies are marked level 2")
+
+	# Who is on a floor: recruits whose floor has come, until they join or lose
+	var ids := func(d: DungeonData) -> Array: return d.npc_spawns.map(func(s: Dictionary) -> StringName: return s["id"])
+	await _generate_endless_floor(loader, 1)
+	_check(ids.call(gm.current_dungeon) == [&"mira"], "floor 1 holds only the recruit whose floor it is, got %s" % [ids.call(gm.current_dungeon)])
+	await _generate_endless_floor(loader, 3)
+	var third: Array = ids.call(gm.current_dungeon)
+	third.sort()
+	_check(third == [&"mira", &"rook"], "floor 3 adds the next, got %s" % [third])
+	gm.endless.defeated[&"mira"] = true
+	await _generate_endless_floor(loader, 4)
+	_check(ids.call(gm.current_dungeon) == [&"rook"], "a recruit who was beaten doesn't come back, got %s" % [ids.call(gm.current_dungeon)])
+	gm.endless.defeated.clear()
+	_check(entities._npcs.values().all(func(b: ExplorationCharacter) -> bool: return gm.endless.recruitable_at(4).has(b.get_meta(&"npc_id"))),
+			"and only those are on the map")
+
+	# XP past level 4, and a recruit joining at the party's level
+	_check(party.xp_to_reach(2) == config.level_xp[1] and party.xp_to_reach(2) < party.LEVEL_XP[1],
+			"endless levels need less XP than story's")
+	_check(party.xp_to_reach(5) == config.level_xp[4] and party.xp_to_reach(6) == config.level_xp[4] + config.xp_step_start
+			and party.xp_to_reach(7) == party.xp_to_reach(6) + config.xp_step_start + config.xp_step_growth
+			and party.xp_for_next_level(4) == party.xp_to_reach(5), "and go on past the table, each level costing more")
+	_check(hero.bonus_hp == 0 and hero.max_hp == 20, "the hero starts at level 1 with no level HP yet")
+	hero.xp = party.xp_to_reach(3)
+	party.award_xp(1)
+	_check(hero.level == 3 and hero.picks_owed == 2, "the hero reaches level 3")
+	_check(hero.bonus_hp == 2 * config.hp_per_level and hero.max_hp == 20 + hero.bonus_hp and hero.hp == hero.max_hp,
+			"two level-ups added %d max HP each, which arrived full (%d bonus)" % [config.hp_per_level, hero.bonus_hp])
+	var mira := CharacterDefinition.find(&"mira").create_member(true)
+	party.add_member(mira)
+	_check(mira.level == 3 and mira.picks_owed == 2 and mira.xp == party.xp_to_reach(3) and mira.intelligence == 1,
+			"a recruit joins at the party's level on the endless sheet, owing a pick for each level it skipped")
+	_check(mira.bonus_hp == 2 * config.hp_per_level and mira.hp == mira.max_hp,
+			"and gains level HP for the levels they skipped (%d bonus)" % mira.bonus_hp)
+	var config_copy := config.duplicate() as EndlessConfig
+	config_copy.recruit_level_lag = 1
+	gm.endless.config = config_copy
+	var rook := CharacterDefinition.find(&"rook").create_member(true)
+	party.add_member(rook)
+	_check(rook.level == 2 and rook.picks_owed == 1, "or a level below, with the lag set")
+	gm.endless.config = config
+	# Synchronous and reset, so the level-up picker's deferred check finds nothing owed
+	party.reset(true)
+	for member in party.members:
+		member.picks_owed = 0
+
+	# A level mark on an enemy's entry teaches it abilities when the fight spawns it, and a joiner is made the same way
+	var combat := main.get_node("Combat")
+	_test_endless_killing_blows(combat, config)
+	_test_level_hp(config)
+	_test_stat_passives(config)
+	_test_revive()
+	var marked: PartyMemberData = combat._member_from_spec(
+			{"id": &"slime_1", "character": EncounterData.SLIME_CHARACTER, "level": 4})
+	var unmarked: PartyMemberData = combat._member_from_spec({"id": &"slime_1", "character": EncounterData.SLIME_CHARACTER})
+	_check(marked.abilities.size() == 4 and unmarked.abilities.size() == 1 and unmarked.learned_abilities.is_empty(),
+			"a level 4 slime has its own attack and three it learned, an unmarked one only its own")
+	_check(marked.stats == unmarked.stats and marked.id == &"slime_1", "on the same shared sheet")
+
+	# A boss win goes on to the next floor, with the XP it was worth
+	bus.encounter_started.emit({"id": &"endless_boss", "is_boss": true,
+			"enemies": [{"id": &"dummy", "name": "Dummy", "stats": _stats(1), "xp": 6}]})
+	await _wait_until_not_combat()
+	_check(gm.current_state == gm.State.EXPLORATION and gm.is_endless(), "beating an endless boss doesn't end the run (%s)" % gm.current_state)
+	var expected_xp := 6 + ceili(6 * config.kill_bonus_share)
+	_check(party.members[0].xp == expected_xp, "its XP goes to the party, with the killing blow's bonus on top: wanted %d, got %d" % [expected_xp, party.members[0].xp])
+
+	await _test_revive_in_a_fight(combat)
+
+	# An endless run only ends in a loss, and the panel says how far it got
+	gm.endless.depth = 7
+	(menus as Control).call(&"_show_for", gm.State.GAME_OVER)
+	var depth_label := menus.get_node("GameOverMenu/VBox/Depth") as Label
+	_check(depth_label.visible and depth_label.text == "Reached floor 7", "the game over panel shows the floor reached, got '%s'" % depth_label.text)
+	(menus as Control).call(&"_show_for", gm.current_state)
+
+	gm.restart_game()
+	await _tree.process_frame
+	await _tree.process_frame
+	_check(not gm.is_endless() and party.members[0].strength == 3, "restarting goes back to story mode on the story sheets")
+	_let_the_ai_play_the_party()
+
+
+## An ability that knocks an enemy out sends a killing blow, and in endless mode the one who landed it earns a share of
+## the victim's XP on top of the party's split
+func _test_endless_killing_blows(combat: Node, config: EndlessConfig) -> void:
+	var killer := _fighter("Killer", Vector2i(0, 0))
+	var victim := _fighter("Victim", Vector2i(0, 1), 1)
+	var tank := _fighter("Tank", Vector2i(1, 0), 500)
+	for foe in [victim, tank]:
+		foe.is_player_side = false
+	var kills: Array = []
+	var on_kill := func(by: Node, slain: Node) -> void: kills.append([by, slain])
+	bus.killing_blow.connect(on_kill)
+	killer.start_turn()
+	AbilityCommandScript.new(killer, tank, SWORD).execute()
+	_check(kills.is_empty(), "a hit that leaves its target standing is no killing blow")
+	killer.start_turn()
+	AbilityCommandScript.new(killer, victim, SWORD).execute()
+	_check(kills.size() == 1 and kills[0][0] == killer and kills[0][1] == victim, "a lethal ability sends one")
+	bus.killing_blow.disconnect(on_kill)
+
+	combat._kill_bonus.clear()
+	combat._on_killing_blow(killer, victim)
+	var share := ceili(victim.data.stats.xp_value * config.kill_bonus_share)
+	_check(combat._kill_bonus.get(killer.data.id, 0) == share and share > 0, "the killer earns a share of the victim's XP (%d)" % share)
+	combat._on_killing_blow(killer, victim)
+	_check(combat._kill_bonus.get(killer.data.id, 0) == 2 * share, "and kills add up")
+	combat._on_killing_blow(victim, killer)
+	_check(combat._kill_bonus.size() == 1, "an enemy's kill earns nothing")
+	combat._kill_bonus.clear()
+	killer.free()
+	victim.free()
+	tank.free()
+
+	var rook := CharacterDefinition.find(&"rook").create_member(true)
+	party.add_member(rook)
+	var hero_xp: int = party.members[0].xp
+	party.award_xp(10, {rook.id: 5})
+	_check(party.members[0].xp == hero_xp + 5 and rook.xp == 10, "a bonus goes to the one who earned it, over the split")
+	party.reset(true)
+
+
+## Each level-up in endless mode adds a flat hp_per_level to max HP, which arrives full
+func _test_level_hp(config: EndlessConfig) -> void:
+	var mage := CharacterDefinition.find(&"vella").create_member(true)
+	var before := mage.max_hp
+	party._gain_level_hp(mage)
+	_check(mage.bonus_hp == config.hp_per_level and mage.max_hp == before + config.hp_per_level and mage.hp == mage.max_hp,
+			"a level-up adds %d max HP, which arrives full" % config.hp_per_level)
+	var copy := mage.duplicate_data()
+	_check(copy.bonus_hp == mage.bonus_hp and copy.max_hp == mage.max_hp, "a battle snapshot keeps it")
+	mage.hp = 0
+	party._gain_level_hp(mage)
+	_check(mage.hp == 0 and mage.bonus_hp == 2 * config.hp_per_level, "a downed member gains max HP without standing back up")
+
+
+## Endless mode's stat passives: every armor_per_dexterity points of DEX add 1 armor, and every intelligence_per_damage
+## points of INT add 1 to each damaging hit, never to a heal. Story mode has neither
+func _test_stat_passives(config: EndlessConfig) -> void:
+	# Fixed steps, so retuning the config doesn't break the arithmetic below
+	var fixed := config.duplicate() as EndlessConfig
+	fixed.armor_per_dexterity = 2
+	fixed.intelligence_per_damage = 3
+	gm.endless.config = fixed
+
+	var probe := _fighter("Probe", Vector2i(0, 0), 100)
+	var armor_at := {}
+	for dex in [0, 1, 2, 3, 4]:
+		probe.data.stats.dexterity = dex
+		armor_at[dex] = probe.data.passive_armor()
+	_check(armor_at == {0: 0, 1: 0, 2: 1, 3: 1, 4: 2}, "1 armor for every 2 DEX, got %s" % [armor_at])
+	probe.data.stats.dexterity = 4
+	_check(probe.data.armor == 2 and probe.damage_from(20) == probe.data.stats.damage_taken(20, 2) and probe.damage_from(20) < 20,
+			"that armor is added to the sheet's and shrinks hits")
+	probe.data.stats.dexterity = 1
+	_check(probe.data.armor == 0 and probe.damage_from(20) == 20, "1 DEX isn't a point of armor yet")
+	var plus_dex: Feat = load("res://combat/feats/plus_dexterity.tres")
+	probe.data.feats.append(plus_dex)
+	_check(probe.data.armor == 1, "but a Plus Dexterity feat takes it there")
+
+	var bonus_at := {}
+	for intelligence in [-3, -2, 0, 2, 3, 5, 6]:
+		probe.data.stats.intelligence = intelligence
+		bonus_at[intelligence] = probe.data.damage_bonus()
+	_check(bonus_at == {-3: -1, -2: 0, 0: 0, 2: 0, 3: 1, 5: 1, 6: 2}, "1 damage for every 3 INT, got %s" % [bonus_at])
+
+	probe.data.stats.intelligence = 3
+	var span: String = TooltipText._amount(SWORD, probe.data)
+	_check(span.contains("+1 INT bonus") and span.contains("(5-15)"), "the tooltip's damage span includes the INT bonus, got %s" % span)
+	_check(not TooltipText._amount(POTION, probe.data).contains("INT bonus"), "and a heal's span doesn't")
+
+	var run: EndlessRun = gm.endless
+	gm.endless = null
+	probe.data.stats.dexterity = 6
+	probe.data.stats.intelligence = 6
+	_check(probe.data.passive_armor() == 0 and probe.data.armor == 0 and probe.data.damage_bonus() == 0, "story mode has neither passive")
+	gm.endless = run
+	probe.free()
+
+	# The same seeded sword swing and potion from an attacker with 0 INT and one with 3
+	var dealt := []
+	var healed := []
+	for intelligence in [0, 3]:
+		var attacker := _fighter("Attacker", Vector2i(0, 0))
+		var target := _fighter("Target", Vector2i(0, 1), 100)
+		attacker.data.stats.intelligence = intelligence
+		attacker.start_turn()
+		var swing = AbilityCommandScript.new(attacker, target, SWORD)
+		swing.rng.seed = 179
+		swing.execute()
+		dealt.append(100 - target.data.hp)
+		attacker.data.hp = 1
+		attacker.start_turn()
+		var drink = AbilityCommandScript.new(attacker, attacker, POTION)
+		drink.rng.seed = 179
+		drink.execute()
+		healed.append(attacker.data.hp - 1)
+		attacker.free()
+		target.free()
+	_check(dealt[0] > 0 and dealt[1] == dealt[0] + 1, "an INT 3 attacker's hit lands 1 harder, got %s" % [dealt])
+	_check(healed[0] > 0 and healed[1] == healed[0], "but its heal doesn't, got %s" % [healed])
+	gm.endless.config = config
+
+
+## Revive brings a downed ally back on their feet, and nothing else can target one
+func _test_revive() -> void:
+	var revive: AbilityData = load("res://combat/abilities/revive.tres")
+	var healer := _fighter("Healer", Vector2i(0, 0))
+	var fallen := _fighter("Fallen", Vector2i(1, 0))
+	var standing := _fighter("Standing", Vector2i(2, 0))
+	var burn := _status(&"burning", 3)
+	burn.hp_per_turn = -2
+	fallen.apply_status(burn)
+	fallen.apply_damage(fallen.data.hp)
+	healer.start_turn()
+	_check(fallen.is_knocked_out() and revive.revives, "the ally is down")
+	_check(not AbilityCommandScript.new(healer, standing, revive).can_execute(), "Revive can't target a standing ally")
+	_check(not AbilityCommandScript.new(healer, fallen, SWORD).can_execute(), "and an ordinary ability can't target a downed one")
+	_check(AbilityCommandScript.new(healer, fallen, revive).can_execute(), "but Revive can")
+	AbilityCommandScript.new(healer, fallen, revive).execute()
+	_check(not fallen.is_knocked_out() and fallen.data.hp >= 1 and fallen.data.hp <= 6, "it brings them back on 1d6 HP (%d)" % fallen.data.hp)
+	_check(fallen.status_effects.is_empty(), "without what was still burning them")
+	_check(not healer.has_action, "and costs the healer's action")
+	_check(not LevelUpDraft.offers(PartyMemberData.new(&"probe", "Probe", load("res://entities/stats/healer.tres")),
+			RandomNumberGenerator.new(), 100).any(func(u: Unlockable) -> bool: return u.ability == revive),
+			"a healer isn't offered Revive until level 4")
+	healer.free()
+	fallen.free()
+	standing.free()
+
+
+## In a fight, a healer's Revive has a target only once an ally is down
+func _test_revive_in_a_fight(combat: Node) -> void:
+	var revive: AbilityData = load("res://combat/abilities/revive.tres")
+	var mira := CharacterDefinition.find(&"mira").create_member(true)
+	mira.learned_abilities.append(revive)
+	mira.learned_uses[revive] = 1
+	mira.uses_left[revive] = 1
+	party.add_member(mira)
+	combat.auto_play_party = false
+	bus.encounter_started.emit({"enemies": [{"id": &"dummy", "name": "Dummy", "stats": _stats(999)}]})
+	for i in 100:
+		if combat.current_actor != null and combat.current_actor.is_player_side:
+			break
+		await _tree.create_timer(0.05).timeout
+	var hero_fighter: Character = null
+	var healer_fighter: Character = null
+	for fighter: Character in combat._party:
+		if fighter.data.id == &"mira":
+			healer_fighter = fighter
+		else:
+			hero_fighter = fighter
+	_check(hero_fighter != null and healer_fighter != null, "both party fighters are in the fight")
+	if hero_fighter != null and healer_fighter != null:
+		combat.current_actor = healer_fighter
+		healer_fighter.start_turn()
+		_check(combat.targets_for(revive).is_empty() and combat.why_not(revive) == "No downed ally in range",
+				"with nobody down, Revive says so")
+		hero_fighter.apply_damage(hero_fighter.data.hp)
+		var targets: Array[Character] = combat.targets_for(revive)
+		_check(targets.size() == 1 and targets[0] == hero_fighter and combat.why_not(revive) == "",
+				"with the hero down, he is Revive's only target")
+	gm.change_state(gm.State.EXPLORATION)
+	await _tree.process_frame
+	combat.auto_play_party = true
+	party.reset(true)
+
+
+## The loader builds an endless floor, as the exit would ask for it, and hands it over once the world is ready
+func _generate_endless_floor(loader: DungeonLoader, depth: int) -> void:
+	_check(loader.generate_endless_floor(depth), "the loader takes a request for floor %d" % depth)
+	await _wait_for_floor_generation(loader)
+
+
+func _wait_for_floor_generation(loader: DungeonLoader) -> void:
+	for i in 400:
+		if not loader.is_generating:
+			break
+		await _tree.process_frame
+	await _tree.process_frame
+	await _tree.process_frame
 
 
 ## A share of XP levels a member up and owes a pick, a late recruit catches up, and a retry's snapshot carries all of it

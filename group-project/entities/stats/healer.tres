@@ -11,6 +11,7 @@
 [ext_resource type="Resource" path="res://combat/abilities/radiance.tres" id="24_radiance"]
 [ext_resource type="Resource" path="res://combat/abilities/mass_healing.tres" id="25_mass_healing"]
 [ext_resource type="Resource" path="res://combat/abilities/cleanse.tres" id="26_cleanse"]
+[ext_resource type="Resource" path="res://combat/abilities/revive.tres" id="27_revive"]
 [ext_resource type="Resource" path="res://combat/feats/guardian_angel.tres" id="40_guardian_angel"]
 [ext_resource type="Resource" path="res://combat/feats/field_medic.tres" id="41_field_medic"]
 [ext_resource type="Resource" path="res://combat/feats/overflow.tres" id="42_overflow"]
@@ -45,6 +46,12 @@ ability = ExtResource("24_radiance")
 script = ExtResource("20_unlockable")
 uses = 1
 ability = ExtResource("25_mass_healing")
+
+[sub_resource type="Resource" id="Unlockable_revive"]
+script = ExtResource("20_unlockable")
+min_level = 4
+uses = 1
+ability = ExtResource("27_revive")
 
 [sub_resource type="Resource" id="Unlockable_cleanse"]
 script = ExtResource("20_unlockable")
@@ -125,4 +132,4 @@ abilities = Array[ExtResource("1_ability")]([ExtResource("2_smite"), ExtResource
 uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 3
 })
-pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_bless"), SubResource("Unlockable_regenerate"), SubResource("Unlockable_radiance"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_cleanse"), SubResource("Unlockable_guardian_angel"), SubResource("Unlockable_field_medic"), SubResource("Unlockable_overflow"), SubResource("Unlockable_martyr"), SubResource("Unlockable_blessed_strikes"), SubResource("Unlockable_opportunist"), SubResource("Unlockable_lucky"), SubResource("Unlockable_second_breath"), SubResource("Unlockable_tactician"), SubResource("Unlockable_saving_grace"), SubResource("Unlockable_scavenger"), SubResource("Unlockable_ace")])
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_bless"), SubResource("Unlockable_regenerate"), SubResource("Unlockable_radiance"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_revive"), SubResource("Unlockable_cleanse"), SubResource("Unlockable_guardian_angel"), SubResource("Unlockable_field_medic"), SubResource("Unlockable_overflow"), SubResource("Unlockable_martyr"), SubResource("Unlockable_blessed_strikes"), SubResource("Unlockable_opportunist"), SubResource("Unlockable_lucky"), SubResource("Unlockable_second_breath"), SubResource("Unlockable_tactician"), SubResource("Unlockable_saving_grace"), SubResource("Unlockable_scavenger"), SubResource("Unlockable_ace")])

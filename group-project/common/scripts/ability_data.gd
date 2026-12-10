@@ -45,6 +45,9 @@ enum Affects { ENEMIES, ALLIES, ALL }
 @export var push_distance := 0
 ## Moves the user to the aimed cell instead of aiming an effect at it, for Misty Step. The cell has to be empty
 @export var teleports := false
+## Brings a downed ally back at the HP the roll gives, at least 1, with its harmful statuses gone, for Revive.
+## The only kind of ability that targets a downed fighter, and it can't target a standing one
+@export var revives := false
 
 const PUSH_BLOCKED_DICE := 6
 

@@ -28,6 +28,9 @@ func run(tree: SceneTree) -> int:
 	_test_preset_loadouts()
 	_test_endless_sheets()
 	_test_elements()
+	_test_endless_config()
+	_test_enemy_leveling()
+	_test_endless_run()
 	_test_monster_types()
 	_test_regular_pool()
 	_test_ability_rules()
@@ -129,20 +132,21 @@ func _test_preset_loadouts() -> void:
 	_check(MAGE.uses.get(FIREBALL) == 1 and not MAGE.uses.has(ZAP), "Mage has 1 Fireball and unlimited Zap")
 
 
-## The endless class sheets: +1 in the damage stat and nothing else, the story sheet's HP, loadout and
-## pool, and the story sheets themselves left as they were
+## The endless class sheets: +1 in the damage stat and nothing else, their own HP, the story sheet's armor,
+## loadout and pool, and the story sheets themselves left as they were
 func _test_endless_sheets() -> void:
 	var damage_stat := {
 		"fighter": CharacterStats.Stat.STRENGTH, "archer": CharacterStats.Stat.DEXTERITY,
 		"healer": CharacterStats.Stat.INTELLIGENCE, "mage": CharacterStats.Stat.INTELLIGENCE,
 	}
+	var endless_hp := {"fighter": 20, "archer": 14, "healer": 16, "mage": 12}
 	for cls: String in damage_stat:
 		var story: CharacterStats = load("res://entities/stats/%s.tres" % cls)
 		var sheet: CharacterStats = load("res://entities/stats/endless/%s.tres" % cls)
 		for stat in [CharacterStats.Stat.STRENGTH, CharacterStats.Stat.DEXTERITY, CharacterStats.Stat.INTELLIGENCE]:
 			_check(sheet.modifier(stat) == (1 if stat == damage_stat[cls] else 0),
 					"endless %s has +1 in its damage stat and 0 elsewhere (stat %d)" % [cls, stat])
-		_check(sheet.max_hp() == story.max_hp(), "endless %s keeps the story HP (%d vs %d)" % [cls, sheet.max_hp(), story.max_hp()])
+		_check(sheet.max_hp() == endless_hp[cls], "endless %s has %d HP (got %d)" % [cls, endless_hp[cls], sheet.max_hp()])
 		_check(sheet.armor == story.armor and sheet.move_range == story.move_range, "endless %s keeps armor and moves" % cls)
 		_check(sheet.abilities == story.abilities and sheet.uses == story.uses, "endless %s starts with the story loadout" % cls)
 		_check(sheet.pool_source == story, "endless %s offers the story pool as well as its own" % cls)
@@ -187,6 +191,96 @@ func _test_elements() -> void:
 	var burning := load("res://combat/status_effects/burning.tres") as StatusEffectData
 	_check(burning.hp_per_turn == -2 and burning.duration_turns == 2 and burning.is_harmful(), "Burning hurts for 2 a turn, 2 turns")
 	_check(is_equal_approx(StatusEffectData.new().popup_color().r, UiDesign.GOOD.r), "a status with no element or colour keeps red or green")
+
+
+## The tuning numbers: small floors that grow and stop growing, a boss every few floors that brings company later,
+## and enemies that level up and bring extra fighters
+func _test_endless_config() -> void:
+	var c := EndlessConfig.default()
+	_check(c != null and c.start_map_size < 34, "the first endless floor is smaller than a story floor")
+	_check(c.map_size(1) == 16 and c.map_size(2) == 17 and c.map_size(10) == 25, "the map grows by one every floor")
+	_check(c.map_size(1000) == c.max_map_size, "and stops at the cap")
+	_check(c.fight_spacing > DungeonLoader.TARGET_ENCOUNTER_SPACING, "an endless floor spaces its fights wider than a story floor")
+	for depth in [1, 2, 3, 4, 6, 9, 11]:
+		_check(c.boss_count(depth) == 0, "floor %d has no boss" % depth)
+	_check(c.boss_count(5) == 1 and c.boss_count(10) == 1, "the first bosses come alone, on floors 5 and 10")
+	_check(c.boss_count(15) == 2 and c.boss_count(20) == 2 and c.boss_count(25) == 3, "and bring company as the floors go on")
+	_check(c.boss_count(1005) == c.max_bosses, "up to the cap")
+	_check(c.enemy_level(1) == 1 and c.enemy_level(5) == 1 and c.enemy_level(6) == 2 and c.enemy_level(11) == 3,
+			"enemies gain a level every five floors")
+	_check(c.level_xp[1] < PartyManager.LEVEL_XP[1] and c.level_xp[2] < PartyManager.LEVEL_XP[2],
+			"endless levels come quicker than story's")
+	_check(c.kill_bonus_share > 0.0, "a killing blow is worth something")
+	_check(c.hp_per_level > 0 and c.armor_per_dexterity > 0 and c.intelligence_per_damage > 0, "level HP and both stat passives are on")
+	_check(c.extra_enemies(1) == 0 and c.extra_enemies(5) == 0 and c.extra_enemies(6) == 1 and c.extra_enemies(11) == 2,
+			"a pack gains a fighter every five floors")
+	_check(c.fight_count(1) == 4 and c.fight_count(3) == 4 and c.fight_count(4) == 5 and c.fight_count(1000) == c.max_fights,
+			"a floor gains a fight every three, up to the cap")
+	_check(c.extra_enemies(1000) == c.max_extra_enemies, "up to the cap")
+	var boss := EncounterData.endless_boss(2, 60)
+	_check(boss["enemies"].size() == 2 and boss["enemies"][0]["id"] != boss["enemies"][1]["id"], "a boss floor's pack has distinct bosses")
+	var plain := true
+	for entry: Dictionary in boss["enemies"]:
+		plain = plain and not entry.has("adds") and not entry.has("backup") and entry["xp"] == 60 and entry["phases"].size() == 3
+	_check(plain, "each keeps its forms and an XP reward, but has no recruit-based adds or backup")
+	_check(EncounterData.boss_stub().enemies[0].has("adds") and EncounterData.boss_stub().enemies[0].has("backup"),
+			"the story boss is left as it was")
+
+
+## A level 1 enemy has only its own kit. Each level above takes one ability from its sheet's pool, in the order the pool
+## unlocks them, never a feat, and the same run always draws the same ones
+func _test_enemy_leveling() -> void:
+	var slime := CharacterDefinition.find(&"slime")
+	var base := slime.create_member()
+	EnemyLeveling.apply(base, 1, EnemyLeveling.rng_for(&"slime_1", 1))
+	_check(base.learned_abilities.is_empty() and base.abilities == slime.stats.abilities, "a level 1 enemy learns nothing")
+	var by_level: Array = []
+	for level in [2, 3, 4, 9]:
+		var member := slime.create_member()
+		EnemyLeveling.apply(member, level, EnemyLeveling.rng_for(&"slime_1", level))
+		by_level.append(member.learned_abilities.map(func(a: AbilityData) -> StringName: return a.id))
+		_check(member.feats.is_empty(), "a level %d enemy has no feats" % level)
+	_check(by_level[0] == [&"savage_attack"], "level 2 takes the one ability unlocked at 2, got %s" % [by_level[0]])
+	_check(by_level[1] == [&"savage_attack", &"cleave"], "level 3 adds Cleave, got %s" % [by_level[1]])
+	_check(by_level[2] == [&"savage_attack", &"cleave", &"whirlwind"], "level 4 adds Whirlwind, got %s" % [by_level[2]])
+	_check(by_level[3] == by_level[2], "the pool runs out, and a higher level takes nothing more")
+	var strong := slime.create_member()
+	EnemyLeveling.apply(strong, 4, EnemyLeveling.rng_for(&"slime_1", 4))
+	var whirlwind := load("res://combat/abilities/whirlwind.tres") as AbilityData
+	_check(strong.max_uses(whirlwind) == 1 and strong.uses_left[whirlwind] == 1, "a limited ability comes with its uses")
+	_check(strong.abilities.has(whirlwind) and slime.stats.abilities.size() == 1, "the enemy gets it, and the shared sheet doesn't")
+	var again := slime.create_member()
+	EnemyLeveling.apply(again, 4, EnemyLeveling.rng_for(&"slime_1", 4))
+	_check(again.learned_abilities == strong.learned_abilities, "the same run and enemy draw the same abilities")
+	var spitter := CharacterDefinition.find(&"spitter").create_member()
+	EnemyLeveling.apply(spitter, 2, EnemyLeveling.rng_for(&"spitter_1", 2))
+	var shaman := CharacterDefinition.find(&"shaman").create_member()
+	EnemyLeveling.apply(shaman, 2, EnemyLeveling.rng_for(&"shaman_1", 2))
+	_check(spitter.learned_abilities[0].id == &"hunters_mark" and shaman.learned_abilities[0].id == &"bless",
+			"a Spitter marks and a Shaman blesses first")
+
+
+## A run rolls a first floor for each recruit, in range and the same from the same seed, and offers only those
+## whose floor has come and who are neither in the party nor beaten
+func _test_endless_run() -> void:
+	var run := EndlessRun.new(12345)
+	var again := EndlessRun.new(12345)
+	var other := EndlessRun.new(54321)
+	_check(run.recruit_floors == again.recruit_floors, "the same seed rolls the same recruit floors")
+	for id in run.config.recruit_ids:
+		var floor_number: int = run.recruit_floors[id]
+		_check(floor_number >= run.config.earliest_recruit_floor and floor_number <= run.config.latest_recruit_floor,
+				"%s turns up on floor %d, inside the window" % [id, floor_number])
+	_check(run.recruit_floors != other.recruit_floors or EndlessRun.new(1).recruit_floors != EndlessRun.new(2).recruit_floors,
+			"different seeds roll different floors")
+	run.recruit_floors.assign({&"rook": 1, &"mira": 3, &"vella": 99})
+	var floor_one: Array = run.recruitable_at(1)
+	var floor_three: Array = run.recruitable_at(3)
+	_check(floor_one == [&"rook"] and floor_three == [&"rook", &"mira"], "recruits wait for their floor")
+	run.defeated[&"rook"] = true
+	var after_loss: Array = run.recruitable_at(3)
+	_check(after_loss == [&"mira"], "a beaten recruit doesn't come back")
+	_check(run.recruitable_at(5).size() == 1 and run.depth == 1, "and one whose floor is far off is never offered")
 
 
 func _test_ability_rules() -> void:

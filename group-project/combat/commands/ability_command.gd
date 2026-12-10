@@ -39,7 +39,8 @@ func can_execute() -> bool:
 		if not (center is Vector2i and ability.can_aim_at_cell(actor.cell, center, Pathfinder)):
 			return false
 		return not ability.teleports or not _is_occupied(center)
-	return is_instance_valid(target) and not target.is_knocked_out() \
+	# A revive wants a downed target and every other ability a standing one
+	return is_instance_valid(target) and target.is_knocked_out() == ability.revives \
 		and ability.reaches(actor.cell, target.cell, Pathfinder)
 
 
@@ -90,6 +91,8 @@ func execute() -> void:
 		if fighter.is_knocked_out():
 			for feat in actor.feats():
 				feat.on_knockout(ctx)
+			if ability.effect == AbilityData.Effect.DAMAGE and ctx.hp_before > 0:
+				EventBus.killing_blow.emit(actor, fighter)
 		side_impacts.append_array(ctx.side_impacts)
 	EventBus.action_chosen.emit(actor.data.id, describe())
 	if ability.target == AbilityData.Target.CELL:
@@ -195,11 +198,17 @@ func _apply_to(fighter: Character, bonus := 0) -> int:
 	# Armor shrinks hits, never heals
 	var amount: int
 	if ability.effect == AbilityData.Effect.HEAL:
-		fighter.heal(roll.total + bonus)
+		var healed := roll.total + bonus
+		if ability.revives:
+			# Back on their feet with at least 1 HP, and without whatever was still ticking on them when they fell
+			healed = maxi(healed, 1)
+			fighter.status_effects = fighter.status_effects.filter(
+				func(e: StatusEffectData) -> bool: return not e.is_harmful())
+		fighter.heal(healed)
 		# Heals cap at max HP, so report what actually came back rather than the raw roll
 		amount = fighter.data.hp - before
 	else:
-		amount = fighter.take_hit(roll.total + bonus + actor.status_total(&"damage_delta"))
+		amount = fighter.take_hit(roll.total + bonus + actor.status_total(&"damage_delta") + actor.data.damage_bonus())
 	var ability_name: String = ability.display_name if ability.display_name else String(ability.id)
 	print(
 		"[Command] ABILITY %s uses %s on %s, rolled %d for %d (hp %d→%d)"
