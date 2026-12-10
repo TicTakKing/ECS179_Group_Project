@@ -18,9 +18,9 @@ const BOX_REGION := Rect2(16, 16, 590, 158)
 const BOX_AT := Vector2(22, 293)
 ## The portrait frame with its name plate.
 const FRAME_REGION := Rect2(16, 192, 130, 139)
-const FRAME_AT := Vector2(31, 293)
+const FRAME_AT := Vector2(30, 294)
 ## The see-through window in the frame, on screen.
-const PORTRAIT_RECT := Rect2(33, 316, 126, 114)
+const PORTRAIT_RECT := Rect2(31, 304, 128, 128)
 ## The inside of the frame's name plate, on screen. The name is centred on it.
 const NAME_RECT := Rect2(40, 294, 112, 19)
 ## The panel's inside right of the portrait frame, on screen, which the text, divider and choices are laid out in
