@@ -522,7 +522,7 @@ func _refresh_hover() -> void:
 	var text := ""
 	var variation := &"Figures"
 	if visible and _turn_notice_timer != null and armed == null:
-		text = "Turn ended: movement and actions spent"
+		text = "Turn ended: nothing left to do"
 	elif mine and _hovered is Vector2i:
 		var cell: Vector2i = _hovered
 		var result := _armed_hover_readout(armed, cell) if armed != null else _move_hover_readout(cell)
