@@ -32,7 +32,7 @@ name and card text.
 | Field Medic | Healer | Allies beside you heal 1 HP when your turn starts | | |
 | Martyr | Healer | Mend on an ally also heals you for half as much | | |
 | Blessed Strikes | Healer | Smite heals your most wounded ally for half its damage | | |
-| Shatter | Mage | Damage on a Slowed enemy stuns it and ends the Slow | frost | Ray of Frost or Frost Nova |
+| Shatter | Mage | Damage on a Freezing enemy stuns it and ends the Freezing | frost | Ray of Frost or Frost Nova |
 | Contagion | Mage | Knocking out a Poisoned enemy poisons the enemies next to it | poison | Poison Spray |
 | Overcharge | Mage | A Zap that rolls a 10 arcs 1d10 to the nearest enemy within 3 | | |
 | Arcane Recovery | Mage | Once a fight, a spell knockout regains a spent use | | |
@@ -44,6 +44,8 @@ name and card text.
 | Ace | any | Each turn in a row you knock out an enemy, your next turn's first attack deals +1, stacking | | |
 
 "Any" feats are in all four pools.
+
+**+1 stat feats (endless mode).** Plus Strength, Plus Dexterity and Plus Intelligence (`stat_boost.gd`, `plus_*.tres`) add 1 to a stat each time they're taken. They sit in the pools of the endless class sheets (`entities/stats/endless/`) with `max_takes = 0`, so they can be taken again and again, and a class's own damage stat is offered more often. +1 STR also adds 2 max HP. They never appear in story mode.
 - "Once a turn" resets when the owner's turn starts.
 - "Once a fight" resets when the next fight begins.
 

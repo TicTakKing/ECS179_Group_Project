@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_8os82"]
+[ext_resource type="Resource" path="res://combat/abilities/sword.tres" id="2_hkddo"]
+[ext_resource type="Resource" path="res://combat/abilities/health_potion.tres" id="3_2l7ii"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="4_qu6ur"]
+[ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Resource" path="res://entities/stats/fighter.tres" id="90_story"]
+[ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="91_plus_strength"]
+[ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="92_plus_dexterity"]
+[ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="93_plus_intelligence"]
+
+[sub_resource type="Resource" id="Unlockable_plus_strength"]
+script = ExtResource("20_unlockable")
+min_level = 3
+weight = 2.0
+max_takes = 0
+tags = Array[StringName]([&"melee"])
+feat = ExtResource("91_plus_strength")
+
+[sub_resource type="Resource" id="Unlockable_plus_dexterity"]
+script = ExtResource("20_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("92_plus_dexterity")
+
+[sub_resource type="Resource" id="Unlockable_plus_intelligence"]
+script = ExtResource("20_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("93_plus_intelligence")
+
+[resource]
+script = ExtResource("4_qu6ur")
+display_name = "Fighter"
+base_hp = 22
+strength = 1
+move_range = 5
+armor = 4
+abilities = Array[ExtResource("1_8os82")]([ExtResource("2_hkddo"), ExtResource("3_2l7ii")])
+uses = Dictionary[ExtResource("1_8os82"), int]({
+ExtResource("3_2l7ii"): 2
+})
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_plus_strength"), SubResource("Unlockable_plus_dexterity"), SubResource("Unlockable_plus_intelligence")])
+pool_source = ExtResource("90_story")

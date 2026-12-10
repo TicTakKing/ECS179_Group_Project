@@ -55,7 +55,7 @@ func execute() -> void:
 	# Paid first, so a feat that refunds part of the cost (Momentum) isn't undone afterwards
 	actor.pay(ability.cost)
 	actor.data.spend_use(ability)
-	roll = ability.roll(actor.data.stats, rng)
+	roll = ability.roll(actor.data, rng)
 	EventBus.ability_rolled.emit(actor, ability, roll)
 	var impacts: Array[Dictionary] = []
 	var side_impacts: Array[Dictionary] = []

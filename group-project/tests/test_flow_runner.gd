@@ -45,6 +45,8 @@ func run(tree: SceneTree) -> int:
 	_test_xp_and_level_ups()
 	_test_level_up_offers()
 	_test_level_up_requirements()
+	_test_stat_feats()
+	_test_endless_level_up_offers()
 	_test_area_blocked_by_walls()
 	_test_shatter()
 	_test_feat_hooks()
@@ -1355,7 +1357,7 @@ func _test_area_blocked_by_walls() -> void:
 		fighter.free()
 
 
-## Ray of Frost slows. A second one on the Slowed target shatters it: stunned, and the Slow gone
+## Ray of Frost freezes. A second one on the Freezing target shatters it: stunned, and the Freezing gone
 func _test_shatter() -> void:
 	var mage := _fighter("Mage", Vector2i(0, 0))
 	var dummy := _fighter("Dummy", Vector2i(0, 1), 100)
@@ -1364,12 +1366,101 @@ func _test_shatter() -> void:
 	var frost: AbilityData = load("res://combat/abilities/ray_of_frost.tres")
 	mage.start_turn()
 	AbilityCommandScript.new(mage, dummy, frost).execute()
-	_check(dummy.has_status(&"slow") and not dummy.is_stunned(), "Ray of Frost slows, and Shatter waits for a Slowed target")
+	_check(dummy.has_status(&"freezing") and not dummy.is_stunned(), "Ray of Frost freezes, and Shatter waits for a Freezing target")
 	mage.start_turn()
 	AbilityCommandScript.new(mage, dummy, frost).execute()
-	_check(dummy.is_stunned() and not dummy.has_status(&"slow"), "a second Ray of Frost shatters it: stunned, no longer Slowed")
+	_check(dummy.is_stunned() and not dummy.has_status(&"freezing"), "a second Ray of Frost shatters it: stunned, no longer Freezing")
 	mage.free()
 	dummy.free()
+
+	# A plain Slow (Ensnaring Shot, Slime Bash) doesn't set Shatter off, only the frost spells' Freezing
+	var archer := _fighter("Archer", Vector2i(0, 0))
+	var target := _fighter("Target", Vector2i(0, 1), 100)
+	target.is_player_side = false
+	archer.data.feats.append(load("res://combat/feats/shatter.tres"))
+	target.apply_status(load("res://combat/status_effects/slow.tres"))
+	archer.start_turn()
+	AbilityCommandScript.new(archer, target, SWORD).execute()
+	_check(not target.is_stunned() and target.has_status(&"slow"), "Shatter ignores a plain Slow")
+	archer.free()
+	target.free()
+
+
+## +1 stat feats count on the member, not the class sheet: the modifier, the roll, initiative and max HP, and
+## they stack. A wounded member keeps their wound and gains the HP
+func _test_stat_feats() -> void:
+	var plus_str: Feat = load("res://combat/feats/plus_strength.tres")
+	var plus_dex: Feat = load("res://combat/feats/plus_dexterity.tres")
+	var plus_int: Feat = load("res://combat/feats/plus_intelligence.tres")
+	var stats := _stats(20)
+	for feat in [plus_str, plus_dex, plus_int]:
+		var u := Unlockable.new()
+		u.feat = feat
+		u.max_takes = 0
+		stats.pool.append(u)
+	var member := PartyMemberData.new(&"booster", "Booster", stats)
+	member.picks_owed = 3
+	_check(member.strength == 2 and member.dexterity == 0 and member.max_hp == 20, "before any feat the member reads its sheet")
+	var sword_before := SWORD.average(member)
+	LevelUpDraft.take(member, stats.pool[0])
+	_check(member.strength == 3 and stats.strength == 2, "+1 STR counts on the member and leaves the shared sheet alone")
+	_check(member.max_hp == 22 and member.hp == 22, "and +2 max HP comes with its HP (%d/%d)" % [member.hp, member.max_hp])
+	_check(is_equal_approx(SWORD.average(member), sword_before + 1.0), "a STR roll averages 1 higher")
+	LevelUpDraft.take(member, stats.pool[0])
+	_check(member.strength == 4 and member.max_hp == 24, "taking it again stacks")
+	member.hp = 10
+	LevelUpDraft.take(member, stats.pool[1])
+	_check(member.dexterity == 1 and member.hp == 10 and member.max_hp == 24, "+1 DEX raises initiative's modifier and heals nothing")
+	member.picks_owed = 1
+	member.hp = 10
+	LevelUpDraft.take(member, stats.pool[0])
+	_check(member.hp == 12, "a wounded member gains the new HP, not a full heal")
+	_check(member.duplicate_data().strength == member.strength, "a battle snapshot keeps the feats, so a retry keeps the stats")
+	var actor := _fighter("Booster", Vector2i.ZERO)
+	actor.data.feats.append(plus_dex)
+	actor.data.feats.append(plus_dex)
+	_check(actor.data.dexterity == 2, "feats on a fighter's own data count too")
+	var roll := SWORD.roll(member, RandomNumberGenerator.new())
+	_check(roll.total >= SWORD.dice_count + member.strength, "a rolled hit adds the member's own modifier")
+	actor.free()
+
+
+## The endless sheets offer their stat feats at feat levels, as many times as the pick comes up, next to the
+## story sheet's own pool, and the story sheets never offer one
+func _test_endless_level_up_offers() -> void:
+	var story: CharacterStats = load("res://entities/stats/fighter.tres")
+	var endless: CharacterStats = load("res://entities/stats/endless/fighter.tres")
+	var names := func(member: PartyMemberData) -> Array:
+		return LevelUpDraft.offers(member, LevelUpDraft.rng_for(member), 100).map(
+			func(u: Unlockable) -> StringName: return u.feat.id if u.feat != null else u.ability.id)
+	var runner := PartyMemberData.new(&"endless_probe", "Probe", endless)
+	runner.learned_abilities.append(load("res://combat/abilities/cleave.tres"))
+	runner.picks_owed = 5
+	_check(LevelUpDraft.pick_level(runner) == 3, "one learned ability makes the next pick level 3")
+	var at_three: Array = names.call(runner)
+	_check(at_three.has(&"plus_strength") and at_three.has(&"plus_dexterity") and at_three.has(&"plus_intelligence"),
+			"an endless sheet offers its three stat feats at a feat level, got %s" % [at_three])
+	_check(at_three.has(&"momentum") and at_three.has(&"riposte"), "alongside the story sheet's own feats")
+	var plain := PartyMemberData.new(&"story_probe", "Probe", story)
+	plain.learned_abilities.append(load("res://combat/abilities/cleave.tres"))
+	plain.picks_owed = 5
+	_check(not (names.call(plain) as Array).any(func(n: StringName) -> bool: return String(n).begins_with("plus_")),
+			"the story sheet never offers a stat feat")
+	var plus_str := endless.pool[0]
+	_check(plus_str.weight == 2.0 and endless.pool[1].weight == 1.0, "the damage stat's feat is drawn twice as often")
+	LevelUpDraft.take(runner, plus_str)
+	LevelUpDraft.take(runner, plus_str)
+	_check(LevelUpDraft.pick_level(runner) == 5 and (names.call(runner) as Array).has(&"plus_strength"),
+			"a stat feat can be taken again (max_takes 0)")
+	var momentum: Unlockable = null
+	for u in endless.level_pool():
+		if u.feat != null and u.feat.id == &"momentum":
+			momentum = u
+	LevelUpDraft.take(runner, momentum)
+	runner.learned_abilities.append(load("res://combat/abilities/whirlwind.tres"))
+	runner.picks_owed = 3
+	_check(LevelUpDraft.pick_level(runner) == 7 and not (names.call(runner) as Array).has(&"momentum"),
+			"an ordinary feat is offered once and not again")
 
 
 ## Momentum refunds the bonus action once a turn, Juggernaut adds the walk, Splinter splashes with the

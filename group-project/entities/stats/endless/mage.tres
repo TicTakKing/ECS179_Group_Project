@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="CharacterStats" format=3]
+
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_kknaf"]
+[ext_resource type="Resource" path="res://combat/abilities/zap.tres" id="2_76tlo"]
+[ext_resource type="Resource" path="res://combat/abilities/fireball.tres" id="3_j2v21"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="4_h5jvo"]
+[ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Resource" path="res://entities/stats/mage.tres" id="90_story"]
+[ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="91_plus_strength"]
+[ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="92_plus_dexterity"]
+[ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="93_plus_intelligence"]
+
+[sub_resource type="Resource" id="Unlockable_plus_strength"]
+script = ExtResource("20_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("91_plus_strength")
+
+[sub_resource type="Resource" id="Unlockable_plus_dexterity"]
+script = ExtResource("20_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("92_plus_dexterity")
+
+[sub_resource type="Resource" id="Unlockable_plus_intelligence"]
+script = ExtResource("20_unlockable")
+min_level = 3
+weight = 2.0
+max_takes = 0
+feat = ExtResource("93_plus_intelligence")
+
+[resource]
+script = ExtResource("4_h5jvo")
+display_name = "Mage"
+base_hp = 12
+intelligence = 1
+abilities = Array[ExtResource("1_kknaf")]([ExtResource("2_76tlo"), ExtResource("3_j2v21")])
+uses = Dictionary[ExtResource("1_kknaf"), int]({
+ExtResource("3_j2v21"): 1
+})
+pool = Array[ExtResource("20_unlockable")]([SubResource("Unlockable_plus_strength"), SubResource("Unlockable_plus_dexterity"), SubResource("Unlockable_plus_intelligence")])
+pool_source = ExtResource("90_story")

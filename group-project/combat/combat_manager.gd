@@ -81,7 +81,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_spawn_party()
 	_spawn_enemies(encounter_data)
 	for actor in _all_combatants():
-		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
+		actor.initiative = randi_range(1, 20) + actor.data.dexterity
 	_queue.reset(_all_combatants())
 	round_number = 1
 	_done_this_round.clear()
@@ -598,7 +598,7 @@ func join(specs_with_cells: Array) -> Array[Character]:
 		blocked_cells.erase(cell)
 		var actor := _spawn_enemy(spec, cell)
 		_register_enemy_hooks(actor, spec)
-		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
+		actor.initiative = randi_range(1, 20) + actor.data.dexterity
 		# Positions after the slot shift by one, so the round tracker's last position moves with them
 		if _queue.add(actor) <= _last_position:
 			_last_position += 1

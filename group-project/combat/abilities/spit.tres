@@ -13,3 +13,4 @@ needs_clear_line = true
 stat = 2
 status_chance = 50
 status = ExtResource("2_status")
+element = 4

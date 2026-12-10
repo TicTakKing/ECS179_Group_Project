@@ -308,7 +308,7 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	var lines := [
 		"HP: %d/%d" % [member.hp, member.max_hp],
 		"Lv %d  XP: %d/%d" % [member.level, member.xp, next_xp],
-		stat_line(s),
+		stat_line(member),
 		"Armor: %d  Move: %d" % [s.armor, s.move_range],
 		", ".join(picks) if not picks.is_empty() else "No picks yet",
 	]
@@ -319,7 +319,8 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 
 
 ## No plus signs: the row is only 123px wide, and at 12px "STR-1 DEX1 INT3" already takes 109 of it
-static func stat_line(s: CharacterStats) -> String:
+## s is a PartyMemberData, so a +1 stat feat shows, or a bare CharacterStats
+static func stat_line(s) -> String:
 	return "STR%d DEX%d INT%d" % [s.strength, s.dexterity, s.intelligence]
 
 

@@ -25,6 +25,9 @@ enum Affects { ENEMIES, ALLIES, ALL }
 @export var dice_sides := 6
 ## Stat whose modifier adds to the dice total
 @export var stat := CharacterStats.Stat.NONE
+## What the ability is made of, for synergies. Weapon hits and utility stay NONE. Its status has the
+## same element or NONE
+@export var element := Element.Type.NONE
 ## Cells around the target also hit, 1 being the 3x3 square, 0 for the target alone
 @export var area_radius := 0
 ## Who an area catches. Fireball and other attacks stay on ENEMIES
@@ -47,12 +50,13 @@ const PUSH_BLOCKED_DICE := 6
 
 
 ## This ability's dice plus the user's modifier for its stat
-func roll(user: CharacterStats, rng: RandomNumberGenerator) -> Roll:
+## user is a PartyMemberData, which counts its stat feats, or a bare CharacterStats
+func roll(user, rng: RandomNumberGenerator) -> Roll:
 	return Roll.of(dice_count, dice_sides, user.modifier(stat), CharacterStats.STAT_LABELS[stat], rng)
 
 
 ## Mean of roll for user, what the AI scores options with
-func average(user: CharacterStats) -> float:
+func average(user) -> float:
 	return Roll.average(dice_count, dice_sides) + user.modifier(stat)
 
 

@@ -26,6 +26,8 @@ func run(tree: SceneTree) -> int:
 	_tree = tree
 	_test_preset_hp()
 	_test_preset_loadouts()
+	_test_endless_sheets()
+	_test_elements()
 	_test_monster_types()
 	_test_regular_pool()
 	_test_ability_rules()
@@ -125,6 +127,66 @@ func _test_preset_loadouts() -> void:
 	_check(_carries(SLIME, [SLIME_BASH]), "Slime carries Slime Bash")
 	_check(FIGHTER.uses.get(POTION) == 2 and ARCHER.uses.get(POTION) == 1, "Fighter has 2 potions, Archer 1")
 	_check(MAGE.uses.get(FIREBALL) == 1 and not MAGE.uses.has(ZAP), "Mage has 1 Fireball and unlimited Zap")
+
+
+## The endless class sheets: +1 in the damage stat and nothing else, the story sheet's HP, loadout and
+## pool, and the story sheets themselves left as they were
+func _test_endless_sheets() -> void:
+	var damage_stat := {
+		"fighter": CharacterStats.Stat.STRENGTH, "archer": CharacterStats.Stat.DEXTERITY,
+		"healer": CharacterStats.Stat.INTELLIGENCE, "mage": CharacterStats.Stat.INTELLIGENCE,
+	}
+	for cls: String in damage_stat:
+		var story: CharacterStats = load("res://entities/stats/%s.tres" % cls)
+		var sheet: CharacterStats = load("res://entities/stats/endless/%s.tres" % cls)
+		for stat in [CharacterStats.Stat.STRENGTH, CharacterStats.Stat.DEXTERITY, CharacterStats.Stat.INTELLIGENCE]:
+			_check(sheet.modifier(stat) == (1 if stat == damage_stat[cls] else 0),
+					"endless %s has +1 in its damage stat and 0 elsewhere (stat %d)" % [cls, stat])
+		_check(sheet.max_hp() == story.max_hp(), "endless %s keeps the story HP (%d vs %d)" % [cls, sheet.max_hp(), story.max_hp()])
+		_check(sheet.armor == story.armor and sheet.move_range == story.move_range, "endless %s keeps armor and moves" % cls)
+		_check(sheet.abilities == story.abilities and sheet.uses == story.uses, "endless %s starts with the story loadout" % cls)
+		_check(sheet.pool_source == story, "endless %s offers the story pool as well as its own" % cls)
+		_check(sheet.level_pool().size() == sheet.pool.size() + story.pool.size(), "endless %s level_pool is both pools" % cls)
+		_check(sheet.pool.size() == 3 and sheet.pool.all(func(u: Unlockable) -> bool: return u.feat is StatBoostFeat and u.max_takes == 0),
+				"endless %s's own pool is the three repeatable stat feats" % cls)
+		_check(not story.pool.any(func(u: Unlockable) -> bool: return u.feat is StatBoostFeat), "story %s never offers a stat feat" % cls)
+	_check(FIGHTER.strength == 3 and ARCHER.dexterity == 3 and MAGE.intelligence == 3, "the story sheets keep their stats")
+	var story_of := {&"hero": FIGHTER, &"rook": ARCHER, &"vella": MAGE}
+	for id: StringName in [&"hero", &"rook", &"mira", &"vella"]:
+		var def := CharacterDefinition.find(id)
+		_check(def != null and def.endless_stats != null, "%s has an endless sheet" % id)
+		_check(def.create_member().stats == def.stats and def.create_member(true).stats == def.endless_stats,
+				"%s joins on the story sheet, or the endless one when asked" % id)
+
+
+## Every elemental ability has the element it should, and its status, if it has one, has the same element or none.
+## The element is the ability's damage type, so most elemental abilities apply no status at all
+func _test_elements() -> void:
+	var expected := {
+		"fireball": Element.Type.FIRE, "ray_of_frost": Element.Type.ICE, "frost_nova": Element.Type.ICE,
+		"zap": Element.Type.LIGHTNING, "lightning_lance": Element.Type.LIGHTNING,
+		"poison_spray": Element.Type.POISON, "spit": Element.Type.POISON, "savage_attack": Element.Type.BLEED,
+		"smite": Element.Type.RADIANT, "radiance": Element.Type.RADIANT,
+		"pinning_shot": Element.Type.NATURE, "gust_of_wind": Element.Type.NATURE,
+		"ensnaring_shot": Element.Type.NONE, "sword": Element.Type.NONE, "bow": Element.Type.NONE,
+	}
+	for file in DirAccess.get_files_at("res://combat/abilities"):
+		if not file.ends_with(".tres"):
+			continue
+		var ability := load("res://combat/abilities/" + file) as AbilityData
+		var name := file.get_basename()
+		if expected.has(name):
+			_check(ability.element == expected[name], "%s has element %s" % [name, Element.label(expected[name])])
+		if ability.status != null and ability.element != Element.Type.NONE:
+			_check(ability.status.element == ability.element or ability.status.element == Element.Type.NONE,
+					"%s's status is its element or none, not %s" % [name, Element.label(ability.status.element)])
+	for name in ["zap", "lightning_lance", "smite", "radiance"]:
+		_check(load("res://combat/abilities/%s.tres" % name).status == null, "%s is elemental damage with no status" % name)
+	_check(load("res://combat/abilities/fireball.tres").status_chance == 50, "Fireball burns half the time")
+	_check(load("res://combat/abilities/ensnaring_shot.tres").status.id == &"slow", "Ensnaring Shot still applies a plain Slow")
+	var burning := load("res://combat/status_effects/burning.tres") as StatusEffectData
+	_check(burning.hp_per_turn == -2 and burning.duration_turns == 2 and burning.is_harmful(), "Burning hurts for 2 a turn, 2 turns")
+	_check(is_equal_approx(StatusEffectData.new().popup_color().r, UiDesign.GOOD.r), "a status with no element or colour keeps red or green")
 
 
 func _test_ability_rules() -> void:

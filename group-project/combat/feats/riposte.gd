@@ -13,4 +13,4 @@ func on_hit_taken(ctx: AbilityContext) -> void:
 			or owner.feat_memory.has(id):
 		return
 	owner.feat_memory[id] = true
-	ctx.hit(ctx.actor, maxi(1, ctx.rng.randi_range(1, 4) + owner.data.stats.strength))
+	ctx.hit(ctx.actor, maxi(1, ctx.rng.randi_range(1, 4) + owner.data.strength))

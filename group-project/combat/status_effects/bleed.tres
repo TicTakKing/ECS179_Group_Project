@@ -9,3 +9,4 @@ display_name = "Bleed"
 color = Color(0.851, 0.255, 0.255, 1)
 duration_turns = 3
 hp_per_turn = -2
+element = 5

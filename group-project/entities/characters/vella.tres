@@ -4,6 +4,7 @@
 [ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_4e8ko"]
 [ext_resource type="Resource" path="res://entities/stats/mage.tres" id="3_ynacv"]
 [ext_resource type="PackedScene" uid="uid://btupfo4igtkm7" path="res://entities/visuals/mage_visuals.tscn" id="4_ynacv"]
+[ext_resource type="Resource" path="res://entities/stats/endless/mage.tres" id="99_endless"]
 
 [resource]
 script = ExtResource("1_4e8ko")
@@ -12,4 +13,5 @@ display_name = "Vella"
 portrait = ExtResource("1_2cj1v")
 visual = ExtResource("4_ynacv")
 stats = ExtResource("3_ynacv")
+endless_stats = ExtResource("99_endless")
 metadata/_custom_type_script = "uid://cq50r685fehlp"

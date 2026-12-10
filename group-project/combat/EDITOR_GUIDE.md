@@ -38,7 +38,8 @@ Skip this if an existing status already does what you want. Reuse beats copies. 
 | `move_delta` | Added to the carrier's moves each turn. −99 pins them in place |
 | `skip_turn` | On means the carrier loses its turn. This is Stun |
 | `stacks` | Off (usual): reapplying only refreshes the duration. On: each application is its own copy |
-| `color` | The colour its name pops up in over the fighter when it lands. Leave it unset for red (harmful) or green (helpful) |
+| `color` | The colour its name pops up in over the fighter when it lands. Leave it unset for the element's colour, or red (harmful) or green (helpful) |
+| `element` | What it is made of: Fire, Ice, Lightning, Poison, Bleed, Radiant or Nature. None for utility statuses |
 
 Leave unused fields at 0 or off. A status with negative HP, armor, damage or moves, or `skip_turn` on, counts as **harmful**, which is what Cleanse removes.
 
@@ -67,6 +68,7 @@ Leave unused fields at 0 or off. A status with negative HP, armor, damage or mov
 | `affects` | Who an area catches: **Enemies**, **Allies** (the user included) or **All** |
 | `area_shape` | **Square** (a 3×3 block at radius 1), **Diamond**, or **Cross** (four arms) |
 | `status_chance` | Percent chance each target gets the status. 100 is always |
+| `element` | What it is made of, for synergies. Its status must have the same element, or none. Weapon hits and utility stay None |
 | `cleanses` | Removes every harmful status from each target |
 | `status` | Drag a status `.tres` from the FileSystem dock onto this slot |
 
@@ -131,9 +133,10 @@ A class sheet's `pool` holds one **Unlockable** per card it can offer.
 |---|---|
 | `min_level` | The earliest pick level it can appear at. Abilities use 2 and feats use 3 |
 | `weight` | Relative chance to be drawn. 1 is normal |
+| `max_takes` | How many times one member can take it. 1 is normal. 0 is no limit, for the +1 stat feats |
 | `tags` | Words like `frost` or `melee`. Each earlier pick that shares a tag raises the chance: x2 for one, x3 for two |
 | `requires` | Abilities that must **all** be taken first |
-| `requires_any` | **At least one** of these must be taken first, like Shatter needing a Slow |
+| `requires_any` | **At least one** of these must be taken first, like Shatter needing a way to Freeze |
 | `uses` | Uses per dungeon for a limited ability. 0 is unlimited |
 
 **How offers are drawn.** The pick at level 2 and 4 offers abilities, and level 3 offers feats. If the pool has none of the wanted kind left, it offers the other kind instead. A pick is three cards, drawn from what the class hasn't taken, and the same run always draws the same cards.

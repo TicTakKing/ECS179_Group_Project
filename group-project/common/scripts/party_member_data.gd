@@ -11,9 +11,20 @@ var portrait: Texture2D
 ## Character visuals (ie. all animations) from character_definition.gd
 var visual: PackedScene
 var hp: int
+## The sheet's max HP plus 2 per point of STR a feat has added
 var max_hp: int:
 	get:
-		return stats.max_hp()
+		return stats.max_hp() + feat_bonus(CharacterStats.Stat.STRENGTH) * CharacterStats.HP_PER_STRENGTH
+## STR, DEX and INT with this member's stat feats added, which is what rolls and initiative use
+var strength: int:
+	get:
+		return modifier(CharacterStats.Stat.STRENGTH)
+var dexterity: int:
+	get:
+		return modifier(CharacterStats.Stat.DEXTERITY)
+var intelligence: int:
+	get:
+		return modifier(CharacterStats.Stat.INTELLIGENCE)
 ## Grid steps per turn, from the archetype
 var move_range: int:
 	get:
@@ -48,6 +59,19 @@ func _init(p_id: StringName = &"", p_name: String = "", p_stats: CharacterStats 
 
 func is_knocked_out() -> bool:
 	return hp <= 0
+
+
+## What a stat adds to this member's rolls: the class sheet's number plus every stat feat they took
+func modifier(stat: CharacterStats.Stat) -> int:
+	return stats.modifier(stat) + feat_bonus(stat)
+
+
+## Just the feats' share of modifier()
+func feat_bonus(stat: CharacterStats.Stat) -> int:
+	var total := 0
+	for feat in feats:
+		total += feat.stat_bonus(stat)
+	return total
 
 
 func apply_damage(amount: int) -> void:

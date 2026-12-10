@@ -122,6 +122,15 @@ func _check_figures() -> void:
 	)
 
 	var fireball := TooltipText.for_ability(FIREBALL, mage).figures_text()
+	_expect(fireball.contains("Element  Fire") and fireball.contains("Applies  Burning: -2 HP/turn, 2 turns, 50% chance"),
+			"an elemental ability names its element and its status's odds (%s)" % fireball)
+	_expect(not TooltipText.for_ability(BOW, _actor(ARCHER)).figures_text().contains("Element"), "a weapon hit has no element line")
+	var boosted := _actor(MAGE)
+	boosted.data.feats.append(load("res://combat/feats/plus_intelligence.tres"))
+	var base_span := TooltipText.for_ability(FIREBALL, mage).figures_text()
+	var boosted_span := TooltipText.for_ability(FIREBALL, boosted).figures_text()
+	_expect(boosted_span != base_span and boosted_span.contains("+%d INT" % boosted.data.intelligence),
+			"a +1 INT feat shows in the damage span (%s)" % boosted_span)
 	_expect(
 		fireball.contains("Area  square, %d cell, enemies" % FIREBALL.area_radius),
 		"an area ability says its shape, how far the splash reaches and who it catches"

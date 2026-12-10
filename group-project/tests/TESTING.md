@@ -474,6 +474,10 @@ How to make them is in `combat/EDITOR_GUIDE.md`, and what exists is in `combat/a
 - [x] A feat's side damage resolves with its shot but shows its number when the shot lands (`common/tests/combat_animator_contract.tscn`).
 - [x] A Stun's skipped turn floats "Stunned" over the fighter (`common/tests/hit_feedback_contract.tscn`).
 - [x] A downed fighter whose HP comes back, from a heal or a Regen tick, stands up again, and one nothing heals stays down (`common/tests/visuals_contract.tscn`).
+- [x] The endless class sheets (`entities/stats/endless/`) have +1 in the class's damage stat and 0 elsewhere, the story sheet's max HP, loadout and pool, and each character joins on the story sheet or the endless one when asked (`test_rules.gd`, `_test_endless_sheets`).
+- [x] +1 stat feats count on the member, not the shared sheet: modifier, rolls, initiative and max HP, stacking, and a wounded member gains the HP without a full heal. Endless sheets offer them at feat levels and again after taking one, ordinary feats once, and story sheets never (`test_flow.gd`, `_test_stat_feats`, `_test_endless_level_up_offers`).
+- [x] Every elemental ability has its element (its damage type), its status, if any, is the same element or none, and Zap, Lightning Lance, Smite and Radiance deal elemental damage with no status. Fireball burns 50% of the time, and Ensnaring Shot keeps a plain Slow (`test_rules.gd`, `_test_elements`). Shatter fires on Freezing and ignores a plain Slow (`test_flow.gd`, `_test_shatter`).
+- [x] A tooltip names the element, and a +1 stat feat shows in the damage span (`ui/tests/tooltip_contract.tscn`).
 
 ## Testing encounters
 

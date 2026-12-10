@@ -146,7 +146,7 @@ static func _value(actor: Character, ability: AbilityData, target: Character, hp
 			option.value -= profile.limited_use_cost
 		return option
 	var heals := ability.effect == AbilityData.Effect.HEAL
-	var lowest := ability.dice_count + actor.data.stats.modifier(ability.stat)
+	var lowest := ability.dice_count + actor.data.modifier(ability.stat)
 	var chances := Roll.distribution(ability.dice_count, ability.dice_sides)
 	var bonus := actor.status_total(&"damage_delta")
 	var expected := 0.0

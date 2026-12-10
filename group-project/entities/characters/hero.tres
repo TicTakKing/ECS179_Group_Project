@@ -4,6 +4,7 @@
 [ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://entities/stats/fighter.tres" id="2_stats"]
 [ext_resource type="PackedScene" uid="uid://dt40hf1dxojm8" path="res://entities/visuals/hero_visuals.tscn" id="4_obtcg"]
+[ext_resource type="Resource" path="res://entities/stats/endless/fighter.tres" id="99_endless"]
 
 [resource]
 script = ExtResource("1_def")
@@ -12,3 +13,4 @@ display_name = "Estragon"
 portrait = ExtResource("1_5wcov")
 visual = ExtResource("4_obtcg")
 stats = ExtResource("2_stats")
+endless_stats = ExtResource("99_endless")
