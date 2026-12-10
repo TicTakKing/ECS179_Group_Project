@@ -18,6 +18,7 @@
 [ext_resource type="Script" uid="uid://iortnvwh1d2e" path="res://levels/grid/grid_overlay.gd" id="16_overlay"]
 [ext_resource type="Script" uid="uid://bpfhi1l856ey" path="res://ui/grid_selector_ui.gd" id="17_og45p"]
 [ext_resource type="Texture2D" uid="uid://8lm8uyvvbbjb" path="res://ui/assets/UI-assets-selector.png" id="18_yfe8t"]
+[ext_resource type="Script" uid="uid://bjjtgninfwlvv" path="res://levels/grid/exploration_hover.gd" id="19_tu8ou"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
 render_priority = 0
@@ -58,6 +59,9 @@ cast_shadow = 0
 mesh = SubResource("PlaneMesh_backdrop")
 
 [node name="GridOverlay" type="MeshInstance3D" parent="." unique_id=1900100205]
+script = ExtResource("16_overlay")
+
+[node name="HoverOverlay" type="MeshInstance3D" parent="." unique_id=1173250816]
 script = ExtResource("16_overlay")
 
 [node name="Characters" type="Node3D" parent="." unique_id=1175880035]
@@ -130,3 +134,8 @@ selector = NodePath("Selector")
 [node name="Selector" type="Sprite3D" parent="GridSelectorUI" unique_id=867070623]
 axis = 1
 texture = ExtResource("18_yfe8t")
+
+[node name="ExplorationHover" type="Node" parent="." unique_id=712792439 node_paths=PackedStringArray("tile_controller", "overlay")]
+script = ExtResource("19_tu8ou")
+tile_controller = NodePath("../TileController")
+overlay = NodePath("../HoverOverlay")
