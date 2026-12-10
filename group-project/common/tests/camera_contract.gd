@@ -243,6 +243,15 @@ func _check_facing_follows_yaw(world: Node) -> void:
 	fighter.face(Vector2i(0, 1))
 	var walker_art := walker.get_node(^"Artwork") as AnimatedSprite2D
 	var stander_art := stander.get_node(^"Artwork") as AnimatedSprite2D
+	var downed_cell := cell + Vector2i(0, 2)
+	var downed := (load("res://entities/visuals/hero_visuals.tscn") as PackedScene).instantiate() as CharacterVisuals
+	world.add_child(downed)
+	downed.position = IsoMetrics.cell_to_world(downed_cell)
+	downed.face(Vector2i(0, 1))
+	downed.play(&"death")
+	var deadline := Time.get_ticks_msec() + 3000
+	while downed.player.is_playing() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
 
 	for step in range(CameraRig.YAW_STEPS):
 		rig.yaw_steps = step
@@ -264,12 +273,19 @@ func _check_facing_follows_yaw(world: Node) -> void:
 				% [step, fighter_row, fighter.player.current_animation],
 			fighter.facing == &"down"
 				and fighter.player.current_animation == String(fighter.find(&"idle", fighter_row)))
+		var downed_row := _row_on_screen(camera, downed_cell, Vector2i(0, 1))
+		_expect_true("at yaw %d a downed fighter facing +y lies in death_%s (shows %s)"
+				% [step, downed_row, downed.player.assigned_animation],
+			downed.state == &"death"
+				and downed.player.assigned_animation == String(downed.find(&"death", downed_row))
+				and not downed.player.is_playing())
 
 	rig.yaw_steps = original_yaw
 	await get_tree().process_frame
 	walker.queue_free()
 	stander.queue_free()
 	fighter.queue_free()
+	downed.queue_free()
 
 
 ## The sheet row for a step from `cell` toward `direction`, read off where the two cell

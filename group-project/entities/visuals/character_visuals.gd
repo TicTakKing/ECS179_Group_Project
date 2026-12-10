@@ -92,10 +92,10 @@ func shown_facing() -> StringName:
 
 
 func _process(_delta: float) -> void:
-	# A camera turn changes which row shows the same facing. Only looping poses follow it:
-	# a one-shot keeps the row it started in, because `play_and_wait` is waiting on that
-	# clip's name, and the idle it falls back to picks up the new row.
-	if state in ONE_SHOTS or state == &"death":
+	# A camera turn changes which row shows the same facing. Looping poses and the death pose
+	# follow it. Attack and hurt keep the row they started in, because `play_and_wait` is
+	# waiting on that clip's name, and the idle they fall back to picks up the new row.
+	if state in ONE_SHOTS:
 		return
 	var turned := shown_facing()
 	if turned == _shown_facing:
@@ -103,10 +103,16 @@ func _process(_delta: float) -> void:
 	var wanted := find(state, turned)
 	if wanted.is_empty():
 		return
-	var position_s := player.current_animation_position if player.is_playing() else 0.0
+	var playing := player.is_playing()
+	var position_s := player.current_animation_position if playing else 0.0
 	_shown_facing = turned
 	var animation := player.get_animation(wanted)
 	_apply_sheet(animation)
+	if state == &"death" and not playing:
+		# Already lying there: show the new row's last frame without replaying the fall.
+		player.assigned_animation = wanted
+		player.seek(animation.length, true, true)
+		return
 	player.play(wanted)
 	player.seek(fmod(position_s, maxf(animation.length, 0.001)), true)
 
