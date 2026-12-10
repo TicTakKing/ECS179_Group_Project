@@ -258,6 +258,8 @@ func run() -> void:
 	_expect(vella != null and hostile_vella != null and hostile_vella.data.id == vella.id
 		and hostile_vella.data.stats == vella.stats and hostile_vella.data.visual == vella.visual
 		and is_instance_valid(hostile_vella.visuals), "hostile Vella keeps her stats and mounted visual")
+	_expect(combat.in_place and hostile_vella != null and hostile_vella.cell == Vector2i(5, 0),
+		"a fight chosen in conversation stands on the dungeon, with Vella on her own cell")
 	combat._finish(true)
 	await get_tree().process_frame
 	_expect(not tiles.model.is_occupied(Vector2i(5, 0)), "a defeated NPC is removed from the grid")
@@ -363,7 +365,7 @@ func run() -> void:
 	combat._finish(true, true)
 	_expect(GameManager.is_state(GameManager.State.VICTORY), "beating the boss reaches Victory")
 
-	# Mid-fight quit (COMBAT -> PAUSE -> MAIN_MENU) and sequential dialogue arena fight after in-place combat.
+	# Mid-fight quit (COMBAT -> PAUSE -> MAIN_MENU) and a sequential arena fight after in-place combat.
 	GameManager.change_state(GameManager.State.MAIN_MENU)
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	var followup := DungeonData.new()
@@ -409,7 +411,7 @@ func run() -> void:
 		and Pathfinder.get_grid() == tiles.model,
 		"COMBAT -> PAUSE -> MAIN_MENU restores bodies, occupancy, lighting, HitFeedback, and grid_override")
 
-	# Complete an in-place fight, then immediately trigger an arena dialogue fight.
+	# Complete an in-place fight, then a dialogue fight, then an arena fight (the debug path).
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	await get_tree().process_frame
 	_expect(mover.selected() == hero, "the hero is selected again after a menu")
@@ -427,13 +429,26 @@ func run() -> void:
 	dialogue.advance()
 	dialogue.choose(1)
 	_expect(GameManager.is_state(GameManager.State.COMBAT)
+		and combat.in_place
+		and main.get_node("World").visible
+		and Pathfinder.get_grid() == tiles.model,
+		"a dialogue fight after an in-place fight stays on the dungeon")
+	combat._finish(true)
+	await get_tree().process_frame
+	_expect(GameManager.is_state(GameManager.State.EXPLORATION)
+		and not tiles.model.is_occupied(Vector2i(5, 0)),
+		"winning a dialogue fight returns to exploration with the NPC gone")
+
+	# A payload with no cells is the arena, which only the debug keys use now
+	EventBus.encounter_started.emit({})
+	_expect(GameManager.is_state(GameManager.State.COMBAT)
 		and not combat.in_place
 		and not main.get_node("World").visible
 		and Pathfinder.get_grid() == combat.get_node("Battlefield").model
 		and get_viewport().get_camera_3d() == combat_rig.get_node("Camera3D")
 		and day_night.combat_light.visible and day_night.combat_environment.environment != null
 		and combat_view._hit_feedback.camera_rig == combat_rig,
-		"sequential dialogue arena fight after an in-place fight switches to arena board, camera, and lighting")
+		"an arena fight after an in-place fight switches to arena board, camera, and lighting")
 	combat._finish(true)
 	await get_tree().process_frame
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION)

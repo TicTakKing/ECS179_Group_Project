@@ -85,6 +85,8 @@ func _ready() -> void:
 	_guidance.name = &"EncounterGuidance"
 	add_child(_guidance)
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
+	if _dialogue != null and "encounter_placer" in _dialogue:
+		_dialogue.encounter_placer = _place_dialogue_fight
 	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
 	_input = get_parent().get_node_or_null(^"../InputController") as InputController
 	if _input != null:
@@ -594,6 +596,9 @@ func _body_cell_at_pointer(screen: Vector2) -> Variant:
 func _exit_tree() -> void:
 	if is_instance_valid(_input) and _input.exploration_pointer_picker == _body_cell_at_pointer:
 		_input.exploration_pointer_picker = Callable()
+	if is_instance_valid(_dialogue) and "encounter_placer" in _dialogue \
+			and _dialogue.encounter_placer == _place_dialogue_fight:
+		_dialogue.encounter_placer = Callable()
 
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
@@ -649,6 +654,20 @@ func _start_grace_encounter() -> void:
 func _clear_grace() -> void:
 	_grace_group.clear()
 	_grace_steps_left = 0
+
+
+## Stands a fight picked in conversation where the NPC is, like any other encounter.
+## A talk with nobody on the grid (a debug key) keeps its arena payload.
+func _place_dialogue_fight(payload: Dictionary) -> Dictionary:
+	if not is_instance_valid(_talking_to):
+		return payload
+	var npc_id: StringName = _talking_to.get_meta(&"npc_id")
+	return _group_payload([{
+		"body": _talking_to,
+		"cell": _talking_to.cell,
+		"spec": EncounterData.new(npc_id, payload.get("enemies", []), false),
+		"is_boss": false,
+	}])
 
 
 func _start_encounter(group: Array) -> void:
@@ -953,7 +972,10 @@ func _group_payload(group: Array) -> Dictionary:
 		return payload
 
 	var blocked: Array[Vector2i] = []
-	blocked.assign(_npcs.keys())
+	var fighting: Array = group.map(func(record: Dictionary) -> Variant: return record["body"])
+	for npc_cell: Vector2i in _npcs:
+		if not fighting.has(_npcs[npc_cell]):
+			blocked.append(npc_cell)
 	for hostile in _hostiles:
 		if not group.has(hostile):
 			blocked.append(hostile["cell"])
@@ -1166,6 +1188,8 @@ func begin_in_place_combat() -> void:
 		body.hide()
 		tiles.model.remove_occupant(body)
 	for npc: ExplorationCharacter in _npcs.values():
+		if _pending_group.has(npc):
+			continue
 		if not tiles.model.has_occupant(npc):
 			tiles.model.move_occupant(npc, npc.cell)
 			_combat_bystanders.append(npc)

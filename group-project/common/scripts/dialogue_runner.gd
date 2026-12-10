@@ -40,6 +40,9 @@ var _file := ""
 ## True from play() until the talk ends, so ending twice is harmless.
 var _active := false
 var _allow_combat := true
+## Turns fight()'s payload into one placed on the dungeon. WorldEntities sets it; with none
+## (tests, debug keys) the fight plays in the arena.
+var encounter_placer: Callable
 
 
 # -- queueing ----------------------------------------------------------------------------
@@ -177,10 +180,13 @@ func fight() -> void:
 		var character := CharacterDefinition.find(enemy_id)
 		if character != null:
 			spec["character"] = character
+	var payload := {"enemies": [spec]}
+	if encounter_placer.is_valid():
+		payload = encounter_placer.call(payload)
 	_outcome = OUTCOME_COMBAT
 	_end()
 	print("[Dialogue] %s turns hostile" % String(enemy_id))
-	EventBus.encounter_started.emit({"enemies": [spec]})
+	EventBus.encounter_started.emit(payload)
 
 
 ## Ends the talk after the current line, back to exploring. Use as a choice: ["Bye", runner.leave].
