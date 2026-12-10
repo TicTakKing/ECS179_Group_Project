@@ -453,13 +453,23 @@ func _run_player_command(command) -> bool:
 	EventBus.combat_state_changed.emit()
 	if _living_count(_enemies) == 0:
 		end_turn()
-	elif current_actor == actor and has_manual_turn() and actor.moves_left == 0 \
-		and not actor.has_action and not actor.has_bonus_action:
+	elif current_actor == actor and has_manual_turn() and not _has_anything_left(actor):
 		# Close manual input now. The turn loop still drains the command's animation.
 		_manual_turn_used_all_budgets = true
 		end_turn()
 		EventBus.combat_state_changed.emit()
 	return true
+
+
+## Whether the current fighter could still do something: step to a cell, or use an ability now
+## An unspent action with nothing in reach counts as nothing left, so the turn ends without End Turn
+func _has_anything_left(actor: Character) -> bool:
+	if not reachable_cells().is_empty():
+		return true
+	for ability: AbilityData in actor.data.abilities:
+		if why_not(ability).is_empty():
+			return true
+	return false
 
 
 func _cells_of_others(actor: Character) -> Dictionary[Vector2i, bool]:
@@ -482,7 +492,7 @@ func _on_state_changed(new_state: int) -> void:
 func _take_turn(actor: Character) -> void:
 	var foes: Array[Character] = _enemies if actor.is_player_side else _party
 	var allies: Array[Character] = _party if actor.is_player_side else _enemies
-	AIPortScript.build_turn(actor, foes, allies).execute_all()
+	AIPortScript.build_turn(actor, foes, allies, blocked_cells).execute_all()
 
 
 func _finish(won: bool, was_boss: Variant = null) -> void:

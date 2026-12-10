@@ -70,6 +70,7 @@ func run(tree: SceneTree) -> int:
 	await _test_restart_game()
 	await _test_player_turn_api()
 	await _test_walk_into_melee_range()
+	await _test_turn_ends_when_nothing_is_left()
 	await _test_level_up_picker()
 
 	print("Flow tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
@@ -1158,6 +1159,52 @@ func _test_walk_into_melee_range() -> void:
 			and hero.moves_left == moves - 2 and not hero.has_action and dummy.data.hp < hp_before,
 			"walk-in: a melee attack a walk away moves next to the enemy and lands")
 	combat.end_turn()
+	gm.change_state(gm.State.EXPLORATION)
+	await _tree.process_frame
+	combat.auto_play_party = true
+
+
+## A full move that leaves nothing usable ends the turn, even with the action unspent
+func _test_turn_ends_when_nothing_is_left() -> void:
+	var combat := _tree.current_scene.get_node("Combat")
+	combat.auto_play_party = false
+	bus.encounter_started.emit({"enemies": [{"id": &"dummy", "name": "Dummy", "stats": _stats(999)}]})
+	for i in 100:
+		if combat.current_actor != null and combat.current_actor.is_player_side:
+			break
+		await _tree.create_timer(0.05).timeout
+	var hero: Character = combat.current_actor
+	_check(hero != null and hero.is_player_side, "stuck turn: combat waits on the player's turn")
+	if hero == null:
+		return
+	var dummy: Character = combat._enemies[0]
+	var start := hero.cell
+	# Far enough that no walk this turn brings the Sword into reach
+	dummy.cell = start + Vector2i(hero.data.move_range + 4, 0)
+	var reach: Dictionary = combat.reachable_cells()
+	var step: Vector2i = reach.keys()[0]
+	hero.moves_left = reach[step]
+	_check(combat.move_current(step) and hero.moves_left == 0 and hero.has_action
+			and combat.has_manual_turn() and combat.why_not(POTION) == "",
+			"stuck turn: a usable potion keeps the turn open after a full move")
+	combat.undo_move()
+	hero.has_bonus_action = false
+	hero.moves_left = reach[step]
+	_check(combat.targets_for(SWORD).is_empty() and combat.approach_targets_for(SWORD).is_empty(),
+			"stuck turn: the Sword has nobody in reach, walking included")
+	var next_turns: Array[Character] = []
+	var record := func(actor: Character) -> void: next_turns.append(actor)
+	bus.turn_started.connect(record)
+	_check(combat.move_current(step) and hero.moves_left == 0 and hero.has_action,
+			"stuck turn: the last step is taken with the action still unspent")
+	_check(not combat.has_manual_turn(),
+			"stuck turn: with nothing in reach and no bonus action, the turn ends without End Turn")
+	for i in 100:
+		if next_turns.any(func(actor: Character) -> bool: return actor != hero):
+			break
+		await _tree.create_timer(0.05).timeout
+	bus.turn_started.disconnect(record)
+	_check(next_turns.size() >= 1 and next_turns[0] != hero, "stuck turn: the next fighter's turn starts on its own")
 	gm.change_state(gm.State.EXPLORATION)
 	await _tree.process_frame
 	combat.auto_play_party = true

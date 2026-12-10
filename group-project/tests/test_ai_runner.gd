@@ -46,6 +46,7 @@ func run(tree: SceneTree) -> int:
 	_test_waits_when_boxed_in()
 	_test_waits_with_no_foes()
 	_test_port_moves_then_attacks()
+	_test_bystanders_block_the_ai()
 	_test_ranged_shoots_without_closing_in()
 	_test_clear_line_geometry()
 	_test_walls_block_a_clear_line_and_units_dont()
@@ -241,6 +242,34 @@ func _test_port_moves_then_attacks() -> void:
 	var foe := _swordsman(Vector2i(3, 0))
 	AIPortScript.build_turn(enemy, _team([foe])).execute_all()
 	_check(enemy.cell == Vector2i(2, 0) and foe.data.hp < 20, "walks up and swings in the same turn")
+	_cleanup()
+
+
+## An in-place fight's NPCs and idle hostiles stop the AI like fighters do, for its walk and its pushes
+func _test_bystanders_block_the_ai() -> void:
+	_room(Vector2i(8, 1))
+	var enemy := _swordsman(Vector2i(0, 0))
+	var foe := _swordsman(Vector2i(4, 0))
+	var npc: Dictionary[Vector2i, bool] = {Vector2i(2, 0): true}
+	var turn := AIController.plan_turn(enemy, _team([foe]), _team([]), AIProfile.new(), _seeded_rng(), _paths, npc)
+	_check(turn.move_to.x < 2, "the plan never walks onto or past an NPC in a corridor, got %s" % turn.move_to)
+	AIPortScript.build_turn(enemy, _team([foe]), _team([]), npc).execute_all()
+	_check(enemy.cell.x < 2 and foe.data.hp == 20, "the queued walk stops short of the NPC and the foe stays out of reach")
+	_cleanup()
+
+	# A foe in reach, so the port queues an ability, which must carry the bystanders for any push it makes
+	_room(Vector2i(8, 1))
+	var striker := _swordsman(Vector2i(0, 0))
+	var near := _swordsman(Vector2i(1, 0))
+	var queue = AIPortScript.build_turn(striker, _team([near]), _team([]), npc)
+	var abilities := 0
+	var carried := 0
+	for command in queue._commands:
+		if "blocked_cells" in command:
+			abilities += 1
+			if command.blocked_cells.has(Vector2i(2, 0)):
+				carried += 1
+	_check(abilities > 0 and carried == abilities, "every ability command the port queues knows the bystander cells")
 	_cleanup()
 
 

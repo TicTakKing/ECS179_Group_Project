@@ -364,7 +364,12 @@ func _test_unrecruited_join_the_boss() -> void:
 		var forms := []
 		var on_form := func(_actor: Node, form: Resource) -> void: forms.append(form)
 		_bus.form_changed.connect(on_form)
-		_bus.turn_started.connect(func(_actor: Node) -> void: _combat._enemies[0].data.hp = 30, CONNECT_ONE_SHOT)
+		# The call made here, before any blow lands, since a big first hit could otherwise knock the boss
+		# out from half HP and a knocked-out boss calls nobody
+		_bus.turn_started.connect(func(_actor: Node) -> void:
+			_combat._enemies[0].data.hp = 30
+			_combat._call_adds()
+		, CONNECT_ONE_SHOT)
 		_bus.encounter_started.emit(_boss_fight())
 		await _turns(3)
 		_bus.fighters_joined.disconnect(on_joined)

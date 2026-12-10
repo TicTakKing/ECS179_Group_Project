@@ -1186,7 +1186,7 @@ func _check_last_move_ends_turn() -> void:
 		EventBus.turn_started.disconnect(observe_next)
 	_expect(observed_turns.size() == 1 and observed_turns[0] != hero,
 		"the next fighter's turn starts without pressing End Turn")
-	_expect(_hud.hover_text() == "Turn ended: movement and actions spent",
+	_expect(_hud.hover_text() == "Turn ended: nothing left to do",
 		"the auto-end notice remains visible after the next turn starts")
 
 
