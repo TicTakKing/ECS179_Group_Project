@@ -4,6 +4,21 @@
       "ask": "Easy. Lower that sword and I might let you live.",
       "choices": [
         {
+          "label": "Hear me out...",
+          "goto": "hear me out"
+        },
+        {
+          "label": "Not now.",
+          "do": "leave"
+        }
+      ]
+    }
+  ],
+  "hear me out": [
+    {
+      "ask": "Well?",
+      "choices": [
+        {
           "label": "You first...",
           "goto": "you first"
         },
