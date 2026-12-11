@@ -25,6 +25,8 @@ const TITLE_GAP := 8.0
 @onready var _game_over: Control = $GameOverMenu
 @onready var _victory: Control = $VictoryMenu
 @onready var _start_button: Button = $MainMenu/Box/VBox/Start
+@onready var _endless_button: Button = $MainMenu/Box/VBox/Endless
+@onready var _depth_label: Label = $GameOverMenu/VBox/Depth
 @onready var _settings_button: Button = $MainMenu/Box/VBox/Settings
 @onready var _title_box: Control = $MainMenu/Box
 @onready var _settings_box: Control = $MainMenu/SettingsBox
@@ -49,6 +51,7 @@ func _ready() -> void:
 	_pause_party.card_top_changed.connect(_on_party_card_top_changed)
 	EventBus.state_changed.connect(_show_for)
 	_start_button.pressed.connect(_start_game)
+	_endless_button.pressed.connect(_start_endless)
 	_settings_button.pressed.connect(_open_settings)
 	$MainMenu/SettingsBox/VBox/Back.pressed.connect(_close_settings)
 	_master_slider.value_changed.connect(func(value: float) -> void: AudioManager.set_volume(&"Master", value))
@@ -71,6 +74,9 @@ func _show_for(state: int) -> void:
 	_pause.visible = state == GameManager.State.PAUSE
 	_game_over.visible = state == GameManager.State.GAME_OVER
 	_victory.visible = state == GameManager.State.VICTORY
+	# An endless run only ends in a loss, and what it has to show for it is how far it got
+	_depth_label.visible = GameManager.is_endless()
+	_depth_label.text = "Reached floor %d" % GameManager.endless_depth()
 	if _sky_viewport != null:
 		_sky_viewport.render_target_update_mode = (
 			SubViewport.UPDATE_ALWAYS if _main_menu.visible else SubViewport.UPDATE_DISABLED
@@ -108,14 +114,40 @@ func _start_game() -> void:
 	if _dungeon_loader != null and _dungeon_loader.is_generating:
 		_start_pending = true
 		_start_button.text = "Loading..."
-		_start_button.disabled = true
+		_set_title_buttons_disabled(true)
 		await _dungeon_loader.generation_finished
 		_start_button.text = "Start"
-		_start_button.disabled = false
+		_set_title_buttons_disabled(false)
 		_start_pending = false
 		if not GameManager.is_state(GameManager.State.MAIN_MENU):
 			return
 	GameManager.change_state(GameManager.State.EXPLORATION)
+
+
+## Starts an endless run. The title floor is a full-size story floor, so this waits for it to finish, starts the
+## run (the party on the endless sheets) and has the loader build a small first floor in its place
+func _start_endless() -> void:
+	if _start_pending or _settings_box.visible or not GameManager.is_state(GameManager.State.MAIN_MENU):
+		return
+	_start_pending = true
+	_endless_button.text = "Loading..."
+	_set_title_buttons_disabled(true)
+	if _dungeon_loader != null and _dungeon_loader.is_generating:
+		await _dungeon_loader.generation_finished
+	GameManager.start_endless_run()
+	if _dungeon_loader != null and _dungeon_loader.generate_endless_floor(1):
+		await _dungeon_loader.generation_finished
+	_endless_button.text = "Endless"
+	_set_title_buttons_disabled(false)
+	_start_pending = false
+	if not GameManager.is_state(GameManager.State.MAIN_MENU):
+		return
+	GameManager.change_state(GameManager.State.EXPLORATION)
+
+
+func _set_title_buttons_disabled(disabled: bool) -> void:
+	_start_button.disabled = disabled
+	_endless_button.disabled = disabled
 
 
 ## Sets the effects volume and plays a click at it, so the slider can be set by ear
@@ -271,7 +303,7 @@ func _panel_buttons(panel: Control) -> Array[Control]:
 	if panel == _main_menu:
 		if _settings_box.visible:
 			return _settings_controls()
-		return [_start_button, _settings_button]
+		return [_start_button, _endless_button, _settings_button]
 	if panel == _pause:
 		var buttons: Array[Control] = [
 			$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button,
@@ -328,7 +360,7 @@ func _settings_controls() -> Array[Control]:
 
 
 func _link_focus_rings() -> void:
-	_link_ring([_start_button, _settings_button], true)
+	_link_ring([_start_button, _endless_button, _settings_button], true)
 	# Vertical, so the pad's left and right stay with a focused slider
 	_link_ring(_settings_controls(), true)
 	_link_ring([$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button], false)

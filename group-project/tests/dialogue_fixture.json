@@ -1,0 +1,20 @@
+{
+  "start": [
+    {"say": "Fixture opening line."},
+    {"ask": "Fixture question?", "choices": [
+      {"label": "Join me", "do": "recruit"},
+      {"label": "Who are you?", "goto": "who"}
+    ]}
+  ],
+  "who": [
+    {"say": "Fixture answer."},
+    {"ask": "Still want me along?", "choices": [
+      {"label": "Yes", "goto": "yes"},
+      {"label": "Not now", "do": "leave"}
+    ]}
+  ],
+  "yes": [
+    {"say": "Fixture keeps talking."},
+    {"do": "recruit"}
+  ]
+}

@@ -167,8 +167,7 @@ func is_stunned() -> bool:
 ## Damage a hit of raw would do to this fighter, after armor and any armor effects
 ## The AI scores with this too, so it sees Shield and Marked
 func damage_from(raw: int) -> int:
-	return data.stats.damage_taken(raw, status_total(&"armor_delta"))
-
+	return data.stats.damage_taken(raw, status_total(&"armor_delta") + data.passive_armor())
 
 ## Steps taken this turn. Undoing a move puts moves_left back, so this follows along
 func steps_walked() -> int:

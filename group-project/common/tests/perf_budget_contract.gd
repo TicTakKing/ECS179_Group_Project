@@ -23,16 +23,20 @@ const TARGET_FPS: int = 60
 const FRAME_BUDGET_MS: float = 16.67
 const MAX_GRID_RENDERER_SURFACES: int = 1
 const MAX_GRID_OVERLAY_SURFACES: int = 1
-# Includes World/GridOverlay added for #191 Part 1 (up from 33).
-const MAX_WORLD_SCENE_NODES: int = 35
+# Includes World/GridOverlay from #191, and the exploration hover's HoverOverlay and ExplorationHover
+const MAX_WORLD_SCENE_NODES: int = 37
 const MAX_COMBAT_SCENE_NODES: int = 33
 # One fixture batch per resident grid plus the floor's markers and fighters, less the tutorial checklist controls
-# COMBAT costs most since the world stays mounted behind the fight: 312 on BENCHMARK_SEED
-# That floor holds 16 encounter markers at 4 nodes each: body, artwork, shadow and name tag
-# Its benchmark fight has two enemies, 11 nodes per fighter: 6 on the field, a name tag and a 4-node turn order row
-# The title screen's settings box stays mounted at 11 nodes: the box, its rows and the Settings button
+# COMBAT costs most since the world stays mounted behind the fight: 323 on BENCHMARK_SEED
+# That floor holds 19 markers at 4 nodes each: body, artwork, shadow and name tag
+# Its guide toward the first fight adds 11: the hint panel and the ground trail
+# Its benchmark fight has the hero and two enemies at 11 nodes each
+# A fighter is 6 nodes on the field, a name tag and a 4-node turn order row
+# The hero's two ability buttons add 4 with their pips
+# The title screen's settings box stays mounted at 13 nodes: the box, its rows and the Settings button
+# The SfxDirector autoload adds 1
 # 10 left over is headroom for a marker or two, not a new system: count anything bigger here deliberately
-const MAX_LIVE_NODE_COUNT: int = 322
+const MAX_LIVE_NODE_COUNT: int = 333
 const TUTORIAL_CHECKLIST_ROWS: int = 3
 ## The live node count scales with the generated floor: its NPC markers, encounter markers,
 ## boss, doorways and torch fixtures are all nodes. A floor seeded at launch therefore gives

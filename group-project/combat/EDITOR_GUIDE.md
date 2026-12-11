@@ -38,7 +38,8 @@ Skip this if an existing status already does what you want. Reuse beats copies. 
 | `move_delta` | Added to the carrier's moves each turn. −99 pins them in place |
 | `skip_turn` | On means the carrier loses its turn. This is Stun |
 | `stacks` | Off (usual): reapplying only refreshes the duration. On: each application is its own copy |
-| `color` | The colour its name pops up in over the fighter when it lands. Leave it unset for red (harmful) or green (helpful) |
+| `color` | The colour its name pops up in over the fighter when it lands. Leave it unset for the element's colour, or red (harmful) or green (helpful) |
+| `element` | What it is made of: Fire, Ice, Lightning, Poison, Bleed, Radiant or Nature. None for utility statuses |
 
 Leave unused fields at 0 or off. A status with negative HP, armor, damage or moves, or `skip_turn` on, counts as **harmful**, which is what Cleanse removes.
 
@@ -67,6 +68,7 @@ Leave unused fields at 0 or off. A status with negative HP, armor, damage or mov
 | `affects` | Who an area catches: **Enemies**, **Allies** (the user included) or **All** |
 | `area_shape` | **Square** (a 3×3 block at radius 1), **Diamond**, or **Cross** (four arms) |
 | `status_chance` | Percent chance each target gets the status. 100 is always |
+| `element` | What it is made of, for synergies. Its status must have the same element, or none. Weapon hits and utility stay None |
 | `cleanses` | Removes every harmful status from each target |
 | `status` | Drag a status `.tres` from the FileSystem dock onto this slot |
 
@@ -131,9 +133,10 @@ A class sheet's `pool` holds one **Unlockable** per card it can offer.
 |---|---|
 | `min_level` | The earliest pick level it can appear at. Abilities use 2 and feats use 3 |
 | `weight` | Relative chance to be drawn. 1 is normal |
+| `max_takes` | How many times one member can take it. 1 is normal. 0 is no limit, for the +1 stat feats |
 | `tags` | Words like `frost` or `melee`. Each earlier pick that shares a tag raises the chance: x2 for one, x3 for two |
 | `requires` | Abilities that must **all** be taken first |
-| `requires_any` | **At least one** of these must be taken first, like Shatter needing a Slow |
+| `requires_any` | **At least one** of these must be taken first, like Shatter needing a way to Freeze |
 | `uses` | Uses per dungeon for a limited ability. 0 is unlimited |
 
 **How offers are drawn.** The pick at level 2 and 4 offers abilities, and level 3 offers feats. If the pool has none of the wanted kind left, it offers the other kind instead. A pick is three cards, drawn from what the class hasn't taken, and the same run always draws the same cards.
@@ -256,6 +259,38 @@ Enemies take the same `AbilityData` files. Add one to an enemy sheet's `abilitie
 - **A status-only ability** is worth only its status, so give enemies those sparingly.
 - **An area** is scored as if it hit only the fighter it aims at, so the AI under-uses areas.
 - **Check the balance.** New enemy statuses make fights harder. After a change, run `tests/test_ai.gd` and `tests/test_boss.gd` a few times, and play a couple of fights.
+
+---
+
+## Endless mode
+
+The title's **Endless** button starts a run with no ending: floors keep coming, each a little bigger, and the party meets its recruits on random early floors. Every number for it is in one file, `common/endless_config.tres`. Select it and edit the fields in the Inspector. A field you leave alone keeps the default written in `common/scripts/endless_config.gd`.
+
+| Field | What it does |
+|---|---|
+| `start_map_size`, `grow_every`, `max_map_size` | The first floor's side length, one more every this many floors, and the cap. 16 gives about 170 walkable cells |
+| `first_floor_fights`, `floors_per_extra_fight`, `max_fights` | How many ordinary fights a floor aims for: this many on floor 1, one more every few floors, up to the cap. This, not the map size, is what sets how crowded a floor is |
+| `fight_spacing` | Fights are also spread at least this many walkable cells apart, which only matters on a small floor |
+| `first_boss_depth` | The first floor that can hold a boss |
+| `extra_boss_every`, `max_bosses` | The most bosses a floor can hold: 1 from `first_boss_depth`, one more every this many floors, up to the cap. Each floor rolls 0 to that many from its seed, and each boss is its own marker on top of the ordinary fights |
+| `boss_xp` | XP each boss is worth |
+| `floors_per_enemy_level` | Enemies gain a level this often. Each level is one pick from their sheet's `pool`: an ability or a +1 stat |
+| `extra_enemy_every`, `max_extra_enemies` | An extra fighter joins every ordinary pack this often, up to the cap |
+| `earliest_recruit_floor`, `latest_recruit_floor` | Each recruit's first floor is rolled once per run inside this window |
+| `recruit_level_lag` | A recruit joins this many levels below the party's lowest member. 0 is level with them |
+| `level_xp` | Total XP for levels 1, 2, 3 and so on, quicker than story's 0, 25, 65, 130 |
+| `xp_step_start`, `xp_step_growth` | Past the table, XP for the next level, and how much more each level after costs. Story mode stops at level 4 |
+| `kill_bonus_share` | The share of a victim's XP the party member who landed the killing blow earns on top of the split. Only an ability's own damage counts, so poison ticks and a feat's splash don't |
+| `hp_per_level` | Max HP a party member gains at each level-up, arriving full. Enemies get it too, but only once every `enemy_levels_per_hp` levels |
+| `enemy_levels_per_hp` | An enemy gains `hp_per_level` max HP once every this many of its levels (2) |
+| `armor_per_dexterity` | Points of DEX for each point of armor: 2 means every second point of DEX adds 1 armor |
+| `intelligence_per_damage` | Points of INT for each +1 damage on every damaging ability, never on heals: 3 means every third point |
+
+**Level HP and stat passives.** In endless mode every level-up adds `hp_per_level` max HP (1) to every class alike, arriving full. DEX and INT also do something on their own, the way STR's +2 max HP does: every `armor_per_dexterity` points of DEX (2) add 1 armor, and every `intelligence_per_damage` points of INT (3) add 1 damage to each hit of a damaging ability. A very low INT (-3 or less) takes damage off instead. Points from +1 stat feats count, and enemies on endless floors get the passives too, so a Spitter's 2 DEX is 1 armor. Story mode uses none of this.
+
+**The party's endless stats** are the sheets in `entities/stats/endless/`: +1 in the class's damage stat and 0 elsewhere, and a `base_hp` of their own, so an endless class can have more or less HP than its story sheet. Each one sets `pool_source` to its story sheet, so it offers the story sheet's level-up cards as well as its own, and a new card added to a story sheet shows up in both modes. To give endless mode a card of its own, add an `Unlockable` to the endless sheet's `pool`. The three +1 stat feats are there, with `max_takes` 0 so a member can take them again and again.
+
+**Making an enemy level up.** Enemies level by floor, not by XP, and each level is one pick from their class sheet's `pool` (`entities/stats/slime.tres`, `spitter.tres`, `shaman.tres`, `boss.tres`), drawn the way the party's are. Abilities come on even levels and +1 stat feats on odd ones, and once the abilities run out every level is a stat. Put an ability `Unlockable` in the pool with `min_level` for the enemy level that first allows it, and `uses` for a limited one. Each pool also holds the three +1 stat feats (`max_takes` 0), with the class's main stat weighted 3, so leveled enemies grow into the same STR/DEX/INT passives as the party. Story mode never reads these pools.
 
 ---
 

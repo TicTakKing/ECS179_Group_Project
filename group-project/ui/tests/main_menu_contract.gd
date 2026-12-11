@@ -78,6 +78,17 @@ func _check_structure() -> void:
 		_menus.get_node_or_null("MainMenu/Box/VBox/Settings") is Button,
 		"the main menu has a Settings button"
 	)
+	var start_button := _menus.get_node_or_null("MainMenu/Box/VBox/Start") as Button
+	var endless_button := _menus.get_node_or_null("MainMenu/Box/VBox/Endless") as Button
+	var settings_button := _menus.get_node_or_null("MainMenu/Box/VBox/Settings") as Button
+	_expect(endless_button != null and endless_button.text == "Endless", "the main menu has an Endless button")
+	if endless_button != null and start_button != null and settings_button != null:
+		_expect(start_button.get_index() + 1 == endless_button.get_index()
+				and endless_button.get_index() + 1 == settings_button.get_index(), "Endless sits under Start")
+		_expect(endless_button.pressed.get_connections().size() > 0, "Endless has something connected")
+		_expect(start_button.get_node(start_button.focus_neighbor_bottom) == endless_button
+				and endless_button.get_node(endless_button.focus_neighbor_bottom) == settings_button,
+				"the pad's focus ring runs Start, Endless, Settings")
 	var title := _menus.get_node_or_null("MainMenu/Box/VBox/Title") as Label
 	_expect(title != null and not title.text.is_empty(), "the main menu has a title")
 	var world := _main.get_node_or_null("World") as Node3D

@@ -23,6 +23,8 @@ extends Resource
 ## Colour of the name that pops up over the carrier when this lands. Leave it see-through
 ## (the default) and the pop-up falls back to red for harmful statuses, green for helpful ones
 @export var color := Color(0, 0, 0, 0)
+## What this is made of, for synergies. Burning is fire, Freezing ice. NONE for utility statuses
+@export var element := Element.Type.NONE
 
 
 ## Bad for whoever carries it, for Cleanse
@@ -34,6 +36,8 @@ func is_harmful() -> bool:
 func popup_color() -> Color:
 	if color.a > 0.0:
 		return color
+	if element != Element.Type.NONE:
+		return Element.color(element)
 	return UiDesign.DANGER if is_harmful() else UiDesign.GOOD
 
 

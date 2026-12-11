@@ -18,19 +18,21 @@ static func rng_for(member: PartyMemberData) -> RandomNumberGenerator:
 ## Up to count cards, weighted, and twice as likely per earlier pick sharing a tag
 ## Feats at odd levels and abilities at even ones, so the ability bar stays near 5 buttons. A pool with
 ## none of the wanted kind left offers the other kind rather than nothing
-static func offers(member: PartyMemberData, rng: RandomNumberGenerator, count := 3) -> Array[Unlockable]:
-	var level := pick_level(member)
+## `level` 0 draws for the member's next pick, and a level above 1 draws for that level instead
+static func offers(member: PartyMemberData, rng: RandomNumberGenerator, count := 3, level := 0) -> Array[Unlockable]:
+	if level <= 1:
+		level = pick_level(member)
 	var taken: Array[Resource] = []
 	taken.append_array(member.learned_abilities)
 	taken.append_array(member.feats)
 	var tag_counts := {}
-	for u: Unlockable in member.stats.pool:
+	for u: Unlockable in member.stats.level_pool():
 		if taken.has(_thing(u)):
 			for tag in u.tags:
 				tag_counts[tag] = tag_counts.get(tag, 0) + 1
 	var open: Array[Unlockable] = []
-	for u: Unlockable in member.stats.pool:
-		if _thing(u) == null or taken.has(_thing(u)) or u.min_level > level:
+	for u: Unlockable in member.stats.level_pool():
+		if _thing(u) == null or u.min_level > level or _maxed(taken, u):
 			continue
 		if not u.requires.all(func(r: Unlockable) -> bool: return taken.has(_thing(r))):
 			continue
@@ -62,9 +64,18 @@ static func take(member: PartyMemberData, u: Unlockable) -> void:
 			member.learned_uses[u.ability] = u.uses
 			member.uses_left[u.ability] = u.uses
 	else:
+		# A +1 STR feat raises max HP, and the new HP comes with it rather than showing as a wound
+		var max_before := member.max_hp
 		member.feats.append(u.feat)
+		if member.hp > 0:
+			member.hp += member.max_hp - max_before
 	member.picks_owed = maxi(0, member.picks_owed - 1)
 	EventBus.party_changed.emit()
+
+
+## Whether the member already took this card as many times as it allows
+static func _maxed(taken: Array[Resource], u: Unlockable) -> bool:
+	return u.max_takes > 0 and taken.count(_thing(u)) >= u.max_takes
 
 
 static func _thing(u: Unlockable) -> Resource:

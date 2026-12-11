@@ -11,3 +11,4 @@ needs_clear_line = true
 dice_sides = 8
 stat = 3
 push_distance = 5
+element = 7

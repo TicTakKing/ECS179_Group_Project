@@ -4,7 +4,17 @@
       "say": "Careful where you step. The floor here remembers fire."
     },
     {
-      "goto": "havent been here long"
+      "ask": "Got a moment?",
+      "choices": [
+        {
+          "label": "Sure...",
+          "goto": "havent been here long"
+        },
+        {
+          "label": "Not now.",
+          "do": "leave"
+        }
+      ]
     }
   ],
   "yes i have": [

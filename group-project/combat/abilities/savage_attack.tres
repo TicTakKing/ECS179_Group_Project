@@ -10,3 +10,4 @@ display_name = "Savage Attack"
 dice_sides = 8
 stat = 1
 status = ExtResource("2_status")
+element = 5

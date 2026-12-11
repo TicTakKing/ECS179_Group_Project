@@ -41,8 +41,7 @@ func _run() -> void:
 
 	input.cell_selected.emit(NPC_CELL)
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "Mira's cell opens dialogue")
-	dialogue.advance()
-	dialogue.choose(1) # Not now
+	DialogueRoute.drive(dialogue, DialogueRoute.find("res://dialogue/mira.json", "leave"))
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "leaving returns to exploration")
 	var mira_stayed := world.get_node("Characters").get_children().any(
 		func(body: Node) -> bool: return body.get_meta(&"npc_id", &"") == &"mira")

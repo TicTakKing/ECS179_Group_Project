@@ -105,7 +105,7 @@ func talk_to(npc_id: StringName) -> void:
 	_npc_id = npc_id
 	var character := CharacterDefinition.find(npc_id)
 	if character:
-		_npc = character.create_member()
+		_npc = character.create_member(GameManager.is_endless())
 	else:
 		push_warning("DialogueRunner: no entities/characters/%s.tres, using a stand-in Mage" % String(npc_id))
 		_npc = PartyMemberData.new(npc_id, String(npc_id).capitalize(), MAGE)

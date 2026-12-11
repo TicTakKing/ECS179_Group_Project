@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="AbilityData" format=3]
 
 [ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
-[ext_resource type="Resource" path="res://combat/status_effects/slow.tres" id="2_status"]
+[ext_resource type="Resource" path="res://combat/status_effects/freezing.tres" id="2_status"]
 
 [resource]
 script = ExtResource("1_ability")
@@ -14,3 +14,4 @@ stat = 3
 area_radius = 2
 area_shape = 0
 status = ExtResource("2_status")
+element = 2

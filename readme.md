@@ -1013,16 +1013,16 @@ The AI scores over the exact odds of every dice total ([`Roll.distribution`](htt
 
 Where it connects: it plans on Vijit's `CombatManager`, `TurnQueue` and commands ([#16](https://github.com/TicTakKing/ECS179_Group_Project/issues/16)), and announces moves, attacks, reinforcements and form changes on `EventBus`, which Logan's animations and HUD play. It reads `PartyManager` to know who you recruited, and Logan's `world_entities.gd` ([#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)) starts these fights from the map.
 
-Tuning notes, from boss fights played through the game with the AI on both sides, 24 per row, 48 for the full party with backups. These ran on the class kits before [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) added level-ups, feats and more abilities:
+Tuning notes, from the real boss encounter played through the game with the AI on both sides, 24 fights per row. The party is at level 4 with its level-up picks, about where a run reaches the boss, and the fights play in the arena rather than on the dungeon floor:
 
-| Party | Joins the boss at half HP | Won before backups | Won with backups |
+| Party | Joins the boss at half HP | Won | Rounds on average |
 |---|---|---|---|
-| Hero alone | Rook, Mira and Vella | 0/24 | 0/24 |
-| Hero and Rook | Mira and Vella | 0/24 | 0/24 |
-| Hero, Rook and Mira | Vella | 12/24 | 12/24 |
-| All four | nobody, so five backup monsters | 24/24 | 36/48 |
+| Hero alone | Rook, Mira and Vella | 0/24 | 4.9 |
+| Hero and Rook | Mira and Vella | 1/24 | 4.0 |
+| Hero, Rook and Mira | Vella | 17/24 | 5.0 |
+| All four | nobody, so five backup monsters | 20/24 | 4.8 |
 
-The first three rows can't change, since an NPC joins and no backup is called. Recruiting helps at every step, and a full party now has a real fight of about seven rounds. A lone Hero wins every ordinary enemy group except the one with a Shaman (17 of 20), and `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
+Recruiting helps at every step, the big jump comes with the third member, and a full party wins most fights but not all. At level 1 a full party wins 19 of 24, close to the 36 of 48 it won before [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) added level-ups, feats and more abilities. A lone Hero wins every ordinary enemy group except the one with a Shaman (17 of 20, measured before #225), and `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
 
 ### Sub-Role
 
@@ -1059,29 +1059,63 @@ I can design systems that change each other's outcomes on purpose, and check the
 - [`take_form`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/party_member_data.gd#L65-L89) swaps the boss's class sheet and keeps the same percentage of HP, rounding up so a form change never knocks out a boss that was standing.
 - Each reinforcement names an NPC who joins only if you didn't recruit them ([`_recruited`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/combat_manager.gd#L363-L372)). When nobody joins because you recruited everyone, the boss calls its backup monsters instead ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)). So your recruit choices decide who you fight. Reinforcements take their place in the turn order by initiative ([`TurnQueue.add`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/turn_queue.gd#L26-L39)) and are announced as they join, so the turn bar shows them where they'll actually act.
 - One line-of-sight check serves the rules, the AI's scoring and Logan's range overlay, so the AI never plans a shot the rules refuse ([#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122)).
-- Fights now run on the dungeon floor, so exploration and combat change each other mid-fight too. After every turn, an idle enemy that any party member can see joins the fight, by the same sight rule that starts one in exploration ([#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221)).
-- Alternatives: the first version ([#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69)) had the boss call two slimes at half HP. We had no slime art, Macie's plan made every enemy an adventurer, and generic slimes weren't unique or challenging. Inspired by Undertale's choices with consequences, I wanted recruiting to matter: leave Rook, Mira or Vella behind and they fight for the boss, recruit everyone and the fight is easier, as it should be. I also weighed a fresh HP bar for each form. With the NPCs you left behind already joining, four bars felt like fighting too many people and made the boss too strong, so it keeps one bar across forms.
+- The turn loop waits for Logan's `CombatAnimator` to finish a turn's animations before the next turn starts, so the rules can't run ahead of the screen. The wait is capped at 6 s, so an animation that never ends can't hold the fight ([#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123)).
+- Fights now run on the dungeon floor, so exploration and combat change each other mid-fight too. After every turn, an idle enemy that any party member can see joins the fight, by the same sight rule that starts one in exploration ([#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221)). The NPCs and idle enemies standing around a fight block the AI's walks and pushes the same way they block the player's ([#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228)).
 
 ##### Development and Iteration
 
-The reinforcements started as two slimes. Logan's review found them landing on knocked-out fighters' cells and the turn bar listing two arrivals in the wrong order, which I fixed with tests that fail on the old behavior ([#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99)). Then I tied the reinforcements to recruiting and made the boss a changeling ([#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121)). Simulated fights then showed the top end was a sure thing: a full party won all 24 fights, in about two rounds. I first tried a stand-in monster for each NPC you recruited, but that took the three-member fight from 12 wins in 24 to 1 and still left the full party at 24 of 24. So the boss calls backup only when you've recruited everyone, and five backup monsters brought the full party to 36 wins in 48 ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)). Recruiting still helps at every step, but a full party no longer walks through the boss.
+The reinforcements started as two slimes. Logan's review found them landing on knocked-out fighters' cells and the turn bar listing two arrivals in the wrong order, which I fixed with tests that fail on the old behavior ([#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99)). Then I tied the reinforcements to recruiting and made the boss a changeling ([#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121)). Once fights moved onto the dungeon floor, player moves avoided the NPCs standing around a fight, but the AI only planned around other fighters, so an enemy could walk through an NPC in a corridor. #225's push abilities gave the AI a second way onto those cells. The AI now gets the same blocked cells as the player, for its walks and its pushes ([#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228)). Why the boss calls backups, and how they were tuned, is under Game Design Reasoning.
 
 ##### Testing and Evaluation
 
-`test_boss` checks that reinforcements join once, that a boss knocked out from full HP calls none, that forms follow the thresholds, and who joins for each set of recruits. The tuning table under Main Role shows the consequence before and after the backups. Limits: the numbers are AI against AI, not players, and come from before #225 gave the party level-ups, feats and more abilities, so a full party is likely stronger now than the table shows. The festival notes don't mention the boss, so how its forms and reinforcements read to players is untested.
+`test_boss` checks that reinforcements join once, that [a boss knocked out from full HP calls none](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_boss_runner.gd#L208), that forms follow the thresholds, and [who joins for each set of recruits](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_boss_runner.gd#L349). It also plays a paced boss fight and [fails if a turn starts while earlier animations still play](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_boss_runner.gd#L386). `test_ai` checks that [walls block a shot and units don't](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_ai_runner.gd#L320), and that [an NPC in a corridor stops the AI's walk](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_ai_runner.gd#L249). Limits: these are AI against AI, and the festival notes don't mention the boss, so how players read its forms and reinforcements is untested.
 
 ##### Your Contribution
 
-The recruit-or-fight rule was mine, proposed on our Discord before the changeling story was settled, and so was giving a full party backup monsters to fight once the numbers came back. The changeling concept, the adventurer sprites and the form animations were Macie's. Vijit built the character files and the `CombatManager` and commands I extended, and Logan wired the map in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113). Claude Code wrote most of the code and tests from my direction, ran the batches of simulated fights, and proposed where the line-of-sight check lives. I made the design decisions and reviewed the changes and results.
+The recruit-or-fight rule was mine, proposed on our Discord before the changeling story was settled. The changeling concept, the adventurer sprites and the form animations were Macie's. Vijit built the character files and the `CombatManager` and commands I extended, and Logan built the animator the turn loop waits on and wired the map in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113). Claude Code wrote most of the code and tests from my direction, proposed where the line-of-sight check lives and holding each turn for its animations, and found the bystander gap fixed in [#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228). I made the design decisions and reviewed the changes and results.
 
 ##### Supporting Evidence
 
 - [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48): the AI plans on the same dice odds and armor as the rules.
 - [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) and [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121): the changeling forms and the reinforcements tied to who you recruited.
 - [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122): one line-of-sight check for the rules, the AI and the range overlay.
-- [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163): backup monsters for a full party, with the tuning table under Main Role.
+- [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123): the turn loop waits on the animator.
 - [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113): all of it reachable from the map in normal play.
-- [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221): enemies joining a fight a party member can see.
+- [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221) and [#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228): enemies joining a fight a party member can see, and bystanders blocking the AI.
+
+#### Competency Claim: Game Design Reasoning (Mastered)
+
+##### Claim
+
+I make design calls from a goal, weigh the alternatives against it, and change course when the numbers disagree. My goal for the boss was that recruiting matters: leave an NPC behind and they fight you at the end, recruit everyone and the fight gets easier, but not trivial.
+
+##### Technical Approach
+
+The goal came from Undertale's choices with consequences: the people you meet should matter at the end. Each call was weighed against it.
+
+- **Who the boss calls.** The first version ([#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69)) had the boss call two slimes at half HP. We had no slime art, Macie's plan made every enemy an adventurer from the CraftPix set, and generic slimes weren't unique or challenging. Unrecruited NPCs joining the boss keep the mid-fight surprise and tie it to what the player chose ([#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121)).
+- **One HP bar across forms.** I weighed a fresh bar for each of the changeling's forms. With the NPCs you left behind already joining, four bars felt like fighting too many people and made the boss too strong, so it keeps the same share of HP when it changes form.
+- **Backups only for a full party.** Covered under Development and Iteration, since the numbers decided it.
+- **Which fights a lone Hero meets.** A lone Hero wins every ordinary enemy group except the one with a Shaman (17 of 20, measured before #225), so `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
+
+##### Development and Iteration
+
+Simulated boss fights with the AI on both sides showed the top end was a sure thing: a full party won all 24, in about two rounds. That broke the "easier, not trivial" half of the goal. I first tried a stand-in monster for each NPC you recruited, but that took the three-member fight from 12 wins in 24 to 1 and still left the full party at 24 of 24, so it punished recruiting without fixing the top. So the boss calls backup only when you've recruited everyone, and five backup monsters brought the full party to 36 wins in 48 ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)). After #225 added level-ups, feats and more abilities, I ran the table again at level 4. A full party wins 20 of 24 and three members win 17, so the backups still keep the top end a real fight.
+
+##### Testing and Evaluation
+
+The tuning table under Main Role is the evaluation: every recruit raises the win rate, from 0 of 24 alone to 20 of 24 with everyone, at the level a run reaches the boss. `test_boss` checks who joins for each set of recruits, so the consequence can't break quietly. Limits: the numbers are AI against AI, not players, and the fights play in the arena rather than on the dungeon floor where a run meets the boss. The festival notes don't mention the boss, so whether players connect its reinforcements to who they left behind is unobserved.
+
+##### Your Contribution
+
+The recruit-or-fight rule, one HP bar across forms and backups only for a full party were my calls. The changeling and the adventurer enemies were Macie's ([#56](https://github.com/TicTakKing/ECS179_Group_Project/issues/56)). Claude Code ran the batches of simulated fights and built the variants, and I picked which to keep.
+
+##### Supporting Evidence
+
+- [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69): the slimes the reinforcements replaced.
+- [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) and [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121): unrecruited NPCs join the boss.
+- [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163): backups for a full party, with the tuning table under Main Role.
+- [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124): which fights a lone Hero meets.
 
 #### Competency Claim: Versioning and Team Development (Developed)
 
@@ -1180,17 +1214,229 @@ The loop's consequence, recruit them or face them at the boss, was my design. Cl
 
 [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) and [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99) (reinforcements on the turn bar), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) (the forms), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) (pacing), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124) (the Spitter and the Shaman), [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) (all of it in normal play), [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229) (turns end when nothing is left).
 
+#### Competency Claim: Debugging and Testing (Mastered)
+
+##### Claim
+
+I can find why something fails, prove the cause with a test that fails without the fix, and tell a real regression from a stale or flaky test. Our combat tests play real fights through the game, not stand-ins.
+
+##### Technical Approach
+
+- The AI and boss suites run whole fights through `CombatManager` with the AI on both sides, headless from the command line, and the contract scenes boot the real scenes. They check the cases that break quietly: the AI [ignoring knocked-out units](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_ai_runner.gd#L196), [waiting when boxed in](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_ai_runner.gd#L217) and [stopping at an NPC in a corridor](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_ai_runner.gd#L249), [a boss knocked out from full HP calling nobody](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_boss_runner.gd#L208), and [no turn starting while earlier animations still play](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/test_boss_runner.gd#L386).
+- A fix comes with a test that fails without it, checked by putting the bug back. With the AI ignoring bystanders, the [#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228) walk checks fail. Under the old turn rule, the [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229) "ends without End Turn" check fails. Without the color wrap, the [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223) day/night check fails. With a syntax error in a runner, the [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120) suite exits 1.
+- To see a failure instead of guessing at it, [`fight_viewer.tscn`](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/fight_viewer.tscn) steps through a fight and [`watch_fight.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/watch_fight.gd) prints one without a window, both through [`fight_stage.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/d6cebfe55662e31b55a22e772b1d134819e61559/group-project/tests/fight_stage.gd) ([#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48)). For [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) I added a probe that counted turns starting before the earlier animations finished.
+
+##### Development and Iteration
+
+- **A suite that passed when it couldn't run.** Logan's [#116](https://github.com/TicTakKing/ECS179_Group_Project/issues/116) found `test_boss` logging a compile error and still printing "all passed". `--script` compiles the test before the game's global scripts exist, and our fighters pull in camera code that needs one. [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120) loads the checks after startup and exits 1 if they don't compile.
+- **Measured before fixed.** The [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) probe found 5 of 6 boss-fight turns starting while earlier animations still played. Holding each turn for its animations took it to 0, and `test_boss` keeps it there.
+- **Flaky, not broken.** While testing [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229), `test_boss` failed 1 run in 6 on plain `dev` and 0 in 6 on my branch, so the change wasn't the cause. [#230](https://github.com/TicTakKing/ECS179_Group_Project/pull/230) traced it: the test set the boss to 30 HP and waited for the half-HP call, and a big first hit could knock it out first. A knocked-out boss correctly calls nobody, so the test was wrong, not the game. After the fix, 10 of 10.
+- **Someone else's report.** TicTak [found](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158) `world_entities_contract` failing 1 run in 9 with my [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221) merged. My per-turn joins pulled the next enemy into a fight the test starts on purpose. The join was right and the test's assumption wasn't, so [`1be2da4`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1be2da4) turns joins off for that walkthrough only: 10 of 10 on the branch, and 12 of 12 with #225, #221, #223 and #224 applied together.
+- **Sorting failures by kind.** Four contracts failed on `dev` after generation and lighting changes ([#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223)). I sorted each into regression, stale test or real growth, and changed the game only where it was wrong: the spawn buffer stacking fights on small floors, which 400 real seeds showed never reached shipped floors, and the sun color snapping every 240 s.
+- **Stale tests, one real bug.** After the Dec 11 merges, two suites and four contracts failed on `dev`. I played the dialogue fights headlessly first, and they worked, so most failures were tests written for the old dialogue. They now find their own path through each dialogue file instead of pressing fixed buttons. One failure was real: fighting an NPC turned off the guide toward the floor's first fight. The node budget was real growth, counted node by node ([#237](https://github.com/TicTakKing/ECS179_Group_Project/pull/237)).
+
+##### Testing and Evaluation
+
+Every PR runs all five suites and every contract, and anything that fails is run on plain `dev` too, so a failure already there isn't blamed on the change ([#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228), [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229), [#230](https://github.com/TicTakKing/ECS179_Group_Project/pull/230), the [#225 review](https://github.com/TicTakKing/ECS179_Group_Project/pull/225#pullrequestreview-6268270804)). An intermittent failure gets a run count before and after, never a single run. Limits: the suites check outcomes, not looks, and `iso_mesh` skips when headless. Some HUD checks depend on dice rolls, so `combat_hud_contract` failed once during #230 without loading the changed file.
+
+##### Your Contribution
+
+Logan's #116 and TicTak's #221 report found two of these. Claude Code wrote most of the tests and the probe, ran the repeat batches and traced the failures, under my standing instruction to run every suite and contract on each PR and check failures against plain `dev`. I reviewed each fix and where it belonged, in the game or in the test.
+
+##### Supporting Evidence
+
+- [#116](https://github.com/TicTakKing/ECS179_Group_Project/issues/116) and [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120): a suite that passed while it couldn't run.
+- [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123): the probe, 5 of 6 overlapping turns down to 0.
+- [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229) and [#230](https://github.com/TicTakKing/ECS179_Group_Project/pull/230): a flaky boss test traced and fixed.
+- [The #221 report](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158) and [`1be2da4`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1be2da4).
+- [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223): four failing contracts sorted into regressions, stale tests and growth.
+- [#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228): a test that fails with the bug put back.
+- [#237](https://github.com/TicTakKing/ECS179_Group_Project/pull/237): dialogue tests rewritten for the new files, one real regression fixed.
+
 #### Evidence overlap
 
-System Interrelations owns how the systems connect: [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122), [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163), [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221). Interaction Loops owns what the player sees and how the game answers: [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124), [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229). Code Standards owns the reviews and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), and Versioning owns the process, from [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570) to [#227](https://github.com/TicTakKing/ECS179_Group_Project/pull/227). The repo has to be public before graders can open these links.
+Some PRs serve more than one claim, each for a different reason. System Interrelations covers how the systems connect: [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123), [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221), [#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228). Game Design Reasoning covers why the boss works the way it does: [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124). Interaction Loops covers what the player sees and how the game answers: [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124), [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229). Debugging and Testing covers how failures were found and pinned down: [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123), [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221), [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223), [#228](https://github.com/TicTakKing/ECS179_Group_Project/pull/228), [#230](https://github.com/TicTakKing/ECS179_Group_Project/pull/230). Code Standards owns the reviews and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), and Versioning owns the process, from [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570) to [#227](https://github.com/TicTakKing/ECS179_Group_Project/pull/227). The repo has to be public before graders can open these links.
+
 ## Alex Miller
 
 **GitHub:** `alxmiller0145`
 
 ### Main Role
-### Sub-Role
-### Contributions outside of roles.
+Level Design/Procedural Generation
+
+I built a system of Nodes and Resources that implements the Wave Function Collapse algorithm first seen in Maxim Gumin's repository here, based on earlier work by Paul Merrell: https://github.com/mxgmn/WaveFunctionCollapse/tree/master  Specifically, I implemented a version that reads overlapping 3x3 panels of a template image and generates a new image with the same overlapping 3x3 panels, such that all overlapping panels have no conflicts and the expected frequency of each 3x3 panel in the output matches the frequency of that panel in the input.
+The input is a template image that I designed myself to enable exploration of rooms and tight corridors in the dungeon:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/generation_template.exr
+
+The lowest-level component is a system of nxn panels taken from an image, which are themselves composed of n x (n-1) and (n-1) x n subpatterns which compatible patterns share on opposite sides (e.g. if Panel A and B are left-right adjacent, then Panel A's right subpattern MUST match Panel B's left subpattern):
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/subpattern.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/superpattern.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/vertical_stripe.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/horizontal_stripe.gd
+
+I then implemented a pattern analyzer which scans over the template image with a given kernel width and height, registers unique patterns and subpatterns, links patterns with their subpatterns and subpatterns with their directional superpatterns, then splits each subpattern such that each pattern owns a unique copy of each of its subpatterns, while the subpatterns maintain references to unique superpatterns (commit bde3617):
+https://github.com/TicTakKing/ECS179_Group_Project/commit/bde3617db7e8c238ffc6feb450583299a6e4dc17
+This was followed by the actual model, which outputs a image wrapped on a torus (Pacman-style) by first running a constraint solver to generate a grid of nxn patterns and then select the top-left pixel from that pattern to output into an image (commit 39b71c9): https://github.com/TicTakKing/ECS179_Group_Project/commit/39b71c9a5ca6bb79433a2fc94fdabc969bc24458
+Then I created a WFCProcessor Node which runs the model on a background thread, then checks on process() for completion to send a signal to its parent node, the DungeonLoader (commit 2ecf9c6):
+https://github.com/TicTakKing/ECS179_Group_Project/commit/2ecf9c65361edfa3ce9fdad0a7ebe4c46808707f
+
+And lastly, I created the DungeonLoader Node, which is the parent of the WFCProcessor node, accepts a handoff via signal to initiate postprocessing, and hands off the created dungeon via a global signal.  This also uses a disjoint set forest, a quick and standard implementation I also wrote, to chunk regions within the WFC output and rearrange them to make a playable map:
+(commit 1d93164) https://github.com/TicTakKing/ECS179_Group_Project/commit/1d931640ff84d1016c92432a9dddbe8e8ac203eb
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/dungeon_loader.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/disjoint_set.gd
+
+
+## Sub-Role
+Narrative Design
+
+I consulted with Coen and Macie on high-level narrative and gameplay decisions, such as the decision to make the enemies in the dungeon other human/humanoid adventurers, and the decision to make the boss a changeling character which can adopt the forms of the other characters in the game.
+In addition, I wrote the dialogue trees for each of the recruitable/fightable NPCs, in which I've implemented a pattern to select shortened dialogue options and preview their full text before selecting or going back; these can all be seen here:
+
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/mira.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/rook.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/vella.json
+
+(Commit 4a3b861) https://github.com/TicTakKing/ECS179_Group_Project/commit/4a3b861f77579abf9dfc00759ef777dce869b812
+(Commit 0a4314a) https://github.com/TicTakKing/ECS179_Group_Project/commit/0a4314a59840e8f91950013384daf1b55b480f0c
+(Commit 3542c50) https://github.com/TicTakKing/ECS179_Group_Project/commit/3542c503206e687c8fce37cdfa4b658706aeac49
+
 ### Joint contributions.
+Bugfix for an error where fights started by dialogue would load you into the old debug map: shared with Coen King in a merge of PRs 233 and 236: https://github.com/TicTakKing/ECS179_Group_Project/pull/233 , https://github.com/TicTakKing/ECS179_Group_Project/pull/236
+
+
+
+### Competency Claims
+#### Evaluation and Iteration: Mastered
+
+During the festival, as well as in our own testing after the festival, we noticed that some fights would occasionally start in a separate battleground that we previously used to get fights working, before implementing fights in the same place as the dungeon exploration.  I determined the problem to be with fights triggered by dialogue, as the updated fight triggers for regular enemies were tied into the line-of-sight checks in WorldEntities, and the existing load in the fight() section of DialogueRunner remained separate and untouched.
+
+After considering multiple options, including overhauling DialogueRunner to grab more data that it can use to load a fight into the real dungeon, I decided that, since WorldEntities is triggering the line-of-sight fights, it should also be triggering the NPC fights upon exiting the dialogue.  Additionally, EncounterData already had a static func to create a stub for a boss encounter, so I determined that it would be appropriate if it also owned the static func to create stubs for character encounters. As noted above, Coen created a solution that directly overhauls DialogueRunner, but we settled on merging the WorldEntities solution when merging our respective PRs.
+
+##### Evidence
+Commit 7671513: https://github.com/TicTakKing/ECS179_Group_Project/commit/76715134a236b1def11c038b800feffeac6f1938
+As seen applied to the files:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/common/scripts/encounter_data.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/common/scripts/dialogue_runner.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/world_entities.gd
+
+As well as pull requests 233 and 236, for the scope of each solution:
+https://github.com/TicTakKing/ECS179_Group_Project/pull/233
+https://github.com/TicTakKing/ECS179_Group_Project/pull/236
+
+No AI was used in any of my commits.
+
+#### Interaction Loops: Mastered
+
+While the dialogue system theoretically supported looping structures within each conversation, every NPC conversation was initially written with a simple A->B->C linear flow, which the player can quickly click through.  Through my work on loading responses which were much longer than the reply box could support, I introduced multiple loops into each of the NPC's conversations to make traversal of the dialogue structure more engaging for the player and more sensible when dealing with longer responses from Estragon.
+
+Whenever an NPC says or asks something which prompts a response from Estragon, the dialogue options don't directly link the player to the NPC's response after selecting the option.  Instead, each option gets linked to its own separate section, where the player can see the full dialogue option and choose "Select Response" or "Back".  "Select Response" advances the conversation to the next step, like the NPC's reply, while "Back" loops the player back to the section of the NPC's dialogue that prompted them for the responses in the first place.
+
+Now, each and every time the player is prompted to choose a response, they are entered into a doubly-looped structure, where they can click on Option 1, be routed to a section dedicated to Option 1, click to advance or go back to the list of options, then click on Option 2, choose to advance or go back again, etc.  This makes each conversation more engaging to traverse, and prompts the player to think more carefully about each response before locking it in, as many responses will lead to fights instead of recruitments.
+
+##### Evidence
+NB: Shared with the Interaction Design claim below.
+See the flow of each dialogue option here:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/mira.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/rook.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/vella.json
+As seen in:
+(Commit 4a3b861) https://github.com/TicTakKing/ECS179_Group_Project/commit/4a3b861f77579abf9dfc00759ef777dce869b812
+(Commit 0a4314a) https://github.com/TicTakKing/ECS179_Group_Project/commit/0a4314a59840e8f91950013384daf1b55b480f0c
+(Commit 3542c50) https://github.com/TicTakKing/ECS179_Group_Project/commit/3542c503206e687c8fce37cdfa4b658706aeac49
+Or, to see it in action, boot up the game and try to navigate the conversations to get a feel for the narrative/gameplay synthesis.
+
+No AI was used in any of my commits.
+
+#### Interaction Design: Mastered
+The dialogue system is rigged to give as much space as possible to the current speaker and has room for two short dialogue options for Estragon to reply with.  This means that, if one were to enter a reply longer than a few words into the dialogue system, the rest of the text would get unceremoniously cut off.  Clearly, we want to be able to support dialogue options that are at least a few sentences in length, and dynamically resizing the dialogue boxes or the text comes with a litany of problems.
+
+My solution: create new intermediate pages for each dialogue option which "ask" the dialogue on Estragon's behalf and give hte player the dialogue options "Select Response" and "Back", which, conveniently, do fit within the current size of the reply boxes.  For example, a prompt from an NPC might look like:
+
+Ask: Do you want to join forces:
+Choice 1: Yes...
+Choice 2: No...
+
+Where in Choice 1 would link to a separate "yes" section:
+Ask(Estragon): Yes, I'd like that very much.
+Choice 1: Select Response
+Choice 2: Back
+
+And within this section, Choice 1 actually advances based on the currently loaded response, while Choice 2 loops the player back around to the first section to see the question and list of responses.
+
+The result is that we can make dialogue options for Estragon as large as the main dialogue window can support, instead of being limited to ~3 words, in a manner which is aesthetically and functionally consistent across every conversation, and it requires that the player deliberate over each longer response instead of impulse-clicking on options that can be read and processed incredibly quickly.
+
+##### Evidence
+NB: Shared with the Interaction Loops claim above.
+See the flow of each dialogue option here:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/mira.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/rook.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/vella.json
+As seen in:
+(Commit 4a3b861) https://github.com/TicTakKing/ECS179_Group_Project/commit/4a3b861f77579abf9dfc00759ef777dce869b812
+(Commit 0a4314a) https://github.com/TicTakKing/ECS179_Group_Project/commit/0a4314a59840e8f91950013384daf1b55b480f0c
+(Commit 3542c50) https://github.com/TicTakKing/ECS179_Group_Project/commit/3542c503206e687c8fce37cdfa4b658706aeac49
+Or, again, to see it in action, boot up the game and get into conversations to get a hands-on demo of the extended reply-loading system.
+
+No AI was used in any of my commits.
+
+#### System Interrelations: Mastered
+In the leadup to the festival, we noticed that enemies were almost always spawned in corridors, while rooms almost always remained empty, despite there being no code which explicitly chose to isolate corridor cells and place encounters there.
+I determined this to be a product of multiple related design decisions involving the interactions between DungeonLoader and pathfinding via PathGrid:
+
+
+First, DungeonLoader generates a rectangular map via the nxn wrapped Wave Function Collapse algorithm, which itself takes the template image I created (along with a color palette) as input.  This input has interior(room), exterior(corridor), and non-corner wall cells (for door placement) all uniquely colored, but door placements are not determined at this step; only the possible cells for door placement are.
+
+Afterwards, DungeonLoader (thanks to code added by Logan in the leadup to the festival) uses my DisjointSet implementation to open doors until all walkable regions are unified.
+
+Then, the player and boss are placed within the map (so that the boss is as far away from the player as possible), and PathGrid is used to find the shortest route from the player to the boss, along which the encounters are placed.
+
+The problem comes from the interaction between the door placement and the pathfinding: since doors are only placed with the goal of making the terrain connected, and the output from the generation always includes a single connected corridor area to begin with, each room will only ever get one door.
+And because each room has only one door, which serves as both the entry and exit, pathfinding between the player and the boss will never include any rooms other than the rooms in which they respectively spawn, since for every room that you both enter and exit, there is guaranteed to always be a shorter path created by simply never entering the room.
+And lastly, because the pathfinding will never include rooms that don't have the player and boss in them, and because encounter placement ran along this path, almost all encounters were placed in corridors, while rooms (aside from the player's and boss's) were left empty.
+
+After diagnosing the issue, which took into account a host of related decisions and systems, the fix was quite simple: I reworked encounter placement to run off a list of *all* walkable cells, and greatly increased the number of encounters to maintain a healthy encounter density per map.
+Notably, the player doesn't have to fight every encounter here, so there is sufficient motivation to explore alternate routes within the map at the player's convenience.
+
+
+##### Evidence
+This one's quite a simple change:
+(Commit eefcc06): https://github.com/TicTakKing/ECS179_Group_Project/commit/eefcc06e853041fa546bed75c6ed3b84717d3f9d
+As applied to DungeonLoader:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/dungeon_loader.gd
+
+No AI was used in any of my commits.
+
+#### Game Systems: Mastery
+The procedural generation is a very hefty game system which is necessary to creating the navigational and combat constraints that we see in the final product.  Far from being a separate library that happens to be integrated into this project, its design is very deeply tied into the game's other systems as well as Godot's own node and resource processing loops, and here I want to focus on the relevant design decisions over the WFC algorithm itself.
+
+These design decisions implement important gameplay features in the following ways:
+
+Dynamic Loading/Reloading of Levels upon Restart or Level Change:
+The persistence of the DungeonLoader and WFCProcessor nodes in the World scene tree enables other systems to observe changes in the game's state and tell the DungeonLoader to generate and load a new level when necessary.  And, due to the multithreading implementation in WFCProcessor, this can be done without halting the main thread of the game, allowing the player to experience a relatively quick and seamless transition from a notably processor-heavy procgen algorithm.
+
+Navigational Constraints:
+Additionally, much of the map design comes not from the WFC algorithm but from the original template image and postprocessing steps in DungeonLoader.  The end result I wanted to achieve in gameplay is that, for most rooms in the map, I wanted there to be a corridor surrounding the room allowing the player to take an alternate route.
+
+Since I knew I was working with a 3x3 kernel for the WFC algorithm, I was able to place rooms in the template such that each room was padded out by its own 1-cell-wide corridor, and I ensured that no 3x3 panel in the template was entirely composed of corridor cells.  So, the output of the WFC algorithm then shares those constraints, along with the statistics for how often each 3x3 panel is expected to appear.  In particular, the output rooms are also padded by corridor cells, and no section of the output is empty space composed entirely of corridor cells.
+
+From there, the postprocessing in DungeonLoader uses my DisjointSet implementation, along with a few helpful merging rules I'll detail below, to partition the map into regions of rooms + their corridor cell padding and properly rearrange the rooms split across the edges (again, due to WFC's toric wrapping).  The result is a dungeon with very particular consistent rules which guarantee players' ability to navigate around the outside of rooms and circumvent encounters if they choose to, and this dungeon can be regenerated on-the-fly according to the player's progression in the game.
+
+##### Evidence
+
+The template image:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/generation_template.exr
+Commit e8a6f9b: https://github.com/TicTakKing/ECS179_Group_Project/commit/e8a6f9bf6db84b1bcd112615023ddb90d482098d
+
+The merge strategies I developed for the postprocess partitioning:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/dungeon_loader.gd#L199-L247
+
+And the multithreading commits:
+https://github.com/TicTakKing/ECS179_Group_Project/commit/be0e5ae8f3ea732831cef71e17a2391118283e1a
+https://github.com/TicTakKing/ECS179_Group_Project/commit/8dcbef93afff1bd04c422caf9b0aca47630cd676
+https://github.com/TicTakKing/ECS179_Group_Project/commit/2ecf9c65361edfa3ce9fdad0a7ebe4c46808707f
+https://github.com/TicTakKing/ECS179_Group_Project/commit/92fdcc4909b46701cfaa888ebb9cfed73e92ffa3
+
+No AI was used in any of my commits.
 
 ## Macie Gard
 
@@ -1309,5 +1555,4 @@ No AI was used in any of the following categories, all decisions, designs, and a
      `Coco` is not a seventh person. origin/Coco points at 0a3b5b3, a merge commit of
      Coen's that dev already contains, and carries nothing of its own --
      `git log origin/dev..origin/Coco` is empty. The GridRenderer that the team's notes
-     attribute to "Coco" was committed by Coen King in 9d81099.
-     The raw claim template is saved in `readme.md.template`. -->
+     attribute to "Coco" was committed by Coen King in 9d81099. -->
