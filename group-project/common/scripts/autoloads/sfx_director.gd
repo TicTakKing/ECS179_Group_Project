@@ -57,9 +57,16 @@ const FOCUS_ACTIONS: Array[StringName] = [
 var _floor_loaded := false
 
 
+## Listens for nodes from here, not _ready: at boot the whole main scene enters the tree before any
+## _ready runs, so a listener connected in _ready never hears about the menus, the walker or the
+## fight's animator and dice, which all start in main.tscn
+func _enter_tree() -> void:
+	if not get_tree().node_added.is_connected(_on_node_added):
+		get_tree().node_added.connect(_on_node_added)
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	get_tree().node_added.connect(_on_node_added)
 	EventBus.encounter_started.connect(func(_data: Dictionary) -> void: play(&"encounter"))
 	EventBus.turn_skipped.connect(func(_actor: Node) -> void: play(&"stunned"))
 	EventBus.xp_awarded.connect(_on_xp_awarded)

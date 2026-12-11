@@ -14,7 +14,7 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 - [ ] Autoloads exist and are non-null: `EventBus`, `GameManager`, `PartyManager`, `AudioManager`, `SfxDirector`, `Pathfinder`.
 - [ ] The game boots into `MAIN_MENU` with one `"Hero"` in the party. Start enters `EXPLORATION`.
 - [ ] AudioManager crossfades BGM on `state_changed`; missing `res://audio/music/<key>.ogg` is skipped silently.
-- [x] Every ability makes a sound, every key `SfxDirector` plays has a file at `res://audio/sfx/<key>.wav`, and effects play on an `Sfx` bus that saves with the other volumes (`test_flow.gd`). The Effects slider sets that bus (`ui/tests/main_menu_contract.tscn`).
+- [x] Every ability makes a sound, every key `SfxDirector` plays has a file at `res://audio/sfx/<key>.wav`, and effects play on an `Sfx` bus that saves with the other volumes (`test_flow.gd`). The Effects slider sets that bus (`ui/tests/main_menu_contract.tscn`). Nodes the boot scene starts with (menu buttons, the walker, the fight's animator and dice) get their sounds too, which only shows when that scene is the one the game boots into: `godot --headless --path . common/tests/sfx_boot_contract.tscn`.
 - [ ] `GameManager.request_pause` sets `get_tree().paused` and emits `pause_toggled`.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
