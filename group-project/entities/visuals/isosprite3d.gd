@@ -91,6 +91,14 @@ func _update_artwork() -> void:
 		artwork.region_enabled = region_enabled
 	if artwork.region_rect != region_rect:
 		artwork.region_rect = region_rect
+	
+	#debug to remove 
+	if artwork.frame_coords != frame_coords:
+		var anim_player := get_parent().get_node_or_null("AnimationPlayer") as AnimationPlayer
+		var anim_name := anim_player.current_animation if anim_player else &"none"
+		var anim_pos := snappedf(anim_player.current_animation_position, 0.01) if anim_player else -1.0
+		print(Time.get_ticks_msec(), "ms | anim: ", anim_name, " | pos: ", anim_pos, " | coords: ", frame_coords)
+		
 	if artwork.frame_coords != frame_coords and frame_coords.x >= 0 and frame_coords.x < hframes \
 			and frame_coords.y >= 0 and frame_coords.y < vframes:
 		artwork.frame_coords = frame_coords
