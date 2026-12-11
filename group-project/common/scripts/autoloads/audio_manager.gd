@@ -53,10 +53,13 @@ func _connect_buttons_recursive(root: Node) -> void:
 
 func _on_node_added(node: Node):
 	if node is BaseButton:
-		print("Hooked up hover SFX to: ", node.get_path())
 		node.mouse_entered.connect(func() -> void:
 			if not node.disabled:
 				play_sfx(&"hover")
+		)
+		node.pressed.connect(func() -> void:
+			if not node.disabled:
+				play_sfx(&"click")
 		)
 
 ## Which track the current state wants. Public so tests and debug tools can ask.
