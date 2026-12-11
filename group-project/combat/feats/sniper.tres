@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="SniperFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/sniper.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"sniper"
+display_name = "Sniper"
+description = "+2 damage against targets 6 or more cells away."

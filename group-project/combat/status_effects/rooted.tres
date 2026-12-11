@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="StatusEffectData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/status_effect_data.gd" id="1_status"]
+
+[resource]
+script = ExtResource("1_status")
+id = &"rooted"
+display_name = "Rooted"
+color = Color(0.69, 0.541, 0.353, 1)
+move_delta = -99

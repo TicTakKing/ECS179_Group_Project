@@ -74,20 +74,30 @@ static func _figures(
 	ability: AbilityData, actor: Character, stats: CharacterStats
 ) -> PackedStringArray:
 	var out: PackedStringArray = []
-	out.append("%s  %s" % [_effect_word(ability), _amount(ability, stats)])
+	if ability.effect != AbilityData.Effect.NONE:
+		out.append("%s  %s" % [_effect_word(ability), _amount(ability, stats)])
 	out.append("Range  %s" % _range(ability))
 	if ability.area_radius > 0:
-		out.append("Area  %d cells around" % ability.area_radius)
-	if ability.accuracy < 100:
-		out.append("Accuracy  %d%%" % ability.accuracy)
+		var shape := String(GridModel.AreaShape.keys()[ability.area_shape]).to_lower()
+		var who := {AbilityData.Affects.ENEMIES: "enemies", AbilityData.Affects.ALLIES: "allies",
+			AbilityData.Affects.ALL: "everyone"}[ability.affects] as String
+		out.append("Area  %s, %d cell%s, %s" % [shape, ability.area_radius,
+			"" if ability.area_radius == 1 else "s", who])
 	if ability.needs_clear_line:
 		out.append("Needs a clear line")
+	if ability.push_distance > 0:
+		out.append("Pushes  %d cells away, 1d%d more if stopped short" % [ability.push_distance, AbilityData.PUSH_BLOCKED_DICE])
+	if ability.teleports:
+		out.append("Teleports to an empty cell")
 	out.append("Cost  %s" % COST_LABELS.get(ability.cost, "—"))
 	var uses := _uses_text(ability, actor)
 	if uses != "":
 		out.append("Uses  %s" % uses)
 	if ability.status != null:
-		out.append("Applies  %s" % String(ability.status.id))
+		var chance := "" if ability.status_chance >= 100 else ", %d%% chance" % ability.status_chance
+		out.append("Applies  %s%s" % [ability.status.summary(), chance])
+	if ability.cleanses:
+		out.append("Removes harmful effects")
 	return out
 
 
@@ -131,7 +141,7 @@ static func _uses_text(ability: AbilityData, actor: Variant) -> String:
 		return ""
 	# Absent from the preset means unlimited, which earns no line at all. Present and zero
 	# means a limited ability nobody gave any uses, which is worth saying out loud.
-	var maximum := int(live_actor.data.stats.uses.get(ability, UNLIMITED))
+	var maximum := live_actor.data.max_uses(ability)
 	if maximum == UNLIMITED:
 		return ""
 	var left := int(live_actor.data.uses_left.get(ability, maximum))
@@ -144,6 +154,13 @@ static func _uses_text(ability: AbilityData, actor: Variant) -> String:
 static func _description(ability: AbilityData) -> String:
 	var verb := "Restores" if ability.effect == AbilityData.Effect.HEAL else "Strikes"
 	var target := String(TARGET_LABELS.get(ability.target, "a target"))
+	if ability.effect == AbilityData.Effect.NONE and ability.status == null and ability.cleanses:
+		return "Removes harmful effects from %s." % target
+	if ability.effect == AbilityData.Effect.NONE:
+		var status_name := ability.status.display_name if ability.status != null else "nothing"
+		if ability.area_radius > 0:
+			return "Applies %s to everyone it catches around a cell." % status_name
+		return "Applies %s to %s." % [status_name, target]
 	if ability.target == AbilityData.Target.SELF:
 		return "%s your own health." % verb if ability.effect == AbilityData.Effect.HEAL else "Used on yourself."
 	if ability.area_radius > 0:

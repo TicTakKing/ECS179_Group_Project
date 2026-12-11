@@ -42,6 +42,7 @@ signal ability_armed_changed(ability: AbilityData)
 @onready var _ability_bar: AbilityBar = $Actions/Bar
 @onready var _hover_panel: PanelContainer = $HoverInfo
 @onready var _hover_label: Label = $HoverInfo/Label
+@onready var _unavailable_action: Label = $UnitInfo/Fields/UnavailableAction
 
 ## What autoplay would say if anything displayed it. There is no control for it any more:
 ## handing the party to the AI is a developer action on F8, not something a player at a
@@ -56,6 +57,7 @@ var _actor: Character = null
 var _bar_actor: Character = null
 var _hovered: Variant = null
 var _hover_info: Dictionary = {}
+var _turn_notice_timer: SceneTreeTimer
 
 
 func _ready() -> void:
@@ -69,6 +71,8 @@ func _ready() -> void:
 			_claim_player_turns()
 		if _combat.has_method(&"turn_status"):
 			_turn_order.status_query = Callable(_combat, &"turn_status")
+		if _combat.has_signal(&"manual_turn_exhausted"):
+			_combat.connect(&"manual_turn_exhausted", _on_manual_turn_exhausted)
 		_ability_bar.set_combat(_combat)
 	_input = get_node_or_null(input_path) as InputController
 	if _input != null:
@@ -168,6 +172,7 @@ func _clear() -> void:
 	_bar_actor = null
 	_hovered = null
 	_hover_info = {}
+	_turn_notice_timer = null
 	_ability_bar.show_actor(null)
 	_unit_info.show_actor(null)
 	_turn_order.set_combatants([])
@@ -256,19 +261,30 @@ func occupant_of(cell: Vector2i) -> Character:
 	return null
 
 
-## An attack-marked floor cell is selectable even if another sprite overlaps it.
-## Above the floor, pick the frontmost visible body from the live canvas bounds.
+## A floor cell the current action can use wins, even under someone's sprite: a valid target
+## for the armed ability, or a reachable cell with nothing armed, so the acting fighter's own
+## head never blocks a move. Otherwise the frontmost visible body, so hovering or clicking a
+## fighter's upper body means that fighter. Abilities aimed at a cell always read the floor.
 func _fighter_cell_at_pointer(screen: Vector2) -> Variant:
+	var combat := _live_combat()
+	if combat == null:
+		return null
 	var ability := _ability_bar.armed
-	if ability == null or ability.target == AbilityData.Target.CELL or not _is_player_turn():
+	if ability != null and ability.target == AbilityData.Target.CELL:
 		return null
 	var floor_cell: Variant = _input._cell_at_screen(screen) if is_instance_valid(_input) else null
-	if floor_cell is Vector2i and _target_for(ability, floor_cell) != null:
-		return floor_cell
+	if floor_cell is Vector2i and _is_player_turn():
+		var usable := false
+		if ability != null:
+			usable = _target_for(ability, floor_cell) != null
+		else:
+			usable = combat.reachable_cells().has(floor_cell)
+		if usable:
+			return floor_cell
 	var highest_order := -INF
 	var closest_distance := INF
 	var picked: Variant = null
-	for fighter: Character in _live_combat().turn_order():
+	for fighter: Character in combat.turn_order():
 		if not is_instance_valid(fighter) or fighter.is_knocked_out() or fighter.visuals == null:
 			continue
 		var sprite := fighter.visuals.sprite
@@ -292,7 +308,10 @@ func _target_for(ability: AbilityData, cell: Vector2i) -> Character:
 	var combat := _live_combat()
 	if combat == null or ability == null:
 		return null
-	for raw: Variant in combat.targets_for(ability):
+	var candidates: Array = combat.targets_for(ability)
+	if combat.has_method(&"approach_targets_for"):
+		candidates.append_array(combat.approach_targets_for(ability))
+	for raw: Variant in candidates:
 		if not is_instance_valid(raw):
 			continue
 		var target := raw as Character
@@ -300,6 +319,15 @@ func _target_for(ability: AbilityData, cell: Vector2i) -> Character:
 			return target
 	return null
 
+## Steps the fighter would walk before using `ability` on `target`, 0 when it reaches already
+func _walk_steps(ability: AbilityData, target: Character) -> int:
+	var combat := _live_combat()
+	if combat == null or not combat.has_method(&"approach_cell"):
+		return 0
+	var stand: Variant = combat.approach_cell(ability, target)
+	if not (stand is Vector2i):
+		return 0
+	return combat.reachable_cells().get(stand, 0)
 
 func _is_player_turn() -> bool:
 	var combat := _live_combat()
@@ -312,6 +340,7 @@ func _is_player_turn() -> bool:
 		and combat != null
 		and combat.current_actor == actor
 		and not bool(combat.auto_play_party)
+		and (not combat.has_method(&"has_manual_turn") or combat.has_manual_turn())
 	)
 
 
@@ -341,7 +370,7 @@ func _on_cell_selected(cell: Vector2i) -> void:
 		_hover_info = {}
 		_refresh_hover()
 		return
-	if combat.use_ability(armed, target):
+	if combat.walk_and_use(armed, target):
 		_ability_bar.disarm()
 	_on_combat_state_changed()
 
@@ -471,20 +500,40 @@ func _after_command() -> void:
 	_refresh_hover()
 
 
+func _on_manual_turn_exhausted() -> void:
+	var timer := get_tree().create_timer(1.6, false)
+	_turn_notice_timer = timer
+	_refresh_hover()
+	await timer.timeout
+	if _turn_notice_timer == timer:
+		_turn_notice_timer = null
+		_refresh_hover()
+
+
 func _refresh_hover() -> void:
 	if _hover_panel == null or _hover_label == null:
 		return
-	if not visible or not _is_player_turn() or _hovered == null or _live_combat() == null:
-		_hover_panel.visible = false
-		_hover_label.text = ""
-		return
-	var cell: Vector2i = _hovered
-	var armed := _ability_bar.armed
-	var result: Array = (
-		_armed_hover_readout(armed, cell) if armed != null else _move_hover_readout(cell)
-	)
-	var text: String = result[0]
-	var variation: StringName = result[1]
+	var mine := visible and _is_player_turn()
+	var armed := _ability_bar.armed if mine else null
+	($UnitInfo as Control).visible = _live_actor() != null and armed == null
+	($TurnOrder as Control).visible = armed == null
+	_unavailable_action.text = _ability_bar.unavailable_hint() if mine and armed == null else ""
+	_unavailable_action.visible = not _unavailable_action.text.is_empty()
+	var text := ""
+	var variation := &"Figures"
+	if visible and _turn_notice_timer != null and armed == null:
+		text = "Turn ended: nothing left to do"
+	elif mine and _hovered is Vector2i:
+		var cell: Vector2i = _hovered
+		var result := _armed_hover_readout(armed, cell) if armed != null else _move_hover_readout(cell)
+		text = result[0]
+		variation = result[1]
+	elif armed != null:
+		var refusal := TooltipText.refusal(armed, _live_actor(), _live_combat())
+		var name := armed.display_name if not armed.display_name.is_empty() else String(armed.id)
+		text = "%s: %s" % [name, refusal if not refusal.is_empty() else "choose a target"]
+		if not refusal.is_empty():
+			variation = &"Unavailable"
 	_hover_label.text = text
 	_hover_label.theme_type_variation = variation
 	_hover_panel.visible = text != ""
@@ -506,6 +555,9 @@ func _armed_hover_readout(armed: AbilityData, cell: Vector2i) -> Array:
 		return ["%s: unavailable" % ability_name, &"Unavailable"]
 	var target := _target_for(armed, cell)
 	if target != null:
+		var walk := _walk_steps(armed, target)
+		if walk > 0:
+			return ["%s -> %s (walk %d)" % [ability_name, _character_label(target), walk], &"TooltipName"]
 		return ["%s -> %s" % [ability_name, _character_label(target)], &"TooltipName"]
 	var occupant := occupant_of(cell)
 	if occupant != null:

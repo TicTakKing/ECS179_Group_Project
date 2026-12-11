@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="SteadyAimFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/steady_aim.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"steady_aim"
+display_name = "Steady Aim"
+description = "+1d4 damage if you haven't moved this turn."

@@ -46,6 +46,7 @@ func run(tree: SceneTree) -> int:
 	_test_waits_when_boxed_in()
 	_test_waits_with_no_foes()
 	_test_port_moves_then_attacks()
+	_test_bystanders_block_the_ai()
 	_test_ranged_shoots_without_closing_in()
 	_test_clear_line_geometry()
 	_test_walls_block_a_clear_line_and_units_dont()
@@ -64,6 +65,7 @@ func run(tree: SceneTree) -> int:
 	_test_aggro_corner_rule()
 	_test_aggro_chains()
 	_test_aggro_pulls_each_hostile_once()
+	_test_aggro_find_joiners()
 	print("AI tests: %s" % ("all passed" if _failures == 0 else "%d failed" % _failures))
 	return 1 if _failures > 0 else 0
 
@@ -240,6 +242,34 @@ func _test_port_moves_then_attacks() -> void:
 	var foe := _swordsman(Vector2i(3, 0))
 	AIPortScript.build_turn(enemy, _team([foe])).execute_all()
 	_check(enemy.cell == Vector2i(2, 0) and foe.data.hp < 20, "walks up and swings in the same turn")
+	_cleanup()
+
+
+## An in-place fight's NPCs and idle hostiles stop the AI like fighters do, for its walk and its pushes
+func _test_bystanders_block_the_ai() -> void:
+	_room(Vector2i(8, 1))
+	var enemy := _swordsman(Vector2i(0, 0))
+	var foe := _swordsman(Vector2i(4, 0))
+	var npc: Dictionary[Vector2i, bool] = {Vector2i(2, 0): true}
+	var turn := AIController.plan_turn(enemy, _team([foe]), _team([]), AIProfile.new(), _seeded_rng(), _paths, npc)
+	_check(turn.move_to.x < 2, "the plan never walks onto or past an NPC in a corridor, got %s" % turn.move_to)
+	AIPortScript.build_turn(enemy, _team([foe]), _team([]), npc).execute_all()
+	_check(enemy.cell.x < 2 and foe.data.hp == 20, "the queued walk stops short of the NPC and the foe stays out of reach")
+	_cleanup()
+
+	# A foe in reach, so the port queues an ability, which must carry the bystanders for any push it makes
+	_room(Vector2i(8, 1))
+	var striker := _swordsman(Vector2i(0, 0))
+	var near := _swordsman(Vector2i(1, 0))
+	var queue = AIPortScript.build_turn(striker, _team([near]), _team([]), npc)
+	var abilities := 0
+	var carried := 0
+	for command in queue._commands:
+		if "blocked_cells" in command:
+			abilities += 1
+			if command.blocked_cells.has(Vector2i(2, 0)):
+				carried += 1
+	_check(abilities > 0 and carried == abilities, "every ability command the port queues knows the bystander cells")
 	_cleanup()
 
 
@@ -524,3 +554,50 @@ func _test_aggro_pulls_each_hostile_once() -> void:
 	_check(_pulled(Vector2i(0, 0), reachable_twice, room)
 		== [Vector2i(4, 0), Vector2i(0, 4), Vector2i(4, 4)],
 		"a hostile both seeds can see joins once, after the seeds")
+
+
+## The cells AggroQuery.find_joiners pulls, in discovery order
+func _joined(fighters: Array[Vector2i], cells: Array[Vector2i], paths: PathGrid,
+		join := 4, party: Array[Vector2i] = [], aggro := 5) -> Array[Vector2i]:
+	var group := AggroQuery.find_joiners(fighters, _hostiles(cells), paths, join, party, aggro)
+	var out: Array[Vector2i] = []
+	for record in group:
+		out.append(record["cell"])
+	return out
+
+
+func _test_aggro_find_joiners() -> void:
+	var row := PathGrid.from_size(16, 1)
+	var hostiles: Array[Vector2i] = [Vector2i(5, 0), Vector2i(9, 0), Vector2i(14, 0)]
+	_check(_joined([Vector2i(0, 0)], hostiles, row).is_empty(),
+		"a fighter past join range pulls nothing")
+	_check(_joined([Vector2i(1, 0)], hostiles, row) == [Vector2i(5, 0), Vector2i(9, 0)],
+		"a fighter moving into join range pulls the hostile in sight and chains within join range")
+
+	var walled := PathGrid.from_size(16, 1, [Vector2i(2, 0)])
+	_check(_joined([Vector2i(0, 0)], [Vector2i(4, 0)], walled).is_empty(),
+		"a wall between fighter and idle hostile blocks joining")
+	_check(_joined([Vector2i(0, 0), Vector2i(3, 0)], [Vector2i(4, 0)], walled) == [Vector2i(4, 0)],
+		"another fighter on the open side of the wall still pulls the idle hostile")
+	_check(_joined([Vector2i(0, 0)], [Vector2i(4, 0)], null) == [Vector2i(4, 0)],
+		"with no grid handed over find_joiners treats sight as unobstructed")
+
+	var room := PathGrid.from_size(8, 8)
+	_check(_joined([Vector2i(0, 0), Vector2i(4, 4)], [Vector2i(4, 0)], room) == [Vector2i(4, 0)],
+		"an idle hostile seen by multiple fighters joins once")
+
+	# A party member sees as far in a fight as the hero does in exploration
+	var origin: Array[Vector2i] = [Vector2i(0, 0)]
+	_check(_joined(origin, [Vector2i(5, 0)], row).is_empty(),
+		"an enemy fighter five cells off pulls nothing at join range")
+	_check(_joined(origin, [Vector2i(5, 0)], row, 4, origin) == [Vector2i(5, 0)],
+		"a party member five cells off with a clear line pulls the idle hostile at aggro range")
+	_check(_joined(origin, [Vector2i(6, 0)], row, 4, origin).is_empty(),
+		"a party member past aggro range pulls nothing")
+	_check(_joined(origin, [Vector2i(4, 0)], walled, 4, origin).is_empty(),
+		"a wall between party member and idle hostile blocks the pull at aggro range")
+	_check(_joined(origin, [Vector2i(5, 0), Vector2i(10, 0), Vector2i(14, 0)], row, 4, origin)
+		== [Vector2i(5, 0)],
+		"a hostile the party pulls chains only within join range, not aggro range")
+	_check(_joined(origin, [Vector2i(5, 0), Vector2i(9, 0)], row, 4, origin) == [Vector2i(5, 0), Vector2i(9, 0)],
+		"a hostile the party pulls still brings its friends within join range")

@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Resource" path="res://combat/status_effects/poison.tres" id="2_status"]
+
+[resource]
+script = ExtResource("1_ability")
+id = &"poison_spray"
+display_name = "Poison Spray"
+max_range = 3
+stat = 3
+status = ExtResource("2_status")

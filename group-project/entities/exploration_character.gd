@@ -5,30 +5,16 @@ extends Node3D
 
 enum Art { FIGHTER, ARCHER, HEALER, MAGE, MELEE_ENEMY }
 
-const ART_SHEETS := {
-	Art.FIGHTER: [
-		preload("res://common/assets/characters/hero/sprite_sheets/hero_idle.png"),
-		preload("res://common/assets/characters/hero/sprite_sheets/hero_walk.png"),
-	],
-	Art.ARCHER: [
-		preload("res://common/assets/characters/archer/sprite_sheets/archer_idle.png"),
-		preload("res://common/assets/characters/archer/sprite_sheets/archer_walk.png"),
-	],
-	Art.HEALER: [
-		preload("res://common/assets/characters/healer/sprite_sheets/healer_idle.png"),
-		preload("res://common/assets/characters/healer/sprite_sheets/healer_walk.png"),
-	],
-	Art.MAGE: [
-		preload("res://common/assets/characters/mage/sprite_sheets/mage_idle.png"),
-		preload("res://common/assets/characters/mage/sprite_sheets/mage_walk.png"),
-	],
-	Art.MELEE_ENEMY: [
-		preload("res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_idle.png"),
-		preload("res://common/assets/characters/melee_enemy/sprite_sheets/m_enemy_walk.png"),
-	],
+## The same keyframed libraries combat plays, so exploration holds and blinks on the same timing.
+const ART_LIBRARIES := {
+	Art.FIGHTER: preload("res://entities/visuals/animation_libraries/hero_visuals.tres"),
+	Art.ARCHER: preload("res://entities/visuals/animation_libraries/archer_visuals.tres"),
+	Art.HEALER: preload("res://entities/visuals/animation_libraries/healer_visuals.tres"),
+	Art.MAGE: preload("res://entities/visuals/animation_libraries/mage_visuals.tres"),
+	Art.MELEE_ENEMY: preload("res://entities/visuals/animation_libraries/m_enemy_visuals.tres"),
 }
+
 const DIRECTIONS := [&"down", &"left", &"right", &"up"]
-const FRAME_PX := 64
 const WALL_OCCLUSION := preload("res://entities/exploration_occlusion.gdshader")
 # At the fixed 45° pitch, one-cell walls can only cover the visible artwork from
 # nearby cells. The square needs to include diagonal neighbours during a turn.
@@ -60,7 +46,7 @@ var grid: GridModel
 var frames: SpriteFrames:
 	get:
 		if not _frames_by_art.has(art):
-			_frames_by_art[art] = _make_frames(ART_SHEETS[art])
+			_frames_by_art[art] = _make_frames(ART_LIBRARIES[art])
 		return _frames_by_art[art]
 
 var _sprite: AnimatedSprite2D
@@ -147,13 +133,27 @@ func _update_occlusion(camera: Camera3D, foot: Vector2, pixel_scale: float) -> v
 	if count == 0:
 		return
 	var right := basis.x.normalized()
-	var down := -basis.y.normalized() / IsoMetrics.STRETCH
-	var rounding := (_sprite.position - foot) / pixel_scale
+	var down := Vector3.DOWN
+	var rounding := (_sprite.position - foot) / (pixel_scale * IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"anchor", global_position + right * rounding.x + down * rounding.y)
 	_occlusion.set_shader_parameter(&"pixel_right", right * artwork_scale / IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"pixel_down", down * artwork_scale / IsoMetrics.PX_PER_UNIT)
 	_occlusion.set_shader_parameter(&"toward_camera", basis.z.normalized())
 	_occlusion.set_shader_parameter(&"wall_cells", _wall_cells)
+
+
+## Where a click counts as clicking this character, in viewport coordinates. A little smaller
+## than the 32x32 figure, so the middle of the tile behind (32 px up) still reads as floor.
+func screen_body_rect() -> Rect2:
+	if _sprite == null or not _sprite.is_visible_in_tree():
+		return Rect2()
+	var body := Rect2(Vector2(-12.0, -28.0), Vector2(24.0, 28.0))
+	return _sprite.get_global_transform_with_canvas() * body
+
+
+## Higher draws in front, so the frontmost body wins a click
+func draw_order() -> int:
+	return _sprite.z_index if _sprite != null else -4096
 
 
 func _play() -> void:
@@ -162,10 +162,10 @@ func _play() -> void:
 		return
 	_sprite.play(clip)
 	_shown = clip
-	var frame_count := _sprite.sprite_frames.get_frame_count(clip)
-	if frame_count > 1:
-		var phase := absi((cell.x * 73856093) ^ (cell.y * 19349663))
-		_sprite.set_frame_and_progress(phase % frame_count, 0.0)
+	# Offset inside the first hold, so neighbours don't blink in step.
+	var phase := absi((cell.x * 73856093) ^ (cell.y * 19349663))
+	_sprite.set_frame_and_progress(0, float(phase % 64) / 64.0)
+
 
 
 ## Swaps to the row the camera now shows, at the same point in the cycle, so a turn reads
@@ -200,22 +200,37 @@ func use_measurable_art() -> void:
 	_measurable_art = true
 
 
-static func _make_frames(sheets: Array) -> SpriteFrames:
+static func _make_frames(library: AnimationLibrary) -> SpriteFrames:
 	var result := SpriteFrames.new()
 	result.remove_animation(&"default")
-	for state in [0, 1]:
-		var sheet: Texture2D = sheets[state]
-		var prefix := "idle" if state == 0 else "walk"
-		for row in DIRECTIONS.size():
-			var clip := StringName("%s_%s" % [prefix, DIRECTIONS[row]])
-			result.add_animation(clip)
-			result.set_animation_speed(clip, 8.0 if state == 0 else 10.0)
-			# The idle up row ends after four frames. Its remaining cells are transparent padding.
-			var frame_count := 4 if state == 0 and DIRECTIONS[row] == &"up" else sheet.get_width() / FRAME_PX
-			for column in frame_count:
-				var frame := AtlasTexture.new()
-				frame.atlas = sheet
-				frame.region = Rect2(column * FRAME_PX, row * FRAME_PX, FRAME_PX, FRAME_PX)
-				frame.filter_clip = true
-				result.add_frame(clip, frame)
+	for prefix in ["idle", "walk"]:
+		for facing: StringName in DIRECTIONS:
+			var clip := StringName("%s_%s" % [prefix, facing])
+			_add_clip(result, clip, library.get_animation(clip))
 	return result
+
+
+## One frame per `frame_coords` key, each held until the next key.
+static func _add_clip(result: SpriteFrames, clip: StringName, anim: Animation) -> void:
+	var sheet: Texture2D = _first_key(anim, ^"IsoSprite3D:texture")
+	var columns: int = _first_key(anim, ^"IsoSprite3D:hframes")
+	var rows: int = _first_key(anim, ^"IsoSprite3D:vframes")
+	var frame_px := sheet.get_size() / Vector2(columns, rows)
+	var track := anim.find_track(^"IsoSprite3D:frame_coords", Animation.TYPE_VALUE)
+	result.add_animation(clip)
+	# At 1 fps a frame's duration is its length in seconds.
+	result.set_animation_speed(clip, 1.0)
+	var count := anim.track_get_key_count(track)
+	for key in count:
+		var start := anim.track_get_key_time(track, key)
+		var end := anim.track_get_key_time(track, key + 1) if key + 1 < count else anim.length
+		var coords: Vector2i = anim.track_get_key_value(track, key)
+		var frame := AtlasTexture.new()
+		frame.atlas = sheet
+		frame.region = Rect2(Vector2(coords) * frame_px, frame_px)
+		frame.filter_clip = true
+		result.add_frame(clip, frame, end - start)
+
+
+static func _first_key(anim: Animation, path: NodePath) -> Variant:
+	return anim.track_get_key_value(anim.find_track(path, Animation.TYPE_VALUE), 0)

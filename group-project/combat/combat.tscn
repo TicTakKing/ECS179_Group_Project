@@ -1,37 +1,43 @@
 [gd_scene format=3 uid="uid://fdiaqlicm176"]
 
-[ext_resource type="Script" path="res://combat/combat_manager.gd" id="1_combat"]
+[ext_resource type="Script" uid="uid://x0i4p56ebxkh" path="res://combat/combat_manager.gd" id="1_combat"]
 [ext_resource type="Script" uid="uid://dq3ax5lpps1ei" path="res://levels/camera_rig.gd" id="2_camera"]
-[ext_resource type="Script" path="res://levels/grid/grid_renderer.gd" id="3_grid"]
-[ext_resource type="Script" path="res://combat/battlefield.gd" id="4_battlefield"]
-[ext_resource type="Script" path="res://levels/grid/cell_cursor.gd" id="5_cursor"]
-[ext_resource type="Script" path="res://combat/combat_view.gd" id="6_view"]
-[ext_resource type="Script" path="res://levels/grid/grid_overlay.gd" id="7_overlay"]
-[ext_resource type="Script" path="res://combat/hit_feedback.gd" id="8_hit_feedback"]
+[ext_resource type="Script" uid="uid://ca1pnuh50g3hc" path="res://levels/grid/grid_renderer.gd" id="3_grid"]
+[ext_resource type="Script" uid="uid://d4dyik2y87gej" path="res://combat/battlefield.gd" id="4_battlefield"]
+[ext_resource type="Script" uid="uid://oln0if4u5lx8" path="res://levels/grid/cell_cursor.gd" id="5_cursor"]
+[ext_resource type="Script" uid="uid://5e5pryw1kiju" path="res://combat/combat_view.gd" id="6_view"]
+[ext_resource type="Script" uid="uid://iortnvwh1d2e" path="res://levels/grid/grid_overlay.gd" id="7_overlay"]
+[ext_resource type="Script" uid="uid://xgv6mjg7t71l" path="res://combat/hit_feedback.gd" id="8_hit_feedback"]
 [ext_resource type="Environment" path="res://common/scenes/game_environment.tres" id="9_environment"]
-[ext_resource type="Script" path="res://combat/combat_animator.gd" id="10_combat_animator"]
-[ext_resource type="Script" path="res://ui/dice/dice_overlay.gd" id="11_dice_overlay"]
-[ext_resource type="Shader" path="res://levels/grid/dungeon_backdrop.gdshader" id="12_backdrop"]
+[ext_resource type="Script" uid="uid://blyb8tl1qxbye" path="res://combat/combat_animator.gd" id="10_combat_animator"]
+[ext_resource type="Script" uid="uid://c2cxbi2xu52tl" path="res://ui/dice/dice_overlay.gd" id="11_dice_overlay"]
+[ext_resource type="Shader" uid="uid://c6d3ubkc6vj7a" path="res://levels/grid/dungeon_backdrop.gdshader" id="12_backdrop"]
+[ext_resource type="Script" uid="uid://bo5rvye3mmyue" path="res://combat/combat_camera_anchor.gd" id="13_ldmp0"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
+render_priority = 0
+shader = ExtResource("12_backdrop")
+shader_parameter/day_horizon = Color(0.96, 0.7, 0.7, 1)
+shader_parameter/day_blue = Color(0.26, 0.56, 0.84, 1)
+shader_parameter/twilight_orange = Color(0.99, 0.49, 0.28, 1)
+shader_parameter/twilight_pink = Color(0.85, 0.41, 0.62, 1)
+shader_parameter/twilight_blue = Color(0.2, 0.27, 0.58, 1)
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_backdrop"]
 size = Vector2(1, 1)
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_backdrop"]
-shader = ExtResource("12_backdrop")
-
-[node name="Combat" type="Node3D" node_paths=PackedStringArray("animator")]
+[node name="Combat" type="Node3D" unique_id=107872631 node_paths=PackedStringArray("animator")]
 script = ExtResource("1_combat")
 auto_play_party = false
 animator = NodePath("CombatAnimator")
 
-[node name="CombatLighting" type="WorldEnvironment" parent="." unique_id=3198472610]
+[node name="CombatLighting" type="WorldEnvironment" parent="." unique_id=-1096494686]
 environment = ExtResource("9_environment")
 
-[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=3198472611]
-rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=-1096494685]
+transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 0, 0)
 shadow_enabled = true
 shadow_bias = 0.03
-shadow_normal_bias = 2.0
 directional_shadow_mode = 0
 directional_shadow_max_distance = 64.0
 
@@ -44,46 +50,48 @@ script = ExtResource("2_camera")
 script = ExtResource("3_grid")
 
 [node name="DungeonBackdrop" type="MeshInstance3D" parent="GridRenderer" unique_id=1900100213]
+material_override = SubResource("ShaderMaterial_backdrop")
 cast_shadow = 0
 mesh = SubResource("PlaneMesh_backdrop")
-material_override = SubResource("ShaderMaterial_backdrop")
 
 [node name="GridOverlay" type="MeshInstance3D" parent="." unique_id=1900100212]
 script = ExtResource("7_overlay")
 
-[node name="Battlefield" type="Node" parent="." node_paths=PackedStringArray("renderer") unique_id=137734510]
+[node name="Battlefield" type="Node" parent="." unique_id=137734510 node_paths=PackedStringArray("renderer")]
 script = ExtResource("4_battlefield")
 renderer = NodePath("../GridRenderer")
 
-[node name="CellCursor" type="Node" parent="." node_paths=PackedStringArray("tile_controller") unique_id=137734511]
+[node name="CellCursor" type="Node" parent="." unique_id=137734511 node_paths=PackedStringArray("tile_controller")]
 script = ExtResource("5_cursor")
 tile_controller = NodePath("../Battlefield")
 log_clicks = false
 active_state = 3
 
-[node name="CombatView" type="Node" parent="." node_paths=PackedStringArray("rig", "battlefield", "overlay", "cursor", "fighters") unique_id=137734512]
+[node name="CombatView" type="Node" parent="." unique_id=137734512 node_paths=PackedStringArray("rig", "battlefield", "overlay", "cursor", "fighters", "anchor")]
 script = ExtResource("6_view")
 rig = NodePath("../CameraRig")
 battlefield = NodePath("../Battlefield")
 overlay = NodePath("../GridOverlay")
 cursor = NodePath("../CellCursor")
 fighters = NodePath("..")
+anchor = NodePath("../CombatCameraAnchor")
 
-[node name="HitFeedback" type="Node" parent="." node_paths=PackedStringArray("fighters", "camera_rig") unique_id=137734513]
+[node name="HitFeedback" type="Node" parent="." unique_id=137734513 node_paths=PackedStringArray("fighters", "camera_rig")]
 script = ExtResource("8_hit_feedback")
 fighters = NodePath("..")
 camera_rig = NodePath("../CameraRig")
 
-[node name="CombatAnimator" type="Node" parent="." node_paths=PackedStringArray("fighters", "dice_overlay") unique_id=137734514]
+[node name="CombatAnimator" type="Node" parent="." unique_id=137734514 node_paths=PackedStringArray("fighters", "dice_overlay")]
 script = ExtResource("10_combat_animator")
 fighters = NodePath("..")
 dice_overlay = NodePath("../DiceLayer/DiceOverlay")
 
-[node name="DiceLayer" type="CanvasLayer" parent="."]
+[node name="DiceLayer" type="CanvasLayer" parent="." unique_id=131802417]
 layer = 2
 
-[node name="DiceOverlay" type="Control" parent="DiceLayer"]
+[node name="DiceOverlay" type="Control" parent="DiceLayer" unique_id=1235329623]
 visible = false
+layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -100,3 +108,7 @@ script = ExtResource("11_dice_overlay")
 dim = 0.42
 time_scale = 0.65
 hold_time = 0.5
+
+[node name="CombatCameraAnchor" type="Node3D" parent="." unique_id=2002732511 node_paths=PackedStringArray("fighters")]
+script = ExtResource("13_ldmp0")
+fighters = NodePath("..")

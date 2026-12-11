@@ -75,6 +75,14 @@ func toggle_preview() -> void:
 	preview_enabled = not preview_enabled
 
 
+func set_in_place_combat(active: bool) -> void:
+	combat_light.visible = not active
+	# A WorldEnvironment contributes even when its scene branch is hidden.
+	var arena_environment: Environment = null if active else _environment
+	if combat_environment.environment != arena_environment:
+		combat_environment.environment = arena_environment
+
+
 func _on_state_changed(state: int) -> void:
 	if state == GameManager.State.MAIN_MENU:
 		elapsed = 0.0
@@ -85,9 +93,12 @@ func _on_state_changed(state: int) -> void:
 
 func _apply_lighting() -> void:
 	var phase := elapsed / CYCLE_SECONDS
+	# mess with the phase to give a briefer daylight period
+	phase -= cos(phase * TAU) / TAU
 	var sun_height := sin(phase * TAU)
 	var daylight := 0.5 + 0.5 * sun_height
-	var color_position := phase * 4.0
+	# The warp runs phase from below 0 to below 1, so wrap it or the color snaps where the clock does
+	var color_position := fposmod(phase, 1.0) * 4.0
 	var color_index := mini(floori(color_position), 3)
 	var blend := smoothstep(0.0, 1.0, color_position - color_index)
 	var temperature: Color = LIGHT_COLORS[color_index].lerp(LIGHT_COLORS[color_index + 1], blend)

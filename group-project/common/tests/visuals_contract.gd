@@ -418,6 +418,32 @@ func _check_runtime_cycle() -> void:
 	var death_ok := await _wait_for_visual_finish(visuals, visuals.find(&"death", visuals.facing))
 	_expect(death_ok and visuals.state == &"death", "death one-shot remains in &'death' after finishing")
 
+	# A heal that lifts a downed fighter above 0 HP stands them back up, and a second knockdown lays them down again
+	hero.heal(4)
+	_expect(not hero.is_knocked_out() and visuals.state == &"idle",
+		"healing a downed fighter returns the visuals to &'idle', not the death pose (%s)" % visuals.state)
+	_expect(visuals.player.current_animation == visuals.find(&"idle", visuals.facing),
+		"and plays idle_%s" % visuals.facing)
+	hero.take_hit(999)
+	_expect(hero.is_knocked_out() and visuals.state == &"death", "knocking them down again plays death again")
+	# The same through a Regen status, which ticks at the end of a turn even for a fighter who is down
+	var regen := StatusEffectData.new()
+	regen.id = &"regen"
+	regen.hp_per_turn = 2
+	regen.duration_turns = 2
+	hero.apply_status(regen)
+	hero.tick_status_effects()
+	_expect(hero.data.hp == 2 and visuals.state == &"idle",
+		"a Regen tick on a downed fighter stands them up with their HP back (hp %d, %s)" % [hero.data.hp, visuals.state])
+	hero.tick_status_effects()
+	_expect(hero.data.hp == 4 and visuals.state == &"idle", "and they stay upright on the next tick")
+	# A knocked out fighter nothing heals stays down
+	hero.take_hit(999)
+	_expect(visuals.state == &"death", "a fighter knocked down once more lies there")
+	hero.status_effects.clear()
+	hero.tick_status_effects()
+	_expect(hero.is_knocked_out() and visuals.state == &"death", "and stays down while nothing heals them")
+
 	var base_packed := load(BASE_VISUAL_PATH) as PackedScene
 	var empty_visuals := base_packed.instantiate() as CharacterVisuals if base_packed != null else null
 	_expect(empty_visuals != null, "character_visuals.tscn instantiates for missing one-shot test")

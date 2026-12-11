@@ -1,8 +1,8 @@
-[gd_resource type="Resource" script_class="CharacterStats" format=3]
+[gd_resource type="Resource" script_class="CharacterStats" format=3 uid="uid://2v0dr1t1fhon"]
 
-[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_g2788"]
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_g2788"]
 [ext_resource type="Resource" path="res://combat/abilities/sword.tres" id="2_lcrkc"]
-[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="3_05b4g"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="3_05b4g"]
 
 [resource]
 script = ExtResource("3_05b4g")
@@ -13,3 +13,4 @@ dexterity = 1
 move_range = 3
 armor = 3
 abilities = Array[ExtResource("1_g2788")]([ExtResource("2_lcrkc")])
+form_anim_prefix = &"hero"

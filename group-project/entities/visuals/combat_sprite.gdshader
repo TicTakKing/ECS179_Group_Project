@@ -2,6 +2,7 @@ shader_type canvas_item;
 
 #include "res://common/shaders/dungeon_fog.gdshaderinc"
 #include "res://common/shaders/lighting.gdshaderinc"
+#include "res://common/shaders/wall_occlusion.gdshaderinc"
 
 global uniform float dungeon_sky_sun_height;
 global uniform vec3 dungeon_sky_sun_direction;
@@ -33,7 +34,12 @@ void vertex() {
 }
 
 void fragment() {
-	if (COLOR.a > 0.0) {
+	if (COLOR.a > 0.0 && wall_occluded(world_pos, view_dir)) {
+		vec4 hidden = wall_silhouette(COLOR.a);
+		// A hit behind a wall still flashes, so the player can see who took it
+		hidden.rgb = mix(hidden.rgb, flash_color.rgb, hit_flash);
+		COLOR = hidden;
+	} else if (COLOR.a > 0.0) {
 		vec3 linear_albedo = dungeon_fog_srgb_to_linear(COLOR.rgb);
 		vec3 right = (dot(world_right, world_right) > 0.0001) ? normalize(world_right) : vec3(1.0, 0.0, 0.0);
 		vec3 up = vec3(0.0, 1.0, 0.0);

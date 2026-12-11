@@ -12,6 +12,8 @@ enum State {
 	PAUSE,
 	GAME_OVER,
 	VICTORY,
+	## Last, since scenes store states as numbers (combat.tscn has active_state = 3)
+	LEVEL_UP,
 }
 
 ## Single source of truth: from_state -> allowed next states.
@@ -23,6 +25,7 @@ const TRANSITIONS: Dictionary = {
 		State.PAUSE,
 		State.VICTORY,
 		State.MAIN_MENU,
+		State.LEVEL_UP,
 	],
 	State.DIALOGUE: [State.EXPLORATION, State.COMBAT, State.PAUSE],
 	State.COMBAT: [
@@ -39,6 +42,7 @@ const TRANSITIONS: Dictionary = {
 	],
 	State.GAME_OVER: [State.COMBAT, State.MAIN_MENU],
 	State.VICTORY: [State.MAIN_MENU],
+	State.LEVEL_UP: [State.EXPLORATION],
 }
 
 var current_state: State = State.MAIN_MENU

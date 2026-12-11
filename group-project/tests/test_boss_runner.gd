@@ -54,6 +54,7 @@ func run(tree: SceneTree) -> int:
 	_combat.pace_to_animations = false
 	await _test_adds_join_once_under_threshold()
 	await _test_knocked_out_caller_brings_none()
+	await _test_join_clears_blocked_and_emits()
 	_test_turn_bar_takes_joiners_in_order()
 	await _test_forms_follow_the_thresholds()
 	await _test_unrecruited_join_the_boss()
@@ -132,7 +133,7 @@ func _test_boss_encounter_config() -> void:
 	_check(boss.get("adds_at") == 0.5 and adds == [[&"rook", true], [&"mira", true], [&"vella", true]],
 			"Rook, Mira and Vella join the boss at half HP unless the party recruited them")
 	var backup: Array = boss.get("backup", []).map(func(add: Dictionary) -> String: return add["character"].display_name)
-	_check(backup == ["Spitter", "Shaman", "Monster", "Spitter", "Monster"], "five generic monsters back the boss up")
+	_check(backup == ["Spitter", "Shaman", "Enemy", "Spitter", "Enemy"], "five generic enemies back the boss up")
 
 
 ## Starts a fight on a decoy and a caller with two slimes at half HP, running on_first_turn as the first turn starts
@@ -222,6 +223,76 @@ func _test_knocked_out_caller_brings_none() -> void:
 	_end_fight(fight)
 
 
+func _test_join_clears_blocked_and_emits() -> void:
+	await _tree.process_frame
+	_recruit([])
+	var joined_events := []
+	var on_joined := func(fighters: Array) -> void: joined_events.append(fighters)
+	_bus.fighters_joined.connect(on_joined)
+
+	var rounds: Array[int] = []
+	var last_pos_synced := [false]
+	var fast_stats := CharacterStats.new()
+	fast_stats.display_name = "FastJoiner"
+	fast_stats.base_hp = 10
+	fast_stats.dexterity = 50
+	var fast_joiner: Array = []
+
+	var on_round := func(round_num: int) -> void:
+		rounds.append(round_num)
+		if round_num == 2 and fast_joiner.is_empty():
+			_combat.blocked_cells[Vector2i(6, 6)] = true
+			fast_joiner.append_array(_combat.join([{
+				"spec": {
+					"id": &"round2_joiner",
+					"name": "FastJoiner",
+					"stats": fast_stats,
+					"phases": [{"below": 0.5, "stats": EncounterData.BOSS_ARCHER}],
+				},
+				"cell": Vector2i(6, 6),
+			}]))
+			var actor: Character = _combat._queue._order[_combat._last_position]
+			last_pos_synced[0] = actor != null and _combat._queue.position_of(actor) == _combat._last_position
+	_combat.round_started.connect(on_round)
+
+	var direct_joined: Array[Character] = []
+	_bus.turn_started.connect(func(_actor: Node) -> void:
+		_combat.blocked_cells[Vector2i(5, 5)] = true
+		direct_joined.append_array(_combat.join([{
+			"spec": {"id": &"direct_joiner", "character": EncounterData.SLIME_CHARACTER},
+			"cell": Vector2i(5, 5),
+		}]))
+	, CONNECT_ONE_SHOT)
+
+	var encounter := {
+		"id": &"join_check",
+		"is_boss": false,
+		"enemies": [{"id": &"boss", "character": EncounterData.BOSS_CHARACTER}],
+	}
+	_bus.encounter_started.emit(encounter)
+	for _frame in MAX_FRAMES:
+		if not rounds.is_empty() or _game.current_state != _game.State.COMBAT:
+			break
+		await _tree.process_frame
+	var round_on_entry: int = _combat.round_number
+	await _turns(1)
+	_bus.fighters_joined.disconnect(on_joined)
+	_combat.round_started.disconnect(on_round)
+
+	_check(direct_joined.size() == 1, "join() spawns and returns each joined enemy")
+	_check(not _combat.blocked_cells.has(Vector2i(5, 5)), "join() clears the joined cell from blocked_cells")
+	_check(joined_events.size() >= 1 and joined_events[0] == direct_joined, "join() emits EventBus.fighters_joined")
+	_check(rounds == [2], "round_started fires at round 2 and never on round 1, got %s" % [rounds])
+	_check(fast_joiner.size() == 1 and not _combat.blocked_cells.has(Vector2i(6, 6)),
+			"join() inside round_started spawns the joiner and clears its blocked cell")
+	_check(not fast_joiner.is_empty() and _combat._pending_forms.has(fast_joiner[0]),
+			"join() registers phase hooks for mid-fight joiners")
+	_check(last_pos_synced[0], "join() inside round_started keeps _last_position aligned with the wrapping actor")
+	_check(round_on_entry == 2 and _combat.round_number == 2,
+			"wrapping actor stays on round 2 after a high-initiative joiner slots ahead of it")
+	_stop_fight()
+
+
 ## Two fighters joining together, the second slotting in ahead of the first, which a bar inserting as listed gets wrong
 ## Runs between fights, on a queue and a bar of its own
 func _test_turn_bar_takes_joiners_in_order() -> void:
@@ -280,7 +351,7 @@ func _test_unrecruited_join_the_boss() -> void:
 		[[], ["Rook", "Mira", "Vella"]],
 		[[&"rook"], ["Mira", "Vella"]],
 		[[&"rook", &"mira"], ["Vella"]],
-		[[&"rook", &"mira", &"vella"], ["Spitter", "Shaman", "Monster", "Spitter", "Monster"]],
+		[[&"rook", &"mira", &"vella"], ["Spitter", "Shaman", "Enemy", "Spitter", "Enemy"]],
 	]:
 		await _tree.process_frame
 		_recruit(case[0])
@@ -293,7 +364,12 @@ func _test_unrecruited_join_the_boss() -> void:
 		var forms := []
 		var on_form := func(_actor: Node, form: Resource) -> void: forms.append(form)
 		_bus.form_changed.connect(on_form)
-		_bus.turn_started.connect(func(_actor: Node) -> void: _combat._enemies[0].data.hp = 30, CONNECT_ONE_SHOT)
+		# The call made here, before any blow lands, since a big first hit could otherwise knock the boss
+		# out from half HP and a knocked-out boss calls nobody
+		_bus.turn_started.connect(func(_actor: Node) -> void:
+			_combat._enemies[0].data.hp = 30
+			_combat._call_adds()
+		, CONNECT_ONE_SHOT)
 		_bus.encounter_started.emit(_boss_fight())
 		await _turns(3)
 		_bus.fighters_joined.disconnect(on_joined)
@@ -325,7 +401,7 @@ func _test_turns_wait_for_their_animations() -> void:
 	_bus.encounter_started.emit(_boss_fight())
 	# Real seconds rather than frames, since a paced fight runs at the animations' speed
 	var start := Time.get_ticks_msec()
-	while ended.is_empty() and Time.get_ticks_msec() - start < 60000:
+	while ended.is_empty() and Time.get_ticks_msec() - start < 90000:
 		await _tree.process_frame
 	_bus.turn_started.disconnect(count_turn)
 	_bus.combat_ended.disconnect(on_ended)

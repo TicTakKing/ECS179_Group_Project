@@ -16,6 +16,8 @@
 ##    freed actors; `PAUSE` preserves playback; `actor.queue_free()` mid-walk doesn't hang;
 ##    `undo_move()` cancels an active or queued move cleanly.
 ## 7) Player dice show the command's actual roll before impact and release input on pause or exit.
+## 8) A status an ability applies is on the target at once in the rules, but its name floats when the
+##    ability lands, one line above the damage number, including for an ability that moves no HP.
 ##
 ## Run from group-project root:
 ##     godot --headless --path . common/tests/combat_animator_contract.tscn
@@ -44,6 +46,8 @@ func _ready() -> void:
 	await _check_attack_then_move_and_chained_move_undo()
 	await _check_ability_anim_selection_and_hit_timing()
 	await _check_command_feedback_at_impact()
+	await _check_feat_side_damage_lands_with_the_hit()
+	await _check_status_pops_when_the_hit_lands()
 	await _check_player_roll_before_impact()
 	await _check_ability_interrupted_by_hurt_and_death()
 	await _check_stalled_attack()
@@ -110,6 +114,18 @@ func _teardown_harness(harness: Dictionary) -> void:
 	if is_instance_valid(fighters_root):
 		fighters_root.queue_free()
 	await get_tree().process_frame
+
+
+## Every piece of text a visible Label or RichTextLabel under node is showing, joined, so a test can say a pop-up has none
+func _visible_text_of(node: Node) -> String:
+	var found := ""
+	if node is Label and (node as Label).is_visible_in_tree():
+		found += (node as Label).text
+	elif node is RichTextLabel and (node as RichTextLabel).is_visible_in_tree():
+		found += (node as RichTextLabel).text
+	for child in node.get_children():
+		found += _visible_text_of(child)
+	return found
 
 
 func _wait_until(predicate: Callable, timeout_ms: int = 2500) -> bool:
@@ -462,6 +478,103 @@ func _check_command_feedback_at_impact() -> void:
 	await _teardown_harness(harness)
 
 
+## A feat's own damage (Splinter's splash) resolves with the shot in the rules, but its number and its hurt
+## reaction wait for the shot to land, alongside the main target's
+func _check_feat_side_damage_lands_with_the_hit() -> void:
+	print("-- a feat's side damage shows when the ability lands, not before")
+	var harness := _make_harness()
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var attacker := _make_actor(root, &"rook", "Rook", ARCHER_STATS, ARCHER_VISUAL, Vector2i.ZERO)
+	var target := _make_actor(root, &"hero", "Hero", FIGHTER_STATS, HERO_VISUAL, Vector2i(3, 0), false)
+	var beside := _make_actor(root, &"beside", "Beside", FIGHTER_STATS, HERO_VISUAL, Vector2i(3, 1), false)
+	var feedback := HitFeedback.new()
+	feedback.fighters = root
+	feedback.hitstop_enabled = false
+	root.add_child(feedback)
+	attacker.data.feats.append(load("res://combat/feats/splinter.tres"))
+	attacker.start_turn()
+	var everyone: Array[Character] = [attacker, target, beside]
+	var target_before := target.data.hp
+	var beside_before := beside.data.hp
+
+	AbilityCommandScript.new(attacker, target, load("res://combat/abilities/bow.tres"), null, everyone).execute()
+	var shot := target_before - target.data.hp
+	var splash := beside_before - beside.data.hp
+	_expect(shot > 0 and splash > 0, "the shot and its splash both resolve in the rules at once (%d and %d)" % [shot, splash])
+	_expect(target.ability_impact_hp_before == -1 and beside.ability_impact_hp_before == -1,
+		"and both presentation snapshots are closed afterwards")
+	_expect(feedback.floating_labels().is_empty(), "no number shows before the shot lands, the splash's included")
+	_expect(target.visuals.state == &"idle" and beside.visuals.state == &"idle", "and neither reacts before it lands")
+
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	var texts: Array[String] = []
+	for label in feedback.floating_labels():
+		texts.append(label.text)
+	texts.sort()
+	var expected: Array[String] = ["-%d" % shot, "-%d" % splash]
+	expected.sort()
+	_expect(texts == expected, "at impact both numbers show, each its own actual damage (%s)" % [texts])
+	_expect(target.visuals.state == &"hurt" and beside.visuals.state == &"hurt", "and both play their hurt reaction")
+	await _teardown_harness(harness)
+
+
+## A status resolves with the ability in the rules, but its name waits for the swing to land like a number does.
+## That holds for an ability that deals no damage at all (Hunter's Mark), which presents no HP change
+func _check_status_pops_when_the_hit_lands() -> void:
+	print("-- a status's name shows when the ability lands, not before")
+	var harness := _make_harness()
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var attacker := _make_actor(root, &"rook", "Rook", ARCHER_STATS, ARCHER_VISUAL, Vector2i.ZERO)
+	var target := _make_actor(root, &"hero", "Hero", FIGHTER_STATS, HERO_VISUAL, Vector2i(3, 0), false)
+	var feedback := HitFeedback.new()
+	feedback.fighters = root
+	feedback.hitstop_enabled = false
+	root.add_child(feedback)
+	var everyone: Array[Character] = [attacker, target]
+
+	# No damage: the status is the whole ability
+	var mark := load("res://combat/abilities/hunters_mark.tres") as AbilityData
+	var marked := mark.status
+	attacker.start_turn()
+	AbilityCommandScript.new(attacker, target, mark, null, everyone).execute()
+	_expect(target.has_status(marked.id), "the status is on the target at once in the rules")
+	_expect(feedback.floating_labels().is_empty(), "but no name floats before the cast lands")
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	var labels := feedback.floating_labels()
+	_expect(labels.size() == 1 and labels[0].text == marked.shown_name(),
+		"when it lands the name floats, though no HP moved (%d labels)" % labels.size())
+	if labels.size() == 1:
+		_expect(_rgb_approx(labels[0].self_modulate, marked.popup_color()), "in the status's colour")
+	feedback.clear_floating_labels()
+
+	# With damage: the name sits one line above the number
+	var slow := load("res://combat/status_effects/slow.tres") as StatusEffectData
+	var strike := load("res://combat/abilities/bow.tres").duplicate() as AbilityData
+	strike.status = slow
+	strike.status_chance = 100
+	attacker.start_turn()
+	var hp_before := target.data.hp
+	AbilityCommandScript.new(attacker, target, strike, null, everyone).execute()
+	var dealt := hp_before - target.data.hp
+	_expect(dealt > 0 and target.has_status(slow.id), "the shot hurts and slows in the rules (%d damage)" % dealt)
+	_expect(feedback.floating_labels().is_empty(), "and neither the number nor the name shows before it lands")
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	labels = feedback.floating_labels()
+	_expect(labels.size() == 2, "at impact the number and the name both show (%d labels)" % labels.size())
+	if labels.size() == 2:
+		var number := labels[0] if labels[0].text.begins_with("-") else labels[1]
+		var name_label := labels[1] if number == labels[0] else labels[0]
+		_expect(number.text == "-%d" % dealt and name_label.text == slow.shown_name(), "one is the damage and one is the status")
+		_expect(name_label.position.y < number.position.y, "and the status sits above the damage")
+	await _teardown_harness(harness)
+
+
+func _rgb_approx(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) < 0.01 and absf(a.g - b.g) < 0.01 and absf(a.b - b.b) < 0.01
+
+
 func _check_player_roll_before_impact() -> void:
 	print("-- player dice precede impact and release input on pause or combat end")
 	var harness := _make_harness()
@@ -492,6 +605,8 @@ func _check_player_roll_before_impact() -> void:
 	var command := AbilityCommandScript.new(attacker, target, SWORD)
 	command.execute()
 	_expect(overlay.visible and input.is_locked() and events.is_empty(), "the player roll opens before any impact")
+	_expect(overlay.get_node_or_null("RollCaption") == null and _visible_text_of(overlay) == "",
+		"the roll pop-up shows only the dice, with no caption text over them")
 	# The HUD can refocus the ability bar after the command spends the action.
 	hud_button.grab_focus()
 	await get_tree().process_frame
@@ -514,6 +629,8 @@ func _check_player_roll_before_impact() -> void:
 	_expect(not animator.is_playing(), "enemy rolls skip the dice cut-in")
 
 	EventBus.ability_rolled.emit(attacker, SWORD, command.roll)
+	_expect(overlay.get_node_or_null("RollCaption") == null and _visible_text_of(overlay) == "",
+		"later rolls carry no caption either")
 	EventBus.ability_used.emit(attacker, target, SWORD, 1)
 	EventBus.combat_ended.emit(false)
 	_expect(not animator.is_playing() and not overlay.visible and not input.is_locked(),
@@ -650,31 +767,50 @@ func _check_fighters_joined() -> void:
 
 
 func _check_boss_form_art() -> void:
-	print("-- boss forms replace the artwork on the same fighter")
+	print("-- boss forms change clips on the same artwork")
 	var harness := _make_harness()
 	var root := harness["root"] as Node3D
 	var def: CharacterDefinition = EncounterData.boss_stub().enemies[0]["character"]
 	var boss := _make_actor(root, def.id, def.display_name, def.stats, def.visual, Vector2i(1, 3), false)
 	var data := boss.data
 	boss.face(Vector2i.LEFT)
-	_expect(boss.visuals.scene_file_path.ends_with("/hero_visuals.tscn"), "fighter form starts in fighter art")
-	var phases: Array = EncounterData.boss_stub().enemies[0]["phases"]
-	var expected_art: Array[String] = ["archer_visuals.tscn", "mage_visuals.tscn", "healer_visuals.tscn"]
-	for i in phases.size():
-		var form: CharacterStats = phases[i]["stats"]
-		var previous := boss.visuals
+	var art := boss.visuals
+	_expect(art.scene_file_path.ends_with("/boss_visuals.tscn") and art.form == &"hero",
+		"the boss starts in its own art, wearing the fighter form")
+	var played := []
+	# The player also reports "" each time a clip ends, before the next one starts
+	var record := func(clip: String) -> void:
+		if not clip.is_empty():
+			played.append(clip.get_file())
+	art.player.current_animation_changed.connect(record)
+	art.reveal()
+	_expect(art.state == &"transform" and art.form == &"hero", "the fight opens with the boss revealing its fighter form")
+	await art.animation_finished
+	_expect(played.slice(0, 2) == ["boss_laugh", "boss_to_hero"] and art.state == &"idle"
+		and String(art.player.current_animation).contains("hero_idle"),
+		"the reveal laughs, transforms, then idles as the fighter (played %s)" % [played])
+	for phase: Dictionary in EncounterData.boss_stub().enemies[0]["phases"]:
+		var form: CharacterStats = phase["stats"]
 		boss.data.hp = floori(boss.data.max_hp * 0.5)
 		var expected_hp := ceili(float(boss.data.hp) / boss.data.max_hp * form.max_hp())
+		var previous_form := art.form
+		played.clear()
 		boss.take_form(form)
-		_expect(boss.visuals != previous and boss.visuals.scene_file_path.ends_with(expected_art[i]),
-			"%s uses its own artwork" % form.display_name)
-		_expect(not previous.is_inside_tree() and boss.visuals.is_inside_tree(),
-			"only the new form's art stays in the scene")
-		_expect(boss.visuals.state == &"idle" and boss.visuals.facing == &"left",
-			"the new form idles while preserving facing")
+		_expect(art.state == &"transform", "%s starts with a transformation" % form.display_name)
+		await art.animation_finished
+		var expected_clips := ["boss_reset_%s" % previous_form, "boss_laugh", "boss_to_%s" % form.form_anim_prefix]
+		_expect(played.slice(0, 3) == expected_clips,
+			"%s drops the old form, laughs, then transforms (played %s)" % [form.display_name, played])
+		_expect(boss.visuals == art and art.form == form.form_anim_prefix,
+			"%s changes clips on the same artwork" % form.display_name)
+		var wanted := String(art.find(&"idle", art.shown_facing()))
+		_expect(art.state == &"idle" and art.facing == &"left" and art.player.current_animation == wanted
+			and wanted.contains(String(form.form_anim_prefix)), "the new form idles while preserving facing")
 		_expect(boss.data == data and boss.data.hp == expected_hp and boss.cell == Vector2i(1, 3)
 			and not boss.is_player_side, "the boss keeps its identity, cell, side and HP share")
+	art.player.current_animation_changed.disconnect(record)
 	await _teardown_harness(harness)
+
 
 
 func _check_abort_on_end_leave_pause_and_undo() -> void:

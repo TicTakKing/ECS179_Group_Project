@@ -18,25 +18,27 @@ const LAYER_ATTACK := &"attack"
 const LAYER_PATH := &"path"
 const LAYER_HOVER := &"hover"
 const LAYER_ACTOR := &"actor"
+const LAYER_AREA := &"area"
 
 const PRIORITY_REACH := 0
 const PRIORITY_ATTACK := 10
 const PRIORITY_PATH := 20
+## Over the path, under the hovered cell itself
+const PRIORITY_AREA := 25
 const PRIORITY_HOVER := 30
 ## Over the hover layer: a hovered cell is where the player is thinking of going, and the
 ## answer to "who is acting" should not be painted over by a mouse that happens to rest on
 ## the actor's own cell.
 const PRIORITY_ACTOR := 40
 
-## Margin from each viewport edge (in artwork pixels) inside which the active fighter stays
-## without moving the camera, keeping ordinary fights calm and non-swimming.
-const SAFE_EDGE_PX: float = 32.0
 
 ## Move range: cool blue so reachable cells read clearly over dark stone and warm UI accents.
 const COLOR_REACH := Color(0.28, 0.58, 0.96, 0.30)
 ## Valid targets for the armed ability, including empty ground for area targets.
 const COLOR_ATTACK := Color(0.98, 0.37, 0.33, 0.55)
 const COLOR_HOVER_ATTACK := Color(1.0, 0.54, 0.46, 0.72)
+## Everyone an armed area would catch if it were aimed at the hovered cell
+const COLOR_AREA := Color(1.0, 0.62, 0.30, 0.40)
 ## Hovered path preview along the `Pathfinder` route.
 const COLOR_PATH := Color(0.37, 0.78, 0.52, 0.45)
 ## Hovered reachable cell: matches `UiDesign.ACCENT` so the destination stands out.
@@ -54,6 +56,8 @@ const COLOR_ACTOR := Color(0.98, 0.94, 0.84, 0.38)
 ## Parent of the spawned fighters. `CombatManager` parents each one to itself, so this is
 ## normally the combat root.
 @export var fighters: Node
+## The point the camera follows during a fight
+@export var anchor: CombatCameraAnchor
 ## `Main` binds the world's `CellCursor` to the input controller because it owns both. It
 ## knows nothing about this one, so this one is bound from here rather than by reaching into
 ## `Main` for a second special case.
@@ -74,15 +78,16 @@ var _displaced_camera: Camera3D = null
 var _hud: CombatHud = null
 var _reach: Dictionary[Vector2i, int] = {}
 var _hovered_cell: Variant = null
-var _active_actor: Node3D = null
-var _last_actor_pos: Vector3 = Vector3.ZERO
-var _has_actor_pos: bool = false
-var _last_actor_cell: Vector2i = Vector2i.ZERO
-var _has_actor_cell: bool = false
-var _state_driven_move: bool = false
-var _panning_for_actor: bool = false
 var _context_state: int = GameManager.State.EXPLORATION
+var _next_world_rig: CameraRig
+var _world_fight_rig: CameraRig
+var _exploration_zoom: float
+var _active_rig: CameraRig:
+	get:
+		return _world_fight_rig if _world_fight_rig != null else rig
+
 var _side_labels: Dictionary[Character, Label] = {}
+@onready var _hit_feedback := get_node_or_null(^"../HitFeedback") as HitFeedback
 
 
 func _ready() -> void:
@@ -99,6 +104,8 @@ func _ready() -> void:
 	if rig != null:
 		if input != null:
 			rig.bind_input(input)
+		if anchor != null and input != null:
+			anchor.bind_input(input)
 		if not rig.zoom_changed.is_connected(_on_rig_zoom_changed):
 			rig.zoom_changed.connect(_on_rig_zoom_changed)
 		rig.viewport_framing_changed.connect(_cover_the_view)
@@ -119,6 +126,8 @@ func _ready() -> void:
 	if EventBus.has_signal(&"ability_used"):
 		EventBus.connect(&"ability_used", _on_ability_used)
 	if GameManager.is_state(GameManager.State.COMBAT):
+		if _hit_feedback != null:
+			_hit_feedback.camera_rig = _active_rig
 		_take_the_view()
 		_frame_fight()
 		refresh_highlights()
@@ -140,25 +149,44 @@ func fighter_cells() -> Array[Vector2i]:
 	return cells
 
 
-## Fits `cells` on screen: the floor is grown around them and the camera centred on it.
+func _in_place() -> bool:
+	return fighters != null and "in_place" in fighters and fighters.in_place
+
+
+func _combat_grid() -> GridModel:
+	if _in_place():
+		return Pathfinder.get_grid()
+	return battlefield.model if battlefield != null else null
+
+
+## Fits `cells` on screen. Arena fights size their board around the fight.
 func frame_cells(cells: Array[Vector2i], with_cover := false) -> void:
-	if battlefield == null or rig == null:
+	if (not _in_place() and battlefield == null) or _active_rig == null:
 		push_warning("CombatView: no battlefield or camera rig to frame the fight with")
 		return
 	_framing = true
-	_panning_for_actor = false
 	var span := Battlefield.span_of(cells)
-	var fitted := rig.zoom_to_fit(span.size)
-	battlefield.take_board(cells, rig.visible_tiles(), with_cover)
+	var fitted := _active_rig.zoom_to_fit(span.size)
+	if _in_place():
+		var dungeon_grid := _combat_grid()
+		if cursor != null:
+			cursor.grid_override = dungeon_grid
+		var first_corner := IsoMetrics.cell_to_world(span.position)
+		var last_corner := IsoMetrics.cell_to_world(span.end - Vector2i.ONE)
+		_active_rig.focus = first_corner.lerp(last_corner, 0.5)
+	else:
+		battlefield.take_board(cells, _active_rig.visible_tiles(), with_cover)
+		_active_rig.focus = battlefield.center()
 	if overlay != null:
-		overlay.model = battlefield.model
-	rig.focus = battlefield.center()
+		overlay.model = _combat_grid()
 	_framing = false
 	if not fitted:
 		push_warning("CombatView: %s is wider than the %s the camera frames at min zoom"
-				% [span.size, rig.visible_tiles()])
-	print("[Combat] view | board %s | focus %v | zoom %.2f | fighters %d"
-			% [battlefield.model.rect, rig.focus, rig.zoom, cells.size()])
+				% [span.size, _active_rig.visible_tiles()])
+	var grid := _combat_grid()
+	if grid != null:
+		print("[Combat] view | grid %s | focus %v | zoom %.2f | fighters %d"
+				% [grid.rect, _active_rig.focus, _active_rig.zoom, cells.size()])
 
 
 ## Re-queries `CombatManager.reachable_cells()` and updates the floor highlight layers.
@@ -167,9 +195,8 @@ func frame_cells(cells: Array[Vector2i], with_cover := false) -> void:
 func refresh_highlights() -> void:
 	if overlay == null:
 		return
-	if (GameManager.is_state(GameManager.State.COMBAT) and battlefield != null
-			and overlay.model != battlefield.model):
-		overlay.model = battlefield.model
+	if GameManager.is_state(GameManager.State.COMBAT):
+		overlay.model = _combat_grid()
 	_refresh_turn_mark()
 	if not _is_player_turn():
 		_reach = {}
@@ -198,6 +225,7 @@ func _clear_decision_layers() -> void:
 	overlay.clear(LAYER_ATTACK)
 	overlay.clear(LAYER_PATH)
 	overlay.clear(LAYER_HOVER)
+	overlay.clear(LAYER_AREA)
 
 
 func _refresh_attack_layer() -> void:
@@ -221,6 +249,10 @@ func _refresh_attack_layer() -> void:
 	else:
 		for fighter: Character in fighters.targets_for(ability):
 			targets.append(fighter.cell)
+		if fighters.has_method(&"approach_targets_for"):
+			for fighter: Character in fighters.approach_targets_for(ability):
+				targets.append(fighter.cell)
+
 	overlay.show_cells(LAYER_ATTACK, targets, COLOR_ATTACK, PRIORITY_ATTACK)
 
 
@@ -265,9 +297,11 @@ func _refresh_hover_layers() -> void:
 	if not _is_player_turn() or _hovered_cell == null:
 		overlay.clear(LAYER_PATH)
 		overlay.clear(LAYER_HOVER)
+		overlay.clear(LAYER_AREA)
 		overlay.rebuild()
 		return
 	var hovered: Vector2i = _hovered_cell
+	overlay.clear(LAYER_AREA)
 	var armed: bool = _hud != null and _hud.armed_ability() != null
 	if not armed and _reach.has(hovered):
 		var actor := fighters.current_actor as Character
@@ -285,11 +319,35 @@ func _refresh_hover_layers() -> void:
 		var color := COLOR_HOVER_OTHER
 		if armed and overlay.layer_cells(LAYER_ATTACK).has(hovered):
 			color = COLOR_HOVER_ATTACK
+			_show_approach_path(_hud.armed_ability(), hovered)
+			var ability := _hud.armed_ability()
+			if ability.target == AbilityData.Target.CELL and ability.area_radius > 0:
+				# Only the floor the blast actually reaches, so a wall visibly stops it
+				var area: Array[Vector2i] = []
+				for cell in overlay.model.cells_in_area(hovered, ability.area_radius, ability.area_shape):
+					if Pathfinder.is_walkable(cell) and ability.area_reaches(hovered, cell, Pathfinder):
+						area.append(cell)
+				overlay.show_cells(LAYER_AREA, area, COLOR_AREA, PRIORITY_AREA)
 		overlay.show_cells(
 			LAYER_HOVER, [hovered] as Array[Vector2i], color, PRIORITY_HOVER
 		)
 	overlay.rebuild()
 
+## Draws the walk to where an armed melee attack on whoever stands on `cell` would be made from
+func _show_approach_path(ability: AbilityData, cell: Vector2i) -> void:
+	if not fighters.has_method(&"approach_targets_for"):
+		return
+	var actor := fighters.current_actor as Character
+	for target: Character in fighters.approach_targets_for(ability):
+		if target.cell != cell:
+			continue
+		var stand: Variant = fighters.approach_cell(ability, target)
+		if stand is Vector2i:
+			var path := Pathfinder.find_path(actor.cell, stand, _cells_of_others(actor))
+			if path.size() > 1:
+				path.remove_at(0)
+				overlay.show_cells(LAYER_PATH, path, COLOR_PATH, PRIORITY_PATH)
+		return
 
 func _is_player_turn() -> bool:
 	if not GameManager.is_state(GameManager.State.COMBAT):
@@ -308,12 +366,19 @@ func _cells_of_others(actor: Character) -> Dictionary[Vector2i, bool]:
 	var blocked: Dictionary[Vector2i, bool] = {}
 	if fighters == null:
 		return blocked
+	if "blocked_cells" in fighters:
+		blocked = fighters.blocked_cells.duplicate()
 	for child: Node in fighters.get_children():
 		if child is Character and child != actor and not child.is_queued_for_deletion():
 			var fighter := child as Character
 			if not fighter.is_knocked_out():
 				blocked[fighter.cell] = true
 	return blocked
+
+
+## The encounter payload is known before the COMBAT state event starts its view.
+func prepare_world_camera(world_rig: CameraRig) -> void:
+	_next_world_rig = world_rig
 
 
 func _on_state_changed(new_state: int) -> void:
@@ -326,19 +391,34 @@ func _on_state_changed(new_state: int) -> void:
 	# The next fight is a different fight, wherever this one left the camera.
 	_framed = false
 	if new_state == GameManager.State.COMBAT:
-		_take_the_view()
+		_world_fight_rig = _next_world_rig
+		_next_world_rig = null
+		if _hit_feedback != null:
+			_hit_feedback.camera_rig = _active_rig
+		if _world_fight_rig == null:
+			_take_the_view()
+		else:
+			_exploration_zoom = _world_fight_rig.zoom
+			_world_fight_rig.clear_follow()
 	else:
 		clear_highlights()
 		_clear_side_labels()
 		if overlay != null:
 			overlay.model = null
-		_hand_the_view_back()
+		if cursor != null:
+			cursor.grid_override = null
+		if _hit_feedback != null:
+			_hit_feedback.camera_rig = rig
+		if _world_fight_rig != null:
+			_world_fight_rig.zoom = _exploration_zoom
+			_world_fight_rig = null
+		else:
+			_hand_the_view_back()
 
 
-## The rig's camera. Found by name rather than asked for: `CameraRig` keeps its own reference
-## private, and a public accessor on it would be a change to a file this issue does not own.
+## The camera on the rig framing this fight.
 func camera() -> Camera3D:
-	return rig.get_node_or_null(^"Camera3D") as Camera3D if rig != null else null
+	return _active_rig.get_node_or_null(^"Camera3D") as Camera3D if _active_rig != null else null
 
 
 func _take_the_view() -> void:
@@ -363,43 +443,15 @@ func _on_turn_started(actor: Node) -> void:
 	_track_turn_actor(actor)
 	refresh_highlights()
 
-
 func _on_combat_state_changed() -> void:
 	_frame_fight()
-	if _has_active_actor_moved():
-		_state_driven_move = true
 	refresh_highlights()
 
 
-func _has_active_actor_moved() -> bool:
-	if _active_actor == null or not is_instance_valid(_active_actor) or rig == null:
-		return false
-	if _has_actor_pos and not rig.local_position_of(_active_actor).is_equal_approx(_last_actor_pos):
-		return true
-	if _active_actor is Character:
-		var actor := _active_actor as Character
-		if _has_actor_cell and actor.cell != _last_actor_cell:
-			return true
-		if _is_actor_tween_running(actor):
-			return true
-	return false
-
-
-static func _is_actor_tween_running(actor: Character) -> bool:
-	return actor._move_tween != null and actor._move_tween.is_valid() and actor._move_tween.is_running()
-
-
-func _has_pending_actor_move() -> bool:
-	if not (_active_actor is Character):
-		return false
-	var actor := _active_actor as Character
-	if not actor.position.is_equal_approx(IsoMetrics.cell_to_world(actor.cell)):
-		return true
-	return _is_actor_tween_running(actor)
-
-
 func _on_grid_ready(grid: GridModel) -> void:
-	if GameManager.is_state(GameManager.State.COMBAT) and battlefield != null and grid == battlefield.model:
+	if GameManager.is_state(GameManager.State.COMBAT) and grid == _combat_grid():
+		if cursor != null and _in_place():
+			cursor.grid_override = grid
 		if overlay != null:
 			overlay.model = grid
 		if _framed and _is_player_turn():
@@ -450,42 +502,11 @@ func _frame_fight() -> void:
 
 
 func _process(_delta: float) -> void:
-	if not _framed or not GameManager.is_state(GameManager.State.COMBAT) or rig == null:
-		_state_driven_move = false
+	if not _framed or not GameManager.is_state(GameManager.State.COMBAT) or _active_rig == null:
 		return
 	_update_side_labels()
-	if _active_actor == null or not is_instance_valid(_active_actor):
-		_active_actor = null
-		_has_actor_pos = false
-		_has_actor_cell = false
-		_state_driven_move = false
-		_panning_for_actor = false
-		return
-	var pos := rig.local_position_of(_active_actor)
-	var jump := pos.distance_to(_last_actor_pos) if _has_actor_pos else 0.0
-	_last_actor_pos = pos
-	_has_actor_pos = true
-	if _active_actor is Character:
-		_last_actor_cell = (_active_actor as Character).cell
-		_has_actor_cell = true
-	else:
-		_has_actor_cell = false
-	var external_teleport := (not _state_driven_move) and jump >= rig.teleport_distance
-	if jump > 0.0:
-		_state_driven_move = false
-	elif _state_driven_move and not _has_pending_actor_move():
-		_state_driven_move = false
-	if external_teleport:
-		if not _in_safe_view(pos) or _panning_for_actor or rig.is_panning():
-			if battlefield != null:
-				battlefield.ensure_covers(pos, rig.visible_tiles())
-			rig.focus = pos
-			_panning_for_actor = false
-		return
-	if not _in_safe_view(pos) or (_panning_for_actor and rig.is_panning() and jump > 0.0):
-		_pan_camera_to(pos)
-	elif not rig.is_panning():
-		_panning_for_actor = false
+	_cover_the_view()
+
 
 
 func _update_side_labels() -> void:
@@ -560,60 +581,33 @@ func _on_rig_yaw_turning(_to_steps: int) -> void:
 	_cover_the_view()
 
 
-## Grows the board to cover whatever the camera can now see from where it is.
+## Grows the board to cover whatever the camera can now see, and where it's heading
 func _cover_the_view() -> void:
-	if _framing or not _framed or not GameManager.is_state(GameManager.State.COMBAT):
+	if _framing or not _framed or _in_place() or not GameManager.is_state(GameManager.State.COMBAT):
 		return
-	if battlefield != null and rig != null:
-		var span := rig.swept_tiles() if rig.is_rotating() else rig.visible_tiles()
-		battlefield.ensure_covers(rig.focus, span)
+	if battlefield != null and _active_rig != null:
+		var span := _active_rig.swept_tiles() if _active_rig.is_rotating() else _active_rig.visible_tiles()
+		battlefield.ensure_covers(_active_rig.focus, span)
+		if anchor != null:
+			battlefield.ensure_covers(anchor.global_position + _active_rig.follow_offset, span)
 
 
+## Points the camera at the fight's weighted middle, which leans heavily on whoever is acting
+## Following again on every turn is what makes a turn change pan rather than snap: the anchor
+## can move a long way when the turn passes, and the rig would take that for a teleport
 func _track_turn_actor(actor: Node) -> void:
-	_state_driven_move = false
 	if not _framed or not GameManager.is_state(GameManager.State.COMBAT):
 		return
-	_active_actor = actor as Node3D
-	_panning_for_actor = false
-	_has_actor_pos = false
-	_has_actor_cell = false
-	if _active_actor == null or not is_instance_valid(_active_actor) or rig == null:
+	if anchor == null or _active_rig == null:
 		return
-	var pos := rig.local_position_of(_active_actor)
-	_last_actor_pos = pos
-	_has_actor_pos = true
-	if _active_actor is Character:
-		_last_actor_cell = (_active_actor as Character).cell
-		_has_actor_cell = true
-	if not _in_safe_view(pos):
-		_pan_camera_to(pos)
-
-
-func _pan_camera_to(world_pos: Vector3) -> void:
-	if rig == null:
-		return
-	if battlefield != null:
-		battlefield.ensure_covers(world_pos, rig.visible_tiles())
-	rig.pan_to(world_pos)
-	_panning_for_actor = true
+	anchor.actor = actor as Character
+	anchor.rig = _active_rig
+	anchor.refresh()
+	_active_rig.follow(anchor)
 
 
 func _reset_camera_tracking() -> void:
-	_active_actor = null
-	_has_actor_pos = false
-	_has_actor_cell = false
-	_state_driven_move = false
-	_panning_for_actor = false
-	if rig != null:
-		rig.clear_follow()
-
-
-func _in_safe_view(world_pos: Vector3) -> bool:
-	if rig == null:
-		return true
-	var vis := rig.screen_span()
-	var margin_cells: float = SAFE_EDGE_PX / (float(IsoMetrics.TILE_PX) * rig.zoom)
-	var half_x: float = maxf(vis.x * 0.5 - margin_cells, 0.5)
-	var half_z: float = maxf(vis.y * 0.5 - margin_cells, 0.5)
-	var delta := (world_pos - rig.focus).rotated(Vector3.UP, -rig.rotation.y)
-	return absf(delta.x) <= half_x and absf(delta.z) <= half_z
+	if anchor != null:
+		anchor.actor = null
+	if _active_rig != null:
+		_active_rig.clear_follow()

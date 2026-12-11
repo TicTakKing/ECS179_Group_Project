@@ -14,6 +14,10 @@ const ANIMATION_WAIT_CAP_SEC := 6.0
 const ADD_REACH := 3
 
 signal _player_turn_ended
+signal round_started(round_number: int)
+## Between two turns while both sides still stand, once any adds are in, so a check that adds fighters lands where adds do
+signal turn_finished
+signal manual_turn_exhausted
 
 ## For the combat UI's initiative bar icons (Macie: done / in progress / not started).
 enum TurnStatus { NOT_STARTED, IN_PROGRESS, DONE }
@@ -39,6 +43,7 @@ var _enemies: Array[Character] = []
 var _queue = TurnQueueScript.new()
 var _running: bool = false
 var _manual_turn_waiting := false
+var _manual_turn_used_all_budgets := false
 var _manual_mode_requested := false
 ## Bumped per battle so a stale loop from an aborted battle can't keep running.
 var _battle_id: int = 0
@@ -52,8 +57,12 @@ var _move_history: Array[Dictionary] = []
 var _pending_adds: Dictionary[Character, Dictionary] = {}
 ## Forms waiting on an enemy's HP, by that enemy: each a below (fraction of max HP) and stats to take, highest first
 var _pending_forms: Dictionary[Character, Array] = {}
+## XP an enemy is worth when its spec sets "xp" (an NPC turned hostile), in place of its sheet's xp_value
+var _xp_rewards: Dictionary[Character, int] = {}
 ## The party's own cells for an in-place fight, aligned with `PartyManager.members`. Empty otherwise.
 var _party_cells: Array[Vector2i] = []
+## Whether this fight includes the floor boss (promoted if a boss joins mid-fight).
+var _is_boss: bool = false
 
 
 func _ready() -> void:
@@ -65,6 +74,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		push_warning("CombatManager: battle already running")
 		return
 
+	_is_boss = bool(encounter_data.get("is_boss", false))
 	_adopt_placement(encounter_data)
 	PartyManager.take_snapshot()
 	_clear_fighters()
@@ -80,23 +90,27 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_manual_mode_requested = false
 	_battle_id += 1
 	var battle := _battle_id
-	var is_boss := bool(encounter_data.get("is_boss", false))
 	print(
 		"[Combat] start | party=%d enemies=%d boss=%s"
-		% [_party.size(), _enemies.size(), is_boss]
+		% [_party.size(), _enemies.size(), _is_boss]
 	)
+	# A shapeshifter opens the fight by laughing in its own body, then putting on its first form
+	_reveal_forms(_enemies)
+	await _forms_played(battle)
+	if not _running or battle != _battle_id:
+		return
 
 	while _running and battle == _battle_id:
 		if _living_count(_enemies) == 0:
-			_finish(true, is_boss)
+			_finish(true, _is_boss)
 			return
 		if _living_count(_party) == 0:
-			_finish(false, is_boss)
+			_finish(false, _is_boss)
 			return
 
 		var actor: Character = _queue.next_actor()
 		if actor == null:
-			_finish(false, is_boss)
+			_finish(false, _is_boss)
 			return
 
 		_track_round(actor)
@@ -104,10 +118,15 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			auto_play_party = false
 			_manual_mode_requested = false
 		current_actor = actor
+		_manual_turn_used_all_budgets = false
 		_move_history.clear()
 		actor.start_turn()
-		actor.tick_status_effects()
 		if not actor.is_knocked_out():
+			for feat in actor.feats():
+				feat.on_turn_start(actor, _all_combatants())
+		if actor.is_stunned() and not actor.is_knocked_out():
+			EventBus.turn_skipped.emit(actor)
+		elif not actor.is_knocked_out():
 			var manual_turn := actor.is_player_side and not auto_play_party
 			_manual_turn_waiting = manual_turn
 			EventBus.turn_started.emit(actor)
@@ -121,6 +140,8 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 				await _animations_played(battle)
 		if not _running or battle != _battle_id:
 			return
+		# After the turn, so a 1-turn Stun skips exactly one turn and Bless 3 covers 3 attacks
+		actor.tick_status_effects()
 		_done_this_round[actor] = true
 		current_actor = null
 		# The next turn waits for this one to finish playing, or its damage would show before the swings ahead of it
@@ -128,14 +149,45 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 		await _animations_played(battle)
 		if not _running or battle != _battle_id:
 			return
+		if _manual_turn_used_all_budgets:
+			manual_turn_exhausted.emit()
 		# Between turns, so adds never arrive in the middle of someone's move
 		_call_adds()
+		# Only while both sides stand, so the blow that ends a fight never pulls a new one into it
+		if _living_count(_enemies) > 0 and _living_count(_party) > 0:
+			turn_finished.emit()
 		# After the adds, which judge the threshold on the HP the blow left, before a new form's rounding moves it
 		_take_forms()
+		await _forms_played(battle)
+		if not _running or battle != _battle_id:
+			return
+
 		EventBus.combat_state_changed.emit()
 		# process_always=false: the timer freezes while the game is paused.
 		await get_tree().create_timer(TURN_DELAY_SEC, false).timeout
 
+## Holds the next turn until any shapeshifting has finished playing
+func _forms_played(battle: int) -> void:
+	if not pace_to_animations:
+		return
+	var waited := 0.0
+	while battle == _battle_id and waited < ANIMATION_WAIT_CAP_SEC and _enemies.any(_is_transforming):
+		await get_tree().process_frame
+		if not get_tree().paused:
+			waited += get_process_delta_time()
+
+## Has every shapeshifter among fighters show its first disguise going on
+func _reveal_forms(fighters: Array[Character]) -> void:
+	for fighter in fighters:
+		if is_instance_valid(fighter.visuals) \
+				and fighter.visuals.has_form(fighter.data.stats.form_anim_prefix):
+			fighter.visuals.reveal()
+
+
+# Untyped, since an enemy in the list may already have been freed
+func _is_transforming(fighter: Variant) -> bool:
+	return is_instance_valid(fighter) and is_instance_valid(fighter.visuals) \
+			and fighter.visuals.state == &"transform"
 
 ## Waits until the animator has shown everything queued, the cap and leaving the battle both ending the wait early
 func _animations_played(battle: int) -> void:
@@ -154,24 +206,22 @@ func _animations_played(battle: int) -> void:
 ## Player turn API (combat UI). Each returns false and spends nothing if the move/ability isn't allowed.
 ## Other living fighters block the route and the destination, the same rule AIPort uses.
 func move_current(cell: Vector2i) -> bool:
-	if not _is_player_turn():
+	if not has_manual_turn():
 		return false
 	var actor := current_actor
 	var before := {"cell": actor.cell, "moves_left": actor.moves_left}
 	if not _run_player_command(MoveCommandScript.new(actor, cell, _cells_of_others(actor))):
 		return false
-	if current_actor == actor and _is_player_turn():
-		# Only with nothing left, since walking a full move up to an enemy still leaves the attack
-		if actor.moves_left == 0 and not actor.has_action and not actor.has_bonus_action:
-			# Close manual input now. The turn loop drains the move animation before it advances.
-			end_turn()
-		else:
-			_move_history.append(before)
+	if current_actor == actor and has_manual_turn():
+		_move_history.append(before)
 	return true
 
 
 func use_ability(ability: AbilityData, target: Character) -> bool:
-	if not _run_player_command(AbilityCommandScript.new(current_actor, target, ability)):
+	# Everyone, so splash feats such as Splinter can find a neighbour. walk_and_use comes through here too
+	var command := AbilityCommandScript.new(current_actor, target, ability, null, _all_combatants())
+	command.blocked_cells = blocked_cells
+	if not _run_player_command(command):
 		return false
 	_move_history.clear()  # moves before an action are locked in
 	return true
@@ -180,7 +230,9 @@ func use_ability(ability: AbilityData, target: Character) -> bool:
 func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
 	if not can_target_cell(ability, cell):
 		return false
-	var command := AbilityCommandScript.new(current_actor, null, ability, cell, _candidates(ability))
+	# Everyone, so `affects` decides who an area catches, allies included
+	var command := AbilityCommandScript.new(current_actor, null, ability, cell, _all_combatants())
+	command.blocked_cells = blocked_cells
 	if not _run_player_command(command):
 		return false
 	_move_history.clear()
@@ -188,8 +240,12 @@ func use_ability_at(ability: AbilityData, cell: Vector2i) -> bool:
 
 
 func can_target_cell(ability: AbilityData, cell: Vector2i) -> bool:
-	return _is_player_turn() and ability != null and current_actor.can_pay(ability.cost) \
-		and current_actor.data.can_use(ability) and ability.can_aim_at_cell(current_actor.cell, cell, Pathfinder)
+	if not (has_manual_turn() and ability != null and current_actor.can_pay(ability.cost) \
+			and current_actor.data.can_use(ability) and ability.can_aim_at_cell(current_actor.cell, cell, Pathfinder)):
+		return false
+	# A teleport needs somewhere to land: no one standing, downed or bystanding there
+	return not ability.teleports or (not _cells_of_others(current_actor).has(cell) \
+			and not fighter_cells(true).has(cell))
 
 
 ## Puts the current fighter back where they were before their last move, refunding the steps.
@@ -205,7 +261,50 @@ func undo_move() -> bool:
 
 
 func can_undo_move() -> bool:
-	return _is_player_turn() and not _move_history.is_empty()
+	return has_manual_turn() and not _move_history.is_empty()
+
+## Where the current fighter would walk to use melee `ability` on `target`: the reachable cell
+## with the fewest steps that it reaches from. Null when it reaches already, or nowhere is close enough
+func approach_cell(ability: AbilityData, target: Character) -> Variant:
+	if not has_manual_turn() or ability == null or not ability.is_melee():
+		return null
+	if not is_instance_valid(target) or target.is_knocked_out() or not _candidates(ability).has(target):
+		return null
+	if not current_actor.can_pay(ability.cost) or not current_actor.data.can_use(ability):
+		return null
+	if ability.reaches(current_actor.cell, target.cell, Pathfinder):
+		return null
+	var reach := reachable_cells()
+	var best: Variant = null
+	for cell: Vector2i in reach:
+		if ability.reaches(cell, target.cell, Pathfinder) and (best == null or reach[cell] < reach[best]):
+			best = cell
+	return best
+
+
+## Who melee `ability` can't reach yet, but could after a walk this turn
+func approach_targets_for(ability: AbilityData) -> Array[Character]:
+	var out: Array[Character] = []
+	if current_actor == null or ability == null or not ability.is_melee():
+		return out
+	for target in _candidates(ability):
+		if approach_cell(ability, target) != null:
+			out.append(target)
+	return out
+
+
+## Uses `ability` on `target`, first walking into reach if it's a melee ability that can't reach yet
+## All or nothing: if the ability is refused after the walk, the walk is undone
+func walk_and_use(ability: AbilityData, target: Character) -> bool:
+	var stand: Variant = approach_cell(ability, target)
+	if stand == null:
+		return use_ability(ability, target)
+	if not move_current(stand):
+		return false
+	if use_ability(ability, target):
+		return true
+	undo_move()
+	return false
 
 
 # -- queries for the combat UI -------------------------------------------------------------
@@ -215,12 +314,20 @@ func turn_order() -> Array[Character]:
 	return _queue.order()
 
 
-## Every living fighter's cell, the party's first then the enemies', in spawn order. The
-## bodies of the knocked out are left out: nobody is standing there any more.
-func fighter_cells() -> Array[Vector2i]:
+## Cells of the living party fighters, the hero and allies
+func party_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for fighter in _party:
+		if is_instance_valid(fighter) and not fighter.is_knocked_out():
+			cells.append(fighter.cell)
+	return cells
+
+
+## Fighter cells in spawn order. Include knocked-out fighters when reserving spawn space.
+func fighter_cells(include_knocked_out: bool = false) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	for fighter in _all_combatants():
-		if is_instance_valid(fighter) and not fighter.is_knocked_out():
+		if is_instance_valid(fighter) and (include_knocked_out or not fighter.is_knocked_out()):
 			cells.append(fighter.cell)
 	return cells
 
@@ -279,7 +386,7 @@ func why_not(ability: AbilityData) -> String:
 				if ability.can_aim_at_cell(current_actor.cell, current_actor.cell + Vector2i(x, y), Pathfinder):
 					return ""
 		return "No cell in range"
-	if targets_for(ability).is_empty():
+	if targets_for(ability).is_empty() and approach_targets_for(ability).is_empty():
 		return "No target in range"
 	return ""
 
@@ -300,14 +407,16 @@ func _candidates(ability: AbilityData) -> Array[Character]:
 ## A fighter earlier in the order than the last one means the order wrapped: a new round.
 func _track_round(actor: Character) -> void:
 	var position: int = _queue.position_of(actor)
-	if position <= _last_position:
+	var wrapped := position <= _last_position
+	_last_position = position
+	if wrapped:
 		round_number += 1
 		_done_this_round.clear()
-	_last_position = position
+		round_started.emit(round_number)
 
 
 func end_turn() -> void:
-	if _is_player_turn():
+	if has_manual_turn():
 		_release_manual_turn()
 
 
@@ -332,22 +441,39 @@ func _release_manual_turn() -> void:
 		_player_turn_ended.emit()
 
 
-func _is_player_turn() -> bool:
+func has_manual_turn() -> bool:
 	return _running and _manual_turn_waiting and current_actor != null and not auto_play_party
 
 
 func _run_player_command(command) -> bool:
-	if not _is_player_turn() or not command.can_execute():
+	if not has_manual_turn() or not command.can_execute():
 		return false
+	var actor := current_actor
 	command.execute()
 	EventBus.combat_state_changed.emit()
 	if _living_count(_enemies) == 0:
 		end_turn()
+	elif current_actor == actor and has_manual_turn() and not _has_anything_left(actor):
+		# Close manual input now. The turn loop still drains the command's animation.
+		_manual_turn_used_all_budgets = true
+		end_turn()
+		EventBus.combat_state_changed.emit()
 	return true
 
 
+## Whether the current fighter could still do something: step to a cell, or use an ability now
+## An unspent action with nothing in reach counts as nothing left, so the turn ends without End Turn
+func _has_anything_left(actor: Character) -> bool:
+	if not reachable_cells().is_empty():
+		return true
+	for ability: AbilityData in actor.data.abilities:
+		if why_not(ability).is_empty():
+			return true
+	return false
+
+
 func _cells_of_others(actor: Character) -> Dictionary[Vector2i, bool]:
-	var cells: Dictionary[Vector2i, bool] = {}
+	var cells := blocked_cells.duplicate()
 	for fighter in _all_combatants():
 		if fighter != actor and is_instance_valid(fighter) and not fighter.is_knocked_out():
 			cells[fighter.cell] = true
@@ -358,6 +484,7 @@ func _on_state_changed(new_state: int) -> void:
 	# PAUSE keeps the fight alive; it resumes on unpause.
 	if new_state not in [GameManager.State.COMBAT, GameManager.State.PAUSE] and _running:
 		_running = false
+		_is_boss = false
 		_release_manual_turn()
 		_clear_fighters()
 
@@ -365,20 +492,30 @@ func _on_state_changed(new_state: int) -> void:
 func _take_turn(actor: Character) -> void:
 	var foes: Array[Character] = _enemies if actor.is_player_side else _party
 	var allies: Array[Character] = _party if actor.is_player_side else _enemies
-	AIPortScript.build_turn(actor, foes, allies).execute_all()
+	AIPortScript.build_turn(actor, foes, allies, blocked_cells).execute_all()
 
 
-func _finish(won: bool, was_boss: bool = false) -> void:
+func _finish(won: bool, was_boss: Variant = null) -> void:
+	var boss_fight := _is_boss if was_boss == null else bool(was_boss)
 	_running = false
-	print("[Combat] end | won=%s boss=%s" % [won, was_boss])
+	_is_boss = false
+	print("[Combat] end | won=%s boss=%s" % [won, boss_fight])
+	# Before _clear_fighters empties _enemies. Adds and mid-fight joiners count; the boss ends the run, so gives none
+	var earned := 0
+	if won and not boss_fight:
+		for enemy in _enemies:
+			if is_instance_valid(enemy) and enemy.is_knocked_out():
+				earned += _xp_rewards.get(enemy, enemy.data.stats.xp_value)
 	EventBus.combat_ended.emit(won)
 	_clear_fighters()
 	if won:
 		PartyManager.heal_party_after_combat()
-		if was_boss:
+		if boss_fight:
 			GameManager.declare_victory()
 		else:
 			GameManager.change_state(GameManager.State.EXPLORATION)
+			# After the state change, so the level-up picker opens over exploration
+			PartyManager.award_xp(earned)
 	else:
 		GameManager.declare_game_over()
 
@@ -433,17 +570,44 @@ func _spawn_enemies(encounter_data: Dictionary) -> void:
 	var col := 0
 	for spec in specs:
 		var actor := _spawn_enemy(spec, _enemy_cell(spec, col))
-		if spec.has("adds"):
-			_pending_adds[actor] = {
-				"at": float(spec.get("adds_at", 0.5)),
-				"enemies": spec["adds"],
-				"backup": spec.get("backup", []),
-			}
-		if spec.has("phases"):
-			var forms: Array = spec["phases"].duplicate()
-			forms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["below"] > b["below"])
-			_pending_forms[actor] = forms
+		_register_enemy_hooks(actor, spec)
 		col += 1
+
+
+func _register_enemy_hooks(actor: Character, spec: Dictionary) -> void:
+	if spec.has("adds"):
+		_pending_adds[actor] = {
+			"at": float(spec.get("adds_at", 0.5)),
+			"enemies": spec["adds"],
+			"backup": spec.get("backup", []),
+		}
+	if spec.has("phases"):
+		var forms: Array = spec["phases"].duplicate()
+		forms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["below"] > b["below"])
+		_pending_forms[actor] = forms
+
+
+## Spawns mid-fight enemies on their cells, slots them into the turn queue, and announces them.
+func join(specs_with_cells: Array) -> Array[Character]:
+	var joined: Array[Character] = []
+	for entry: Dictionary in specs_with_cells:
+		var spec: Dictionary = entry["spec"]
+		var cell: Vector2i = entry["cell"]
+		if bool(entry.get("is_boss", false)) or bool(spec.get("is_boss", false)):
+			_is_boss = true
+		blocked_cells.erase(cell)
+		var actor := _spawn_enemy(spec, cell)
+		_register_enemy_hooks(actor, spec)
+		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
+		# Positions after the slot shift by one, so the round tracker's last position moves with them
+		if _queue.add(actor) <= _last_position:
+			_last_position += 1
+		joined.append(actor)
+	if not joined.is_empty():
+		# Not awaited: this runs as a round starts, and the round reaches the joiner after it has played
+		_reveal_forms(joined)
+		EventBus.fighters_joined.emit(joined)
+	return joined
 
 
 func _spawn_enemy(spec: Dictionary, cell: Vector2i) -> Character:
@@ -451,6 +615,8 @@ func _spawn_enemy(spec: Dictionary, cell: Vector2i) -> Character:
 	add_child(actor)
 	actor.setup(_member_from_spec(spec), cell, false)
 	_enemies.append(actor)
+	if spec.has("xp"):
+		_xp_rewards[actor] = int(spec["xp"])
 	return actor
 
 
@@ -476,20 +642,17 @@ func _call_adds() -> void:
 		# With every NPC recruited, the boss calls generic backup instead, so a full party still has a fight
 		if left_behind == 0:
 			specs.append_array(call["backup"])
-		var joined: Array[Character] = []
+		var entries: Array = []
+		var taken := {}
 		for spec: Dictionary in specs:
-			var cell: Variant = _free_cell_near(caller.cell)
+			var cell: Variant = _free_cell_near(caller.cell, taken)
 			if cell == null:
 				break
-			var add := _spawn_enemy(spec, cell)
-			add.initiative = randi_range(1, 20) + add.data.stats.dexterity
-			# Positions after the slot shift by one, so the round tracker's last position moves with them
-			if _queue.add(add) <= _last_position:
-				_last_position += 1
-			joined.append(add)
+			taken[cell] = true
+			entries.append({"spec": spec, "cell": cell})
+		var joined := join(entries)
 		if not joined.is_empty():
 			print("[Combat] %s calls %d adds" % [caller.name, joined.size()])
-			EventBus.fighters_joined.emit(joined)
 
 
 ## Moves any enemy whose HP has dropped past a phase threshold into that phase's form, once per threshold
@@ -527,9 +690,9 @@ func _recruited(spec: Dictionary) -> bool:
 ## Nearest walkable cell to center that no fighter stands or lies on, within ADD_REACH steps, null if none
 ## `blocked_cells` counts as taken too, so an in-place fight never calls an add onto an NPC
 ## or onto a hostile that stayed out of it
-func _free_cell_near(center: Vector2i) -> Variant:
+func _free_cell_near(center: Vector2i, extra_taken: Dictionary = {}) -> Variant:
 	# Every fighter's cell, knocked out or not, since a downed body still lies where it fell
-	var taken := {}
+	var taken := extra_taken.duplicate()
 	for fighter in _all_combatants():
 		if is_instance_valid(fighter):
 			taken[fighter.cell] = true
@@ -581,3 +744,4 @@ func _clear_fighters() -> void:
 	_enemies.clear()
 	_pending_adds.clear()
 	_pending_forms.clear()
+	_xp_rewards.clear()

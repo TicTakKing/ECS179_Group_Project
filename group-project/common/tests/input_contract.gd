@@ -28,6 +28,7 @@ const DEV_ACTIONS: Dictionary[StringName, Key] = {
 	&"day_night_preview": KEY_F6,
 	&"zoom_out_unlock": KEY_F7,
 	&"party_autoplay_toggle": KEY_F8,
+	&"aggro_overlay_toggle": KEY_F9,
 }
 
 ## The d-pad belongs to the cell cursor and to menu stepping, and to nothing else. It was
@@ -334,6 +335,18 @@ func _check_controller() -> void:
 	)
 	actor.queue_free()
 
+	# Developer key: F9 emits aggro_overlay_toggle_requested even while input is locked.
+	var aggro_toggles: Array[bool] = []
+	controller.aggro_overlay_toggle_requested.connect(func() -> void: aggro_toggles.append(true))
+	controller.lock(&"test_dev_key")
+	_tap_camera_key(KEY_F9)
+	await get_tree().process_frame
+	_expect(
+		aggro_toggles.size() == 1,
+		"F9 emits aggro_overlay_toggle_requested even while locked"
+	)
+	controller.release(&"test_dev_key")
+
 	# Two holders that happen to pick the same reason must not unlock each other.
 	controller.lock(&"tween")
 	controller.lock(&"tween")
@@ -629,6 +642,8 @@ func _check_camera_routing() -> void:
 		click_cells.append(cell)
 	)
 	var screen_center := get_viewport().get_visible_rect().size * 0.5
+	# These clicks aim at the middle of the screen and must not start a walk, so put the hero there
+	rig.follow(main.get_node(^"World/Characters/Hero"), true)
 
 	_tap_action(&"camera_rotate_right")
 	await get_tree().process_frame
@@ -756,6 +771,8 @@ func _check_camera_rotation_while_walking(
 	_expect(await _await_yaw_landing(rig), "E rotation finishes before the walk ends")
 	_expect(controller.active_locks() == [UnitMover.LOCK_REASON, PartyFollow.LOCK_REASON],
 		"yaw releases only its own lock")
+	# Look at open floor away from the walk's destination, so the click is a redirect
+	rig.focus_on_cell(Vector2i(8, 7))
 	_click_screen(get_viewport().get_visible_rect().size * 0.5)
 	await get_tree().process_frame
 
@@ -768,11 +785,13 @@ func _check_camera_rotation_while_walking(
 	await get_tree().process_frame
 	_expect(rig.yaw_steps == 0 and rig.is_rotating(), "Q rotates again with only movement locks held")
 
-	var deadline := Time.get_ticks_msec() + 4000
+	var deadline := Time.get_ticks_msec() + 8000
 	while controller.active_locks().has(InputController.WALK_LOCK) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-	_expect(hero.cell == destination and controller.active_locks() == [PartyFollow.LOCK_REASON],
-		"the hero finishes the original walk and leaves the follower lock held")
+	var redirected: Vector2i = clicks[0] if not clicks.is_empty() else destination
+	_expect(redirected != destination and hero.cell == redirected
+			and controller.active_locks() == [PartyFollow.LOCK_REASON],
+		"the click mid-walk redirects the hero, and the follower lock stays held")
 	_tap_camera_key(KEY_E)
 	await get_tree().process_frame
 	_expect(rig.yaw_steps == 1 and rig.is_rotating(), "E rotates with only the follower lock held")

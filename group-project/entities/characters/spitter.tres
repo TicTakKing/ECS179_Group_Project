@@ -1,13 +1,12 @@
-[gd_resource type="Resource" script_class="CharacterDefinition" format=3]
+[gd_resource type="Resource" script_class="CharacterDefinition" format=3 uid="uid://dbcbxxme0lvs3"]
 
-[ext_resource type="Script" path="res://entities/character_definition.gd" id="1_def"]
+[ext_resource type="Script" uid="uid://cq50r685fehlp" path="res://entities/character_definition.gd" id="1_def"]
 [ext_resource type="Resource" path="res://entities/stats/spitter.tres" id="2_stats"]
-
-[ext_resource type="PackedScene" path="res://entities/visuals/archer_visuals.tscn" id="3_visual"]
+[ext_resource type="PackedScene" uid="uid://c75ap3wfvkupu" path="res://entities/visuals/r_enemy_visuals.tscn" id="3_kdv5v"]
 
 [resource]
 script = ExtResource("1_def")
 id = &"spitter"
 display_name = "Spitter"
+visual = ExtResource("3_kdv5v")
 stats = ExtResource("2_stats")
-visual = ExtResource("3_visual")

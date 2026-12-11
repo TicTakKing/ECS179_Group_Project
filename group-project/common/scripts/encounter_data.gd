@@ -145,6 +145,25 @@ static func pack(pack_id: StringName, characters: Array) -> EncounterData:
 		entries.append({"id": StringName("%s_%d" % [characters[i].id, i + 1]), "character": characters[i]})
 	return EncounterData.new(pack_id, entries, false)
 
+static func character_stub(id: StringName) -> EncounterData:
+	var character_definition : Variant
+	match id:
+		&"rook":
+			character_definition = ROOK_CHARACTER
+		&"mira":
+			character_definition = MIRA_CHARACTER
+		&"vella":
+			character_definition = VELLA_CHARACTER
+		_:
+			return null
+	return EncounterData.new(
+		id,
+		[{
+			"id": id,
+			"character": character_definition,
+			"xp": PartyManager.NPC_FIGHT_XP,
+		}]
+	)
 
 static func boss_stub() -> EncounterData:
 	return EncounterData.new(

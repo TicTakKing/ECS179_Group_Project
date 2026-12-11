@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="TacticianFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/tactician.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"tactician"
+display_name = "Tactician"
+description = "+1 move every turn."

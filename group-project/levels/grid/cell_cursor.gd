@@ -18,6 +18,8 @@ extends Node
 ## matches this `GameManager.State` value. Negative means active in any state.
 @export var active_state: int = -1
 
+## In-place combat uses the dungeon model without publishing an arena model.
+var grid_override: GridModel = null
 var _hovering: bool = false
 
 
@@ -42,6 +44,8 @@ func _on_state_changed(_new_state: int) -> void:
 
 
 func _grid() -> GridModel:
+	if grid_override != null:
+		return grid_override
 	return tile_controller.model if tile_controller != null else null
 
 

@@ -4,6 +4,10 @@ extends Control
 ## Draws at art resolution inside a SubViewport scaled by the largest whole number that fits, so motion stays on the pixel grid
 
 signal finished(total: int)
+## A die hits the table
+signal die_landed()
+## The modifier and total start to show, once every die has landed
+signal revealed(total: int)
 
 const ART_SIZE := Vector2i(272, 150)
 const MAX_PER_ROW := 4
@@ -306,6 +310,7 @@ func _land(die: _Die) -> void:
 	die.sprite.position = die.slot
 	die.sprite.rotation = 0.0
 	_landed_count += 1
+	die_landed.emit()
 	if not reduced_motion:
 		_shake_until = _time + 0.05
 		_spawn_dust(die.slot)
@@ -334,6 +339,7 @@ func _spawn_dust(slot: Vector2) -> void:
 
 
 func _reveal() -> void:
+	revealed.emit(_total)
 	var tween := _new_tween()
 	tween.tween_interval(0.12)
 	for part in _equation:

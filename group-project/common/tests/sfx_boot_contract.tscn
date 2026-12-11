@@ -1,0 +1,12 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://common/tests/sfx_boot_contract.gd" id="1_sfx_boot"]
+[ext_resource type="Script" path="res://combat/combat_animator.gd" id="2_animator"]
+
+[node name="SfxBootContract" type="Node"]
+script = ExtResource("1_sfx_boot")
+
+[node name="Button" type="Button" parent="."]
+
+[node name="CombatAnimator" type="Node" parent="."]
+script = ExtResource("2_animator")

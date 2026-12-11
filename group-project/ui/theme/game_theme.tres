@@ -1,91 +1,7 @@
-[gd_resource type="Theme" load_steps=13 format=3 uid="uid://cbu8n2qk0vt1y"]
+[gd_resource type="Theme" format=3 uid="uid://cbu8n2qk0vt1y"]
 
 [ext_resource type="Texture2D" uid="uid://ddcmyygamq7ig" path="res://ui/assets/combat_sheet.png" id="1_ui"]
-[ext_resource type="FontFile" uid="uid://cbn3coawwaotk" path="res://ui/assets/fonts/simplified_gothic.otf" id="2_font"]
-
-[sub_resource type="StyleBoxTexture" id="panel_frame"]
-content_margin_left = 8.0
-content_margin_top = 8.0
-content_margin_right = 8.0
-content_margin_bottom = 8.0
-texture = ExtResource("1_ui")
-texture_margin_left = 8.0
-texture_margin_top = 8.0
-texture_margin_right = 8.0
-texture_margin_bottom = 8.0
-region_rect = Rect2(32, 48, 48, 48)
-axis_stretch_horizontal = 1
-axis_stretch_vertical = 1
-
-[sub_resource type="StyleBoxTexture" id="tooltip_panel"]
-content_margin_left = 8.0
-content_margin_top = 8.0
-content_margin_right = 8.0
-content_margin_bottom = 8.0
-texture = ExtResource("1_ui")
-texture_margin_left = 8.0
-texture_margin_top = 8.0
-texture_margin_right = 8.0
-texture_margin_bottom = 8.0
-region_rect = Rect2(336, 48, 48, 48)
-axis_stretch_horizontal = 1
-axis_stretch_vertical = 1
-
-[sub_resource type="StyleBoxTexture" id="btn_normal"]
-content_margin_left = 6.0
-content_margin_top = 6.0
-content_margin_right = 6.0
-content_margin_bottom = 6.0
-texture = ExtResource("1_ui")
-texture_margin_left = 6.0
-texture_margin_top = 6.0
-texture_margin_right = 6.0
-texture_margin_bottom = 6.0
-region_rect = Rect2(144, 48, 48, 48)
-axis_stretch_horizontal = 1
-axis_stretch_vertical = 1
-
-[sub_resource type="StyleBoxTexture" id="btn_hover"]
-content_margin_left = 6.0
-content_margin_top = 6.0
-content_margin_right = 6.0
-content_margin_bottom = 6.0
-texture = ExtResource("1_ui")
-texture_margin_left = 6.0
-texture_margin_top = 6.0
-texture_margin_right = 6.0
-texture_margin_bottom = 6.0
-region_rect = Rect2(208, 48, 48, 48)
-axis_stretch_horizontal = 1
-axis_stretch_vertical = 1
-
-[sub_resource type="StyleBoxTexture" id="btn_focus"]
-content_margin_left = 6.0
-content_margin_top = 6.0
-content_margin_right = 6.0
-content_margin_bottom = 6.0
-texture = ExtResource("1_ui")
-texture_margin_left = 6.0
-texture_margin_top = 6.0
-texture_margin_right = 6.0
-texture_margin_bottom = 6.0
-region_rect = Rect2(208, 48, 48, 48)
-axis_stretch_horizontal = 1
-axis_stretch_vertical = 1
-
-[sub_resource type="StyleBoxTexture" id="btn_pressed"]
-content_margin_left = 6.0
-content_margin_top = 7.0
-content_margin_right = 6.0
-content_margin_bottom = 5.0
-texture = ExtResource("1_ui")
-texture_margin_left = 6.0
-texture_margin_top = 6.0
-texture_margin_right = 6.0
-texture_margin_bottom = 6.0
-region_rect = Rect2(272, 48, 48, 48)
-axis_stretch_horizontal = 1
-axis_stretch_vertical = 1
+[ext_resource type="FontFile" path="res://ui/assets/fonts/glyphstate_micro.tres" id="2_font"]
 
 [sub_resource type="StyleBoxTexture" id="btn_disabled"]
 content_margin_left = 6.0
@@ -97,12 +13,12 @@ texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
-region_rect = Rect2(144, 48, 48, 48)
-modulate_color = Color(0.55, 0.55, 0.62, 1)
 axis_stretch_horizontal = 1
 axis_stretch_vertical = 1
+region_rect = Rect2(144, 48, 48, 48)
+modulate_color = Color(0.55, 0.55, 0.62, 1)
 
-[sub_resource type="StyleBoxTexture" id="end_turn_normal"]
+[sub_resource type="StyleBoxTexture" id="btn_focus"]
 content_margin_left = 6.0
 content_margin_top = 6.0
 content_margin_right = 6.0
@@ -112,9 +28,51 @@ texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
-region_rect = Rect2(400, 48, 48, 32)
 axis_stretch_horizontal = 1
 axis_stretch_vertical = 1
+region_rect = Rect2(208, 48, 48, 48)
+
+[sub_resource type="StyleBoxTexture" id="btn_hover"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+texture = ExtResource("1_ui")
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+region_rect = Rect2(208, 48, 48, 48)
+
+[sub_resource type="StyleBoxTexture" id="btn_pressed"]
+content_margin_left = 6.0
+content_margin_top = 7.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+texture = ExtResource("1_ui")
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+region_rect = Rect2(272, 48, 48, 48)
+
+[sub_resource type="StyleBoxTexture" id="btn_normal"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+texture = ExtResource("1_ui")
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+region_rect = Rect2(144, 48, 48, 48)
 
 [sub_resource type="StyleBoxTexture" id="end_turn_hover"]
 content_margin_left = 6.0
@@ -126,9 +84,9 @@ texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
-region_rect = Rect2(464, 48, 48, 32)
 axis_stretch_horizontal = 1
 axis_stretch_vertical = 1
+region_rect = Rect2(464, 48, 48, 32)
 
 [sub_resource type="StyleBoxTexture" id="end_turn_pressed"]
 content_margin_left = 6.0
@@ -140,13 +98,55 @@ texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
-region_rect = Rect2(528, 48, 48, 32)
 axis_stretch_horizontal = 1
 axis_stretch_vertical = 1
+region_rect = Rect2(528, 48, 48, 32)
+
+[sub_resource type="StyleBoxTexture" id="end_turn_normal"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+texture = ExtResource("1_ui")
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+region_rect = Rect2(400, 48, 48, 32)
+
+[sub_resource type="StyleBoxTexture" id="panel_frame"]
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+texture = ExtResource("1_ui")
+texture_margin_left = 8.0
+texture_margin_top = 8.0
+texture_margin_right = 8.0
+texture_margin_bottom = 8.0
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+region_rect = Rect2(32, 48, 48, 48)
+
+[sub_resource type="StyleBoxTexture" id="tooltip_panel"]
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+texture = ExtResource("1_ui")
+texture_margin_left = 8.0
+texture_margin_top = 8.0
+texture_margin_right = 8.0
+texture_margin_bottom = 8.0
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+region_rect = Rect2(336, 48, 48, 48)
 
 [resource]
 default_font = ExtResource("2_font")
-default_font_size = 16
+default_font_size = 12
 Button/colors/font_color = Color(0.8039, 0.8392, 0.8941, 1)
 Button/colors/font_disabled_color = Color(0.3373, 0.3765, 0.4471, 1)
 Button/colors/font_focus_color = Color(0.8784, 0.698, 0.3529, 1)

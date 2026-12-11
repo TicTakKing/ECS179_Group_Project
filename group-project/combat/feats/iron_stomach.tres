@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="IronStomachFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/iron_stomach.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"iron_stomach"
+display_name = "Iron Stomach"
+description = "Health Potions heal 2 more and cure Poison."

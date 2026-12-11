@@ -5,7 +5,10 @@ extends Resource
 ## ACTION is the turn's normal attack, BONUS_ACTION its special, each usable once per turn
 enum Cost { ACTION, BONUS_ACTION, ACTION_AND_BONUS }
 enum Target { ENEMY, ALLY, SELF, CELL }
-enum Effect { DAMAGE, HEAL }
+## NONE rolls nothing and only applies its status, like Bless
+enum Effect { DAMAGE, HEAL, NONE }
+## Who an area catches, relative to whoever uses it
+enum Affects { ENEMIES, ALLIES, ALL }
 
 @export var id: StringName = &""
 @export var display_name: String = ""
@@ -24,10 +27,23 @@ enum Effect { DAMAGE, HEAL }
 @export var stat := CharacterStats.Stat.NONE
 ## Cells around the target also hit, 1 being the 3x3 square, 0 for the target alone
 @export var area_radius := 0
-## Hit chance in percent
-@export_range(0, 100) var accuracy := 100
+## Who an area catches. Fireball and other attacks stay on ENEMIES
+@export var affects := Affects.ENEMIES
+## The area's footprint around the aimed cell, out to area_radius
+@export var area_shape := GridModel.AreaShape.SQUARE
+## Percent chance each target gets the status
+@export_range(0, 100) var status_chance := 100
+## Removes every harmful status from the target, for Cleanse
+@export var cleanses := false
 ## Applied to the target on use, if set
 @export var status: StatusEffectData
+## Cells the target is shoved away from the user after the hit, for Gust of Wind. A shove stopped short
+## by a wall or another fighter hurts for PUSH_BLOCKED_DICE more
+@export var push_distance := 0
+## Moves the user to the aimed cell instead of aiming an effect at it, for Misty Step. The cell has to be empty
+@export var teleports := false
+
+const PUSH_BLOCKED_DICE := 6
 
 
 ## This ability's dice plus the user's modifier for its stat
@@ -54,3 +70,36 @@ func reaches(from: Vector2i, to: Vector2i, paths) -> bool:
 
 func can_aim_at_cell(from: Vector2i, to: Vector2i, paths) -> bool:
 	return target == Target.CELL and paths.is_walkable(to) and reaches(from, to, paths)
+
+
+## The one-cell step a push from `from` shoves `to` along: the longer axis, with x winning a tie
+func push_direction(from: Vector2i, to: Vector2i) -> Vector2i:
+	var d := to - from
+	if d == Vector2i.ZERO:
+		return Vector2i.ZERO
+	if absi(d.x) >= absi(d.y):
+		return Vector2i(signi(d.x), 0)
+	return Vector2i(0, signi(d.y))
+
+
+## Aimed at an enemy from right beside them, which the player can pick from further off and walk in for
+func is_melee() -> bool:
+	return target == Target.ENEMY and max_range <= 1
+
+
+## Whether an area aimed at center catches cell. The same footprint as GridModel.cells_in_area
+func area_covers(center: Vector2i, cell: Vector2i) -> bool:
+	var d := (cell - center).abs()
+	match area_shape:
+		GridModel.AreaShape.DIAMOND:
+			return d.x + d.y <= area_radius
+		GridModel.AreaShape.CROSS:
+			return (d.x == 0 or d.y == 0) and maxi(d.x, d.y) <= area_radius
+	return maxi(d.x, d.y) <= area_radius
+
+
+## Whether an area aimed at center reaches cell: inside the footprint, with no wall between them
+## Walls stop the spread the same way they stop a clear line, so a cross can't reach past one
+## paths is the Pathfinder autoload or a PathGrid, as in reaches()
+func area_reaches(center: Vector2i, cell: Vector2i, paths) -> bool:
+	return area_covers(center, cell) and (cell == center or paths.has_clear_line(center, cell))

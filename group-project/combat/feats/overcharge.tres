@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="OverchargeFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/overcharge.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+id = &"overcharge"
+display_name = "Overcharge"
+description = "A Zap that rolls a 10 arcs 1d10 to the nearest enemy within 3."

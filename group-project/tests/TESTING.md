@@ -11,14 +11,15 @@ When we add GUT / GdUnit / Godot test scripts, cover the cases below.
 ## Boot / autoloads
 
 - [ ] Project runs `res://common/scenes/main.tscn` without parse errors.
-- [ ] Autoloads exist and are non-null: `EventBus`, `GameManager`, `PartyManager`, `AudioManager`, `Pathfinder`.
+- [ ] Autoloads exist and are non-null: `EventBus`, `GameManager`, `PartyManager`, `AudioManager`, `SfxDirector`, `Pathfinder`.
 - [ ] The game boots into `MAIN_MENU` with one `"Hero"` in the party. Start enters `EXPLORATION`.
 - [ ] AudioManager crossfades BGM on `state_changed`; missing `res://audio/music/<key>.ogg` is skipped silently.
+- [x] Every ability makes a sound, every key `SfxDirector` plays has a file at `res://audio/sfx/<key>.wav`, and effects play on an `Sfx` bus that saves with the other volumes (`test_flow.gd`). The Effects slider sets that bus (`ui/tests/main_menu_contract.tscn`). Nodes the boot scene starts with (menu buttons, the walker, the fight's animator and dice) get their sounds too, which only shows when that scene is the one the game boots into: `godot --headless --path . common/tests/sfx_boot_contract.tscn`.
 - [ ] `GameManager.request_pause` sets `get_tree().paused` and emits `pause_toggled`.
 - [ ] `load_dungeon(DungeonData)` emits `dungeon_loaded`.
 - [ ] `start_boss_encounter()` sets `is_boss` and wins into `VICTORY`.
 - [x] `AbilityCommand`: range check, uses per dungeon, heals capped, failed condition spends nothing (`test_flow.gd`).
-- [x] Status effects tick once per turn and expire after `duration_turns` (`test_flow.gd`).
+- [x] Status effects count down at the end of their carrier's turn, so a 1-turn Stun skips exactly one turn and Bless 3 covers three of its hits, and expire after `duration_turns` (`test_flow.gd`). Their effects are in the section on abilities, XP and feats below.
 - [x] `InputController` gates intents by state. The old `can_explore_move` / `can_open_combat_menu` / `can_advance_dialogue` / `request_pause_if_allowed` helpers are gone; it now emits intent signals and exposes `context`, `lock(reason)` / `release(reason)`. Also verifies end-to-end `CameraRig` zoom (`camera_zoom_in` / `camera_zoom_out` clamping to `[ZOOM_MIN, ZOOM_MAX]`) and yaw rotation (`camera_rotate_left` / `camera_rotate_right` holding `CameraRig.LOCK_ROTATE` until `yaw_landed`), plus external `InputController` locks blocking camera zoom and rotation. Covered automatically by `common/tests/input_contract.tscn` — run `godot --headless --path . common/tests/input_contract.tscn`, which exits non-zero on failure.
 - [x] `Billboard` stands a character on his cell whatever padding his sheet wraps him in, steps a `SpriteFrames` at the timing the resource declares (including a frame held longer than its neighbours), stops one-shots (`attack_down`) on their last frame and emits `animation_finished` once, keeps all four archer idle facings (`idle_down`, `idle_left`, `idle_right`, `idle_up`) at the same 1.5s cycle duration, and starts looped idles at reproducible cell-hashed phases (`phase_from_cell`) while unphased billboards and one-shots start on frame 0. Covered automatically by `common/tests/billboard_contract.tscn` — run `godot --headless --path . common/tests/billboard_contract.tscn`, which exits non-zero on failure.
 - [x] The UI theme is the project's custom theme, agrees with the numbers in
@@ -457,6 +458,23 @@ just left, stepping through `UnitMover` so followers face and tween like any wal
   mid-walk, sets nobody off, during it or once back in exploration.
 - Covered automatically by `common/tests/party_follow_contract.tscn`, which exits non-zero on
   failure.
+
+## Testing abilities, XP and feats
+
+How to make them is in `combat/EDITOR_GUIDE.md`, and what exists is in `combat/abilities/README.md` and `combat/feats/README.md`. All of these run headless.
+
+- [x] Statuses read through the character: armor, damage, movement, Stun, HP over time. Reapplying refreshes to the longer duration, only `stacks` adds a copy, and Cleanse removes the harmful ones (`test_flow.gd`, `_test_status_effect_rules`).
+- [x] An area catches by its shape (square, diamond, cross) and by `affects` (enemies, allies, everyone), and a wall stops its spread (`test_flow.gd`, `_test_area_affects_and_shapes`, `_test_area_blocked_by_walls`).
+- [x] The area footprint is previewed on hover, cut off by walls, and cleared when the pointer leaves, the ability is cancelled or a single-target ability is armed (`common/tests/combat_view_contract.tscn`).
+- [x] Tooltips read their figures from the ability: shape, who an area catches, status and its chance, status-only abilities, Cleanse, and a learned ability's uses (`ui/tests/tooltip_contract.tscn`).
+- [x] The roll pop-up shows only the dice, with no caption text (`common/tests/combat_animator_contract.tscn`).
+- [x] XP: a won fight shares its enemies' XP, a level-up owes a pick, a recruit joins with a quarter of the lowest XP, a hostile NPC is worth far more, and a retry keeps XP, level and picks (`test_flow.gd`, `_test_xp_and_level_ups`; `test_rules.gd`).
+- [x] Level-up offers: the same run offers the same cards, `requires`, `requires_any` and `min_level` gate them, tags make a card likelier, and a taken ability or feat joins the member (`test_flow.gd`, `_test_level_up_offers`, `_test_level_up_requirements`).
+- [x] The level-up picker opens over exploration with three cards, one member at a time, closes when every pick is made, and shows a focus highlight only for the keyboard and pad (`test_flow.gd`, `_test_level_up_picker`). `LEVEL_UP` is the last game state and only leads back to exploration (`_test_level_up_state`).
+- [x] Every feat has a check of its numbers and its limits: Shatter, Momentum, Juggernaut, Splinter and Riposte (`_test_shatter`, `_test_feat_hooks`) and the other 19 (`_test_fighter_feats`, `_test_archer_feats`, `_test_healer_feats`, `_test_mage_feats`, `_test_any_class_feats`), all in `test_flow.gd`.
+- [x] A feat's side damage resolves with its shot but shows its number when the shot lands (`common/tests/combat_animator_contract.tscn`).
+- [x] A Stun's skipped turn floats "Stunned" over the fighter (`common/tests/hit_feedback_contract.tscn`).
+- [x] A downed fighter whose HP comes back, from a heal or a Regen tick, stands up again, and one nothing heals stays down (`common/tests/visuals_contract.tscn`).
 
 ## Testing encounters
 

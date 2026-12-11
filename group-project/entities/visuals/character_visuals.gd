@@ -31,6 +31,12 @@ var facing: StringName = &"down"
 ## The sheet row actually playing: `facing` turned through the camera.
 var _shown_facing: StringName = &"down"
 var _character: Character
+## Animation prefix specifically for shape changing boss
+var form: StringName = &""
+## Clips a transformation still has to play, front first. Played one by one from
+## `_on_player_finished` rather than through `AnimationPlayer.queue()`, which reports the
+## clip it left only after starting the next one.
+var _transform_clips: Array[StringName] = []
 
 var _last_hp: int = -1
 
@@ -64,13 +70,19 @@ func play(new_state: StringName, new_facing: StringName = facing) -> void:
 		return
 	var animation := player.get_animation(wanted)
 	_apply_sheet(animation)
+	_transform_clips.clear()
 	player.play(wanted)
 	_apply_cell_phase(animation)
 
 
 ## Turns to face a grid direction, keeping the current state.
 func face(direction: Vector2i) -> void:
-	play(state, FACING.get(direction, facing))
+	var new_facing: StringName = FACING.get(direction, facing)
+	# Transformation clips have a single row; the idle that follows picks this facing up.
+	if state == &"transform":
+		facing = new_facing
+		return
+	play(state, new_facing)
 
 
 ## The sheet row that shows `facing` through the camera drawing this character.
@@ -80,10 +92,10 @@ func shown_facing() -> StringName:
 
 
 func _process(_delta: float) -> void:
-	# A camera turn changes which row shows the same facing. Only looping poses follow it:
-	# a one-shot keeps the row it started in, because `play_and_wait` is waiting on that
-	# clip's name, and the idle it falls back to picks up the new row.
-	if state in ONE_SHOTS or state == &"death":
+	# A camera turn changes which row shows the same facing. Looping poses and the death pose
+	# follow it. Attack and hurt keep the row they started in, because `play_and_wait` is
+	# waiting on that clip's name, and the idle they fall back to picks up the new row.
+	if state in ONE_SHOTS:
 		return
 	var turned := shown_facing()
 	if turned == _shown_facing:
@@ -91,10 +103,16 @@ func _process(_delta: float) -> void:
 	var wanted := find(state, turned)
 	if wanted.is_empty():
 		return
-	var position_s := player.current_animation_position if player.is_playing() else 0.0
+	var playing := player.is_playing()
+	var position_s := player.current_animation_position if playing else 0.0
 	_shown_facing = turned
 	var animation := player.get_animation(wanted)
 	_apply_sheet(animation)
+	if state == &"death" and not playing:
+		# Already lying there: show the new row's last frame without replaying the fall.
+		player.assigned_animation = wanted
+		player.seek(animation.length, true, true)
+		return
 	player.play(wanted)
 	player.seek(fmod(position_s, maxf(animation.length, 0.001)), true)
 
@@ -115,6 +133,46 @@ func play_and_wait(new_state: StringName) -> void:
 ## Called by a method track in the designer's attack animations, on the impact frame.
 func emit_hit() -> void:
 	hit.emit()
+
+## Whether this scene holds its own clips for a form.
+func has_form(a_form: StringName) -> bool:
+	return is_node_ready() and not _resolve(StringName("%s_idle_down" % a_form)).is_empty()
+
+
+## Drops the current disguise, laughs in the mimic's own body, then takes the next one, idling
+## in it once done. With no current form (the start of a fight) it begins at the laugh.
+## A scene without `boss_laugh` still transforms, just without laughing.
+func change_form(new_form: StringName) -> void:
+	var had_form := not form.is_empty()
+	var leave := _resolve(StringName("boss_reset_%s" % form)) if had_form else &""
+	var laugh := _resolve(&"boss_laugh")
+	var enter := _resolve(StringName("boss_to_%s" % new_form))
+	form = new_form
+	# The next hp_changed is the new form's HP share, not a blow, so it must not play hurt.
+	_last_hp = -1
+	if enter.is_empty() or (had_form and leave.is_empty()):
+		play(&"idle")
+		return
+	var clips: Array[StringName] = []
+	for clip: StringName in [leave, laugh, enter]:
+		if not clip.is_empty():
+			clips.append(clip)
+	state = &"transform"
+	_transform_clips = clips
+	_play_next_transform_clip()
+
+
+func _play_next_transform_clip() -> void:
+	var clip: StringName = _transform_clips.pop_front()
+	_apply_sheet(player.get_animation(clip))
+	player.play(clip)
+
+
+## Opens a fight in the mimic's own body: it laughs, then puts on the form it is wearing.
+func reveal() -> void:
+	var wearing := form
+	form = &""
+	change_form(wearing)
 
 
 ## Called once by Character after it adds this scene as a child.
@@ -155,10 +213,18 @@ func _apply_sheet(anim: Animation) -> void:
 
 
 ## The full name the AnimationPlayer knows `<state>_<facing>` by: "idle_down" in the
-## default library, "archer_animations/idle_down" in a library loaded from a file. Empty
-## if no library has it.
+## default library, "archer_animations/idle_down" in a library loaded from a file. A
+## shapeshifter's `<form>_<state>_<facing>` clip wins. Empty if no library has either.
 func find(a_state: StringName, a_facing: StringName) -> StringName:
 	var bare := anim_name(a_state, a_facing)
+	if not form.is_empty():
+		var prefixed := _resolve(StringName("%s_%s" % [form, bare]))
+		if not prefixed.is_empty():
+			return prefixed
+	return _resolve(bare)
+
+
+func _resolve(bare: StringName) -> StringName:
 	if player.has_animation(bare):
 		return bare
 	for library in player.get_animation_library_list():
@@ -166,6 +232,7 @@ func find(a_state: StringName, a_facing: StringName) -> StringName:
 		if player.has_animation(full):
 			return full
 	return &""
+
 
 
 static func anim_name(a_state: StringName, a_facing: StringName) -> StringName:
@@ -176,9 +243,12 @@ func owner_name() -> String:
 	return String(get_parent().name) if get_parent() != null else String(name)
 
 
-## hp_changed also fires on setup and on heals, so only a drop counts. A drop to 0 is
-## left to knocked_out, which plays death instead.
+## hp_changed also fires on setup and on heals. A drop above 0 plays hurt, and a drop to 0 is
+## left to knocked_out, which plays death instead. A rise from the floor stands a downed fighter
+## back up: a heal, or a Regen that ticks after they went down, leaves them upright and not lying there
 func _on_hp_changed(current: int, _max_hp: int) -> void:
+	if state == &"death" and current > 0:
+		play(&"idle")
 	if _character.ability_impact_hp_before < 0 and _last_hp >= 0 and current < _last_hp and current > 0:
 		play(&"hurt")
 	_last_hp = current
@@ -193,8 +263,11 @@ func _on_ability_impact_presented(hp_delta: int, lethal: bool) -> void:
 	if hp_delta < 0:
 		play(&"death" if lethal else &"hurt")
 
-
 func _on_player_finished(anim: StringName) -> void:
-	if state in ONE_SHOTS:
+	# A transformation reports once, when its last clip ends.
+	if state == &"transform" and not _transform_clips.is_empty():
+		_play_next_transform_clip()
+		return
+	if state in ONE_SHOTS or state == &"transform":
 		play(&"idle")
 	animation_finished.emit(anim)

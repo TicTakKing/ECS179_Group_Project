@@ -16,7 +16,7 @@ const DEFAULT_COMBAT_RADIUS: float = 13.0
 const DEFAULT_COMBAT_ENERGY: float = 2.0
 const DEFAULT_MARCH_QUALITY: int = 2
 const DEFAULT_FOG_TORCH_BOOST: float = 0.25
-const MIN_TORCH_SPACING: float = 2.4
+const MIN_TORCH_SPACING: float = 5.0
 
 static var _active_grid: GridModel = null
 static var _occluder_tex: ImageTexture = null

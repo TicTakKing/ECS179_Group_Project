@@ -270,6 +270,45 @@ func _check_pause_menu() -> void:
 	get_viewport().push_input(confirm)
 	_expect(party_panel.open_slot() == 0, "keyboard or controller confirm opens the focused card")
 
+	# The picks row draws its text: a wrapping, clipping Label shorter than one line draws nothing
+	var picks_row: Label = party_panel._stat_labels[0][party_panel.PICKS_ROW]
+	_expect(picks_row.text == "No picks yet" and picks_row.get_visible_line_count() == 1,
+		"the picks row shows 'No picks yet' before any pick (%d lines visible)" % picks_row.get_visible_line_count())
+	var hero_picks := PartyManager.members[0].learned_abilities
+	hero_picks.append(load("res://combat/abilities/bless.tres"))
+	party_panel.refresh()
+	_expect(picks_row.text == "Bless" and picks_row.get_visible_line_count() == 1,
+		"the picks row shows a learned ability (%d lines visible)" % picks_row.get_visible_line_count())
+	hero_picks.resize(hero_picks.size() - 1)
+	party_panel.refresh()
+	# Every party class's STR/DEX/INT line fits its row whole, since the row clips
+	var stat_row: Label = party_panel._stat_labels[0][2]
+	for sheet in ["fighter", "archer", "healer", "mage"]:
+		var line := PartyPanel.stat_line(load("res://entities/stats/%s.tres" % sheet))
+		var width := party_panel.FONT.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, party_panel.FONT_SIZE).x
+		_expect(width <= stat_row.size.x, "the %s's stat line '%s' fits its row (%d of %d px)" % [sheet, line, width, stat_row.size.x])
+
+	# A long picks list grows the open card upward, and the title makes way for it
+	await get_tree().create_timer(0.3, true).timeout  # let the card finish sliding up
+	var title_top := title.get_global_rect().position.y
+	var hero := PartyManager.members[0]
+	var picks_before := hero.learned_abilities.size()
+	for ability_id in ["hunters_mark", "bless", "brace", "fleet", "frost_nova", "hex", "regenerate", "ray_of_frost"]:
+		hero.learned_abilities.append(load("res://combat/abilities/%s.tres" % ability_id))
+	party_panel.refresh()
+	var tall := party_panel._boxes[0]
+	_expect(tall.size.y > party_panel.BIG_LEFT.size.y, "a long picks list makes the open card taller")
+	_fits(tall, "PauseMenu tall party card")
+	_expect(is_equal_approx(tall.get_global_rect().end.y, party_panel.STRIP_Y), "the tall card's bottom stays on the name strip")
+	_expect(title.get_global_rect().position.y < title_top, "the title lifts to make room for a tall card")
+	_fits(title, "PauseMenu Title over a tall card")
+	_no_overlap(buttons, title, "PauseMenu/Buttons", "PauseMenu/Title over a tall card")
+	_no_overlap(title, tall, "PauseMenu/Title", "tall party card")
+	_no_overlap(buttons, tall, "PauseMenu/Buttons", "tall party card")
+	hero.learned_abilities.resize(picks_before)
+	party_panel.refresh()
+	_expect(is_equal_approx(title.get_global_rect().position.y, title_top), "the title drops back when the card does")
+
 	_expect(GameManager.resume_from_pause(), "resumes from PAUSE to EXPLORATION")
 	await get_tree().process_frame
 	_expect(GameManager.is_state(GameManager.State.EXPLORATION), "back in EXPLORATION after resume")
@@ -336,6 +375,16 @@ func _check_combat_hud() -> void:
 		not info.intersects(actions),
 		"the unit info panel and the ability bar do not overlap"
 	)
+	var actor := combat.current_actor as Character
+	actor.has_action = false
+	EventBus.combat_state_changed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var unavailable := hud.get_node("UnitInfo/Fields/UnavailableAction") as Label
+	_expect(unavailable.is_visible_in_tree(), "the action refusal is visible")
+	_fits_within(unavailable, hud.get_node("UnitInfo") as Control, "the short action refusal")
+	actor.has_action = true
+	EventBus.combat_state_changed.emit()
 	var reach: Dictionary[Vector2i, int] = combat.reachable_cells()
 	if not reach.is_empty():
 		var input := _main.get_node("InputController") as InputController

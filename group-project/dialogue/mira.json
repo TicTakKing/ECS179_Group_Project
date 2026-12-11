@@ -1,9 +1,324 @@
 {
   "start": [
-    {"say": "Careful where you step. The floor here remembers fire."},
-    {"ask": "I can lend you a spell or two. Ask the others nearby to join before you follow the gold trail into the first fight.", "choices": [
-      {"label": "Come with me", "do": "recruit"},
-      {"label": "Not now", "do": "leave"}
-    ]}
-  ]
+    {
+      "say": "Careful where you step. The floor here remembers fire."
+    },
+    {
+      "goto": "havent been here long"
+    }
+  ],
+  "yes i have": [
+    {
+      "ask": "Yes, I have.  I'm not new at all.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "i think you are"
+        },
+        {
+          "label": "Back",
+          "goto": "havent been here long"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "no i havent": [
+    {
+      "ask": "No, I haven't. How did you know?",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "courtesy"
+        },
+        {
+          "label": "Back",
+          "goto": "havent been here long"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "i think you are": [
+    {
+      "ask": "No, I think you are... Are you sure?",
+      "choices": [
+        {
+          "label": "Yes, I've been...",
+          "goto": "yes ive been"
+        },
+        {
+          "label": "No, I don't...",
+          "goto": "no i dont"
+        }
+      ]
+    }
+  ],
+  "yes ive been": [
+    {
+      "ask": "Yes, I've been here for a very long time.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "deceiving"
+        },
+        {
+          "label": "Back",
+          "goto": "i think you are"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "no i dont": [
+    {
+      "ask": "No, I don't think it's really been that long since I got here.  What gave it away?",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "courtesy"
+        },
+        {
+          "label": "Back",
+          "goto": "i think you are"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "id rather not": [
+    {
+      "ask": "I'd rather not.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "dont you care"
+        },
+        {
+          "label": "Back",
+          "goto": "on my own"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "safer together": [
+    {
+      "say": "I'd like that too.  We'll be safer together."
+    },
+    {
+      "do": "recruit"
+    }
+  ],
+  "dont you care": [
+    {
+      "ask": "Don't you care about surviving in here? I know I would feel more at ease with someone watching my back, and I'd rather you be a friend than a foe.",
+      "choices": [
+        {
+          "label": "Then I'll be...",
+          "goto": "be a friend"
+        },
+        {
+          "label": "I don't care...",
+          "goto": "dont care"
+        }
+      ]
+    }
+  ],
+  "be a friend": [
+    {
+      "ask": "Then I'll be a friend. We can watch each other's backs.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "Recruit"
+        },
+        {
+          "label": "Back",
+          "goto": "dont you care"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "dont care": [
+    {
+      "ask": "I don't care whether you think I'm a friend or foe.  I'm not working with you.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "why would you say that"
+        },
+        {
+          "label": "Back",
+          "goto": "dont you care"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "why would you say that": [
+    {
+      "say": "Why would you say that? I tried to put my trust in you."
+    },
+    {
+      "goto": "fight"
+    }
+  ],
+  "fight": [
+    {
+      "say": "I'm sorry, but I don't feel safe anymore..."
+    },
+    {
+      "do": "fight"
+    }
+  ],
+  "havent been here long": [
+    {
+      "ask": "You haven't been here long, have you?",
+      "choices": [
+        {
+          "label": "Yes, I have...",
+          "goto": "yes i have"
+        },
+        {
+          "label": "No, I haven't...",
+          "do": "leave",
+          "goto": "no i havent"
+        }
+      ]
+    }
+  ],
+  "on my own": [
+    {
+      "ask": "Look, I can fight on my own, but I see no reason why we shouldn't join forces.",
+      "choices": [
+        {
+          "label": "I'd like that.",
+          "goto": "id like that"
+        },
+        {
+          "label": "I'd rather not.",
+          "goto": "id rather not"
+        }
+      ]
+    }
+  ],
+  "deceiving": [
+    {
+      "say": "Then you must be deceiving me."
+    },
+    {
+      "goto": "fight"
+    }
+  ],
+  "courtesy": [
+    {
+      "say": "Others haven't given me the courtesy of having a conversation."
+    },
+    {
+      "goto": "on my own"
+    }
+  ],
+  "Recruit": [
+    {
+      "do": "recruit"
+    }
+  ],
+  "id like that": [
+    {
+      "ask": "I'd like that.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "safer together"
+        },
+        {
+          "label": "Back",
+          "goto": "on my own"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "_editor": {
+    "positions": {
+      "start": [
+        -580,
+        20
+      ],
+      "yes i have": [
+        -20,
+        780
+      ],
+      "no i havent": [
+        0,
+        1300
+      ],
+      "i think you are": [
+        680,
+        60
+      ],
+      "yes ive been": [
+        680,
+        780
+      ],
+      "no i dont": [
+        680,
+        1300
+      ],
+      "id rather not": [
+        1460,
+        1660
+      ],
+      "safer together": [
+        2200,
+        480
+      ],
+      "dont you care": [
+        2200,
+        880
+      ],
+      "be a friend": [
+        2220,
+        1500
+      ],
+      "dont care": [
+        2240,
+        2060
+      ],
+      "why would you say that": [
+        2940,
+        760
+      ],
+      "fight": [
+        2880,
+        120
+      ],
+      "havent been here long": [
+        -20,
+        0
+      ],
+      "on my own": [
+        1440,
+        640
+      ],
+      "deceiving": [
+        1460,
+        -60
+      ],
+      "courtesy": [
+        1480,
+        300
+      ],
+      "Recruit": [
+        3000,
+        1240
+      ],
+      "id like that": [
+        1460,
+        1180
+      ]
+    }
+  }
 }

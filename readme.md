@@ -1,11 +1,9 @@
-# Gogo #
+# Dungeon à Gogo #
 
 <!-- SCAFFOLD. Adopted from the course template:
      https://github.com/dr-jam/GameplayProgramming/blob/master/ProjectTemplate-README.md
      The two worked example claims are not copied here; read them at that link.
      Everything in bold or in a comment is a prompt to be replaced, not content. -->
-
-Gogo is the working title, named after the Godot character because the game uses Godot.
 
 ## Summary ##
 
@@ -161,12 +159,13 @@ flowchart TB
     subgraph world["World: levels/world.tscn"]
       TC["TileController<br/>owns the world GridModel"]
       GR["GridRenderer<br/>batched tiles with a shared surface atlas, torches and sky"]
+      WGO["GridOverlay<br/>F9 debug aggro and join range overlay"]
       DOORS["Doorways<br/>extruded pixel-art leaves beside walkable openings"]
       CR1["CameraRig<br/>45° ortho + zoom + yaw + bounds"]
       CU1["CellCursor<br/>gated on EXPLORATION"]
-      UM["UnitMover<br/>Estragon’s exploration walks after hero selection"]
-      PFW["PartyFollow<br/>followers trail Hero"]
-      WE["WorldEntities<br/>spawn placement, dialogue and line-of-sight encounters"]
+      UM["UnitMover<br/>bounded exploration walks after hero selection"]
+      PFW["PartyFollow<br/>followers trail Hero, close up via close_up_cells() for in-place fights, and reset after combat"]
+      WE["WorldEntities<br/>spawn placement, dialogue, line-of-sight encounters, alert marks and round joiners"]
       GUIDE["EncounterGuidance<br/>tutorial checklist, first-fight arrows and floor-exit marker"]
       DL["DungeonLoader / WFCProcessor<br/>generates floors and spaces optional recruits by walking distance"]
       CHS["Characters<br/>wall-clipped projected art with directional cast shadows"]
@@ -174,25 +173,25 @@ flowchart TB
     end
 
     subgraph fight["Combat: combat/combat.tscn"]
-      CM["CombatManager<br/>turns, budgets, animation pacing, win/lose"]
+      CM["CombatManager<br/>turns, budgets, round_started / join(), animation pacing, win/lose"]
       TQ["TurnQueue"]
       CQ["CommandQueue<br/>Move / Ability / Wait"]
       AIP["AIPort → ai_controller"]
-      BF["Battlefield<br/>owns terrain-only GridModel and wall cover"]
+      BF["Battlefield<br/>builds the arena grid and its wall cover"]
       CR2["CameraRig<br/>zoom + yaw + follow + bounds"]
-      CV["CombatView<br/>camera, movement and attack highlights, side labels"]
+      CV["CombatView<br/>frames fights and attaches highlights to the active grid"]
       CGR["GridRenderer<br/>battlefield tiles, torches, and a DungeonBackdrop child for sky past the board edge"]
       GO["GridOverlay"]
       CU2["CellCursor<br/>gated on COMBAT"]
-      HF["HitFeedback<br/>flash, hitstop, floating numbers"]
+      HF["HitFeedback<br/>flash, hitstop, strike shake, stronger defeat feedback, floating numbers"]
       CA["CombatAnimator<br/>queues fighter movement and attacks"]
       CVS["CharacterVisuals<br/>projected artwork lit by the same sun and torches as exploration, directional cast shadows, replaced at boss phases"]
-      DICE["DiceLayer / DiceOverlay<br/>shows the player roll before impact"]
+      DICE["DiceLayer / DiceOverlay<br/>shows the player roll and explains its total before impact"]
       CL["CombatLighting/SunLight<br/>single-split shadows"]
     end
 
     subgraph hudlayer["UI: CanvasLayer"]
-      HUD["CombatHud<br/>turn order, abilities, hover and dev-key autoplay"]
+      HUD["CombatHud<br/>turn order, abilities, targeting and turn-end notices, dev-key autoplay"]
       PH["PartyHud<br/>out-of-combat party list"]
       MEN["Menus<br/>main menu (with animated sky) / pause / game over / victory"]
       STATS["PauseMenu / PartyPanel<br/>live stats and selectable roster"]
@@ -203,28 +202,38 @@ flowchart TB
   end
 
   GM -->|"state_changed"| MAIN
-  MAIN -->|"shown in EXPLORATION"| world
+  MAIN -->|"shown in exploration and in-dungeon combat"| world
   MAIN -->|"shown in COMBAT"| fight
   MAIN -->|"binds cursor, mover, follow, rig, and menus"| IN
   MAIN -->|"follows Hero and refreshes bounds on world grid_ready"| CR1
+  MAIN -->|"prepare_world_camera() before an in-dungeon fight"| CV
   UM -->|"move_started / step_taken / move_finished / ally_yielded"| PFW
   CV -->|"binds combat cursor and rig"| IN
   EB -.->|"every system subscribes; nobody reaches across the tree"| scene
   EB -->|"transition_requested"| TR
   EB -->|"grid_ready / dialogue_finished / combat_ended"| WE
   TC -->|"installs fixed world door meshes with the grid"| DOORS
-  WE -->|"places recruits and encounter markers on grid cells"| CHS
+  WE -->|"places recruits and markers, swaps bodies during combat"| CHS
+  WE -->|"shows aggro_range and join_range in EXPLORATION"| WGO
+  MAIN -->|"begin_in_place_combat() and end_in_place_combat()"| WE
+  CM -->|"round_started"| MAIN
+  MAIN -->|"pull_round_joiners() on round 2+"| WE
+  MAIN -->|"join() mid-fight hostiles"| CM
   WE -->|"updates tutorial, first-fight trail and floor-exit guidance"| GUIDE
   WE -->|"Hero steps onto the marked floor exit"| DL
   CM -->|"waits until the animation queue drains"| CA
   CA -->|"plays and faces fighter animations"| CVS
+  HF -->|"strike shake during in-place combat"| CR1
+  HF -->|"strike shake during arena combat"| CR2
   CA -->|"presents ability_rolled before attack impact"| DICE
+  CM -->|"manual_turn_exhausted after command animation"| HUD
   DL -->|"load_dungeon(data) after validation"| GM
   DL -->|"generation_finished after the floor is installed"| MEN
   IN -->|"confirm_pressed on the title screen"| MEN
+  IN -->|"aggro_overlay_toggle_requested"| WE
   IN -->|"day_night_preview_requested"| DNC
   DNC -->|"updates sun angle and ambient light"| WL
-  DNC -->|"updates sun angle and ambient light"| CL
+  DNC -->|"updates arena light, disabled for in-dungeon combat"| CL
   DNC -->|"sky, sun and torch globals reach the combat sprite shader"| CVS
   DNC -->|"the DungeonBackdrop reads the same sky globals"| CGR
   MEN -->|"opens the first occupied stat card on pause"| STATS
@@ -248,30 +257,38 @@ flowchart TB
   CUR -->|"EventBus.cell_clicked(cell, info)"| WE["WorldEntities"]
   WE -->|"request_talk(npc_id)"| DR["DialogueRunner"]
   UM -->|"step_taken(unit, cell)"| WE
-  WE -->|"find_group() on a hero step"| AGGRO["AggroQuery"]
-  WE -->|"start_boss_encounter()"| GM["GameManager"]
-  WE -->|"encounter_started"| EB["EventBus"]
+  IN -->|"aggro_overlay_toggle_requested"| WE
+  WE -->|"shows aggro_range and join_range in EXPLORATION"| WGO["World GridOverlay"]
+  WE -->|"find_group() / find_joiners() for aggro and round joiners"| AGGRO["AggroQuery"]
+  WE -->|"close_up_cells() before in-place combat"| PFW2["PartyFollow"]
+  WE -->|"start_boss_encounter(payload)"| GM["GameManager"]
+  WE -->|"encounter_started with party, enemy and blocker cells"| EB["EventBus"]
   CUR -->|"EventBus.cell_hovered(cell, info)"| HUD
   CUR -->|"EventBus.cell_hovered(cell, info)"| CV["CombatView"]
   HUD -->|"move_current(cell)<br/>use_ability(ability, target) / use_ability_at(ability, cell)"| CM["CombatManager"]
   IN -->|"party_autoplay_toggle_requested"| HUD
   HUD -->|"request_party_autoplay()"| CM
   CM --> CQ["CommandQueue<br/>MoveCommand / AbilityCommand"]
-  CQ -->|"find_path, other fighters blocked"| PF["Pathfinder"]
-  CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics (combat grid is terrain-only)"]
-  CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, numbers"]
+  CQ -->|"find_path over the active grid, with fighter and blocker cells"| PF["Pathfinder"]
+  CQ -->|"sets cell"| CH["Character<br/>places via IsoMetrics"]
+  CH -->|"hp_changed (direct changes)"| HF["HitFeedback<br/>flash, hitstop, strike shake, numbers"]
   CQ -->|"fighter_moved(path)<br/>ability_rolled / ability_resolving<br/>ability_used / ability_area_used / ability_resolved"| EB
   CA -->|"emits on target at impact"| HIT["Character.ability_impact_presented"]
   HIT --> HF
   HIT --> CVS
   EB --> CA["CombatAnimator<br/>step tweens, attack anims"]
   CA -->|"play(walk / attack / idle), face()"| CVS["CharacterVisuals"]
-  CM -->|"turn_started<br/>combat_state_changed"| EB
+  CM -->|"turn_started<br/>combat_state_changed<br/>fighters_joined"| EB
+  CM -->|"manual_turn_exhausted"| HUD
+  CM -->|"round_started"| MAIN["Main"]
+  MAIN -->|"pull_round_joiners()"| WE
+  MAIN -->|"join()"| CM
   EB --> HUD
   EB --> CV
   HUD -->|"ability_armed_changed"| CV
   CV -->|"movement reach, legal attack targets, hover, turn mark"| GO["GridOverlay"]
-  CV -->|"follow, teleport snap, zoom-to-fit"| CR2["Combat CameraRig"]
+  CV -->|"follow, teleport snap, zoom-to-fit"| CR2["World or arena CameraRig"]
+  HF -->|"brief camera offset at a damaging ability impact, stronger on defeat"| CR2
   AIP["AIPort<br/>enemy turns"] --> CQ
 ```
 
@@ -280,7 +297,7 @@ flowchart TB
 ```
 group-project/
   common/scripts/autoloads/   the five globals above
-  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, Roll, ShaderLighting
+  common/scripts/             InputController, DialogueRunner, TransitionController, IsoMetrics, PathGrid, AggroQuery, EncounterData, Roll, ShaderLighting
   common/scripts/SHARED_INTERFACES.md   the contract between tracks (read before adding a signal)
   common/scenes/main.tscn     the scene that runs
   common/shaders/             tile, billboard (hit flash, derived normals), iso_mesh.tres, lighting.gdshaderinc,
@@ -307,7 +324,7 @@ One `Character` scene handles every character by loading a `CharacterDefinition`
 > stale diagram costs more than no diagram. If you rename a node, move a system between
 > branches, add or remove a signal on `EventBus`, or add/reorganize a folder or contract
 > suite, update the diagrams, the folder map, your contribution list, and the `Last checked`
-> commit/date below in the same commit. Last checked against `7f44198` and the changes in this commit on 2026-12-06.
+> commit/date below in the same commit. Last checked against `b9eb89b` and the changes in this commit on 2026-12-07.
 
 # External Code, Ideas, and Structure #
 
@@ -349,11 +366,56 @@ character art. The CraftPix licence files point to the publisher's terms at
   project. The font carries the same CraftPix licence line:
   [`fonts/LICENSE.txt`](group-project/ui/assets/fonts/LICENSE.txt)
 
+## External music
+
+One track per game state in [`group-project/audio/music/`](group-project/audio/music/),
+cut into seamless loops and levelled to the same loudness. Which section of which song each
+file is, and every license, is in
+[`audio/music/CREDITS.md`](group-project/audio/music/CREDITS.md).
+
+- Music by AdhesiveWombat (<https://soundcloud.com/adhesivewombat>): title screen ("Just a
+  Bit of Skyrim") and victory ("Kelp"). Free for non-commercial games with credit.
+- "Dark 8bit song" (exploration) by sauer2, CC0
+  (<https://opengameart.org/content/dark-8bit-song>).
+- "Mercury" (fights) and "BossMain" (boss) by SketchyLogic, from *NES Shooter Music*, CC0
+  (<https://opengameart.org/content/nes-shooter-music-5-tracks-3-jingles>).
+- "Game Over - Diamond Dust" by NBJDLukasAbsolute, CC0
+  (<https://opengameart.org/content/game-over-diamond-dust>).
+
+## External sound effects
+
+One short WAV per sound in [`group-project/audio/sfx/`](group-project/audio/sfx/). Which
+event plays each one, and which file in which pack it came from, is in
+[`audio/sfx/CREDITS.md`](group-project/audio/sfx/CREDITS.md). Every pack is CC0:
+
+- "RPG Sound Pack" by artisticdude (<https://opengameart.org/content/rpg-sound-pack>)
+- "80 CC0 RPG SFX" by rubberduck (<https://opengameart.org/content/80-cc0-rpg-sfx>)
+- "50 RPG sound effects" by Kenney (<https://opengameart.org/content/50-rpg-sound-effects>)
+- "Casino Audio" by Kenney (<https://kenney.nl/assets/casino-audio>)
+- "Battle Sound Effects" by ogrebane, used under its CC0 option
+  (<https://opengameart.org/content/battle-sound-effects>)
+- "Fantasy Sound Effects (Tinysized SFX)" by Vehicle
+  (<https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx>)
+- "Magic Spell SFX" by JaggedStone (<https://opengameart.org/content/magic-spell-sfx>)
+- "Ice spells" by bart (<https://opengameart.org/content/ice-spells>)
+- The level-up fanfare, from "The Essential Retro Video Game Sound Effects Collection [512
+  sounds]" by Juhani Junkala (<https://opengameart.org/content/512-sound-effects-8-bit-style>)
+
 ## Generative AI
 
-Parts of this project were written with an AI coding assistant. The submission guide asks
-that this be distinguished from work written by hand, so each claim should say what was
-figured out and what was generated and then reviewed.
+Work on this project was done with AI coding assistants. Every commit that had one carries
+a `Co-Authored-By` trailer naming it (`Claude Opus 5`, `Gemini CLI`, or `Codex`), so
+
+```
+git log --format='%h %s%n  %(trailers:key=Co-Authored-By,valueonly)'
+```
+
+is the per-commit record, and the trailer is absent on commits written without one.
+
+The course asks for disclosure inside the claim itself, so each claim below ends with a
+**My contribution and assistance** block: what was used, what the author had to work out,
+and what the author verified. Members who used an assistant outside their claims disclose
+it in their own section.
 
 # Team Member Contributions
 
@@ -374,6 +436,9 @@ Interface / UI design. The project-wide `Theme`, the combat HUD, and tooltips.
   `gui/theme/custom`, so every Control inherits it and nothing needs a `theme_override_*`
 - [`group-project/ui/hud/`](group-project/ui/hud/): turn order bar, unit panel, ability
   bar with uses pips and gamepad focus ring, hover step-cost/target readout, End turn
+- The combat HUD explains unavailable actions, hides the unit and turn-order panels while
+  aiming, and confirms when the player spends the last of their movement and actions. The
+  first dice roll explains the total. [Playtest follow-up](https://github.com/TicTakKing/ECS179_Group_Project/issues/213)
 - [`group-project/ui/tooltip/`](group-project/ui/tooltip/): tooltips composed from live
   data, re-composing while open
 - [`group-project/ui/party/`](group-project/ui/party/): out-of-combat party list driven by
@@ -389,7 +454,8 @@ Input handling, camera setup, character movement, graphics, and performance. See
 [`AGENTS.md`](AGENTS.md) for the area split.
 
 - [`group-project/common/scripts/input_controller.gd`](group-project/common/scripts/input_controller.gd):
-  mouse, keyboard, and gamepad intents, named locks, and d-pad cell cursor stepping
+  mouse, keyboard, and gamepad intents, named locks, dev-key signals (`F6`-`F9`), and d-pad
+  cell cursor stepping
 - [`group-project/levels/unit_mover.gd`](group-project/levels/unit_mover.gd): click a
   unit, click a cell, and it walks there
 - [`group-project/levels/camera_rig.gd`](group-project/levels/camera_rig.gd): orthographic
@@ -418,7 +484,9 @@ Input handling, camera setup, character movement, graphics, and performance. See
   animations during a combat step
 - [`group-project/combat/hit_feedback.gd`](group-project/combat/hit_feedback.gd) and
   [`group-project/common/shaders/billboard_sprite.gdshader`](group-project/common/shaders/billboard_sprite.gdshader):
-  hit flash, unscaled hitstop, and `IsoMetrics`-projected floating damage/heal numbers
+  hit flash, unscaled hitstop and strike shake, and `IsoMetrics`-projected floating damage/heal numbers.
+  A defeat adds a longer red flash on the defeated fighter and a stronger shake.
+  The shake restores the active camera's starting offset after the strike and when combat pauses or ends.
 - [`group-project/common/shaders/lighting.gdshaderinc`](group-project/common/shaders/lighting.gdshaderinc),
   [`group-project/common/shaders/tile.gdshader`](group-project/common/shaders/tile.gdshader),
   [`group-project/common/shaders/iso_mesh.gdshader`](group-project/common/shaders/iso_mesh.gdshader),
@@ -448,6 +516,11 @@ Input handling, camera setup, character movement, graphics, and performance. See
 - [`WorldEntities`](group-project/levels/world_entities.gd) places generated dungeon actors
   and connects world clicks and movement to dialogue and combat. Selecting Estragon unlocks
   tutorial movement. Players can talk to or recruit allies at their own pace.
+  Line-of-sight encounters close trailing allies up via `PartyFollow.close_up_cells()`, run
+  on the dungeon grid with its camera and lights, flash `"!"` alert marks over pulled or
+  round-2+ joining enemies (`CombatManager.round_started` / `join()`), and expose an `F9`
+  aggro/join range overlay on `World/GridOverlay`. On victory the party regroups at the
+  hero's last combat cell.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 
@@ -492,126 +565,367 @@ Input handling, camera setup, character movement, graphics, and performance. See
 
 ### Competency Claims
 
-#### Competency claim 1: Interaction Design (Mastered)
+#### Competency claim 1: Interaction Design (Mastery)
 
+I built the Combat HUD from Macie's blueprint and artwork. Blue cells show where the active fighter can move. Orange marks legal targets for the armed ability. Vijit's combat rules supply the information the HUD displays.
 
-I designed the Combat HUD (using Macie's blueprint and artwork). In play, it became apparent that it was really difficult to distinguish between enemies and friends. It was also difficult to visualize the range that you could move within, as well as what combatants were within range of your selected attack. My solution to both issues discovered through playtesting was to selectively illuminate valid squares, in different shades. Now movement illuminates blue, and attackable illuminates orange. This is a perfect example of Nielsen's visibility of system status. 
+The ability buttons show a name and use pips. Costs, range, and refusal text live in
+tooltips composed from the current actor and ability. That keeps long text out of the
+640x480 bar. Coen later extended the pip calculation for learned abilities.
+[Ability button](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/ui/hud/ability_button.gd#L50-L78).
 
-Tooltips were another design decision worth talking about. Presenting information in tooltips was chosen instead of having it part of the UI. This decision was made so that the UI remained cleaner, while still offering up all necessary information.
+I also added an in-engine checklist and sized it to its wrapped text after a launch showed the panel stretching off screen.
 
-The tutorial is also in engine, which keeps it seamless, this is better that a tutorial that just reads like documetation. The player originally was allowed to move from the start, but has since been restricted to completing the full intro tutorial before they can even move a step, which makes for a better gameplay experience.
-
-
-
-
-
-##### Evidence:
-
-Telling friends from enemies, the first thing play turned up:
-
-- [`27f4268`](https://github.com/TicTakKing/ECS179_Group_Project/commit/27f4268) makes combat targets and fighter sides readable
-- [`32d1dc0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/32d1dc0) marks Estragon as the player on the battlefield, since every ally read alike
-
-Illuminating the valid squares, in two shades:
-
-- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) tints the cells the active fighter can reach, the path a hover would walk, and the hovered cell itself, as named layers in one mesh
-- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) highlights legal attack targets when an ability is armed, read from the same checks that accept the command
-
-Tooltips instead of a busier panel:
-
-- [`550db11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/550db11) adds the combat HUD tooltips
-- [`4ece7c8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4ece7c8) wraps long refusal text and verifies the live ability tooltips
-- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f) moves the HUD onto `CombatManager`'s own APIs, so the panel never keeps a second copy of a rule
-
-The tutorial in engine, and the movement restriction:
-
-- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) holds walking until the opening recruitment is done
-- [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) reveals the route only after Estragon is selected and the party recruited
-- [`5cbb7fc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc) checks off each tutorial action with the existing UI icons as the player does it
-- [`0bbc0ab`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0bbc0ab) sizes the panel to its wrapped text after a launch showed it stretching off screen
-
-#### Competency claim 2: Engine Usage (Developed)
-Input needs to be distributed between a number of different readers, with a number of different contexts to be managed. instead of having every component that reads input track whether or not it should be active, while contending over locks on the different sources; a single InputContrller was used to broker signals. It takes the form of a pub sub architecture, where readers only get an input signal if it lies within their specific context. This allows all contextual switches to be centralized and avoids fighting over locks.
-
-
-I pushed hard for us to go with a 3d world with 2d assets. The original game was going to be a 2d dungeon crawler, but running a 3d world with 2d assets allowed us to take advantage of the engine's graphical capabilities that aren't possible in 2d. things like shadows, normals, and relighting
-
-There was a lot of debate over billboards vs sprite3d, both seemed like viable ways to represent a 2d asset in 3d space. The original character art was added using billboards, but we had to switch to Sprite3D in order to make use of animation trees. The result is significantly better because of the animation support.
+A Web playtest exposed two problems. A player could not tell the sides apart when fighters
+shared sprites, and a click on a visible enemy could return "Invalid target." I added
+side cues to the board and turn order, changed armed clicks to pick the visible fighter,
+and displayed more specific refusals. These are examples of Nielsen's visibility of system
+status and error recovery. Both problems came from watching someone play the Web build
+rather than from reading the code, and both issues record what the player did against what
+the screen told them. What the evidence shows is that those two failures are gone: it does
+not show that nothing replaced them, because I have not put a second unfamiliar player in
+front of the fixed build. [Side recognition](https://github.com/TicTakKing/ECS179_Group_Project/issues/130),
+[targeting refusal](https://github.com/TicTakKing/ECS179_Group_Project/issues/129).
 
 ##### Evidence
 
-One broker for input, rather than every reader deciding for itself:
+Fighter sides
 
-- [`61c4522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/61c4522) makes `InputController` the only thing that reads `Input`, publishes intent rather than actions, follows `GameManager` for context, and counts lock reasons so two holders of the same name cannot unlock each other
-- [`e51c806`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806) routes the gamepad cell cursor and menu intent through the same broker
+- [`27f4268`](https://github.com/TicTakKing/ECS179_Group_Project/commit/27f4268da3e420adde6979663692490edcac993c) makes combat targets and fighter sides readable
+- [`32d1dc0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/32d1dc09e88fd3f65f2b09b1b894acbd5f244bc0) marks Estragon as the player on the battlefield, since every ally read alike
 
-A 3D world drawn with 2D art, for the lighting it buys:
+Movement and targeting cues
 
-- [`291cf2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/291cf2e) adds shaped lighting, normals derived for the sprites, and raymarched torches
-- [`46bb22e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/46bb22e) fixes the shadow pass, where Godot runs `vertex()` with light matrices instead of camera matrices and detached every sprite's shadow from its feet
+- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056afbf04e531a10e8932afea9cff9846c36) tints the cells the active fighter can reach, the path a hover would walk, and the hovered cell itself, as named layers in one mesh
+- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425cca9a1c08c2102bd745d6f79ba54e75093) highlights legal attack targets when an ability is armed, read from the same checks that accept the command
 
-Representing a 2D asset in 3D space:
+Ability tooltips
 
-- [`41c177c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/41c177c) carries a frame's sheet region to the shader as a uniform, because binding an `AtlasTexture` to a `sampler2D` silently binds the whole sheet
-- [`d7f82a7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d7f82a7) treats a padded sheet as the character inside it, so feet land on the cell
-- [`5ed7306`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5ed7306) draws combat characters as projected 2D sprites instead of camera-facing billboards
-- [`7bc0e95`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7bc0e95) clips those sprites behind foreground walls
+- [`550db11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/550db116c0f458b7910d177de13ed5d16ac96298) adds the combat HUD tooltips
+- [`4ece7c8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4ece7c8e5ba5e0e500059cc80845d9e8d07e4669) wraps long refusal text and verifies the live ability tooltips
+- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f7d14110fb1a2a96179fc7607da8ac0cd2) moves the HUD onto `CombatManager`'s own APIs, so the panel never keeps a second copy of a rule
 
-#### Competency claim 3: Game Design Reasoning (Mastered)
-Balancing games is hard. This game is a turn based dungeon crawler with a recruitment mechaninc. We wanted to invenctivize player to explore the dungeon before fighting the boss, but we didn't want to burden them with the need to recruit every single potential party member in order to do so. A team member ran simulations of combat between Estragon and the Boss, and confirmed that Estragon loses every time alone, and wins every time with all party members, which means that players can choose to risk fighting the boss anywhere between those two points, but aren't guaranteed a win unless they recruit every potential party member, and then play well (at least as well as our test bench combat ai).
+Opening tutorial revisions
 
+- [`5cbb7fc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc2bd23debd0016809d14e736e7c04a68b2) checks off each tutorial action with the existing UI icons as the player does it
+- [`0bbc0ab`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0bbc0ab97dc49421607fe2dab7cbf7c7734ab03f) sizes the panel to its wrapped text after a launch showed it stretching off screen
 
+##### My contribution and assistance
+
+Macie's blueprint and artwork set the HUD's layout and look. Vijit's `CombatManager`
+supplies every number and refusal the panel displays, and Coen later extended the pip
+calculation. Godot's `Theme` and `Control` anchoring do the styling and the fitting. The
+commits above were written with an assistant: Codex on the side cues, the armed-target
+highlight, the tooltips and the tutorial checklist; Gemini on the refusal-text wrapping and
+the move onto `CombatManager`'s APIs; Claude on the movement overlay.
+
+What I had to work out was where information goes. Costs, range and refusal text do not fit
+on a 640x480 bar, so they live in a tooltip composed from the current actor and ability and
+recomposed while it is open. An armed click on a visible enemy resolves to that fighter
+instead of refusing, which is the change that closed #129. The HUD reads every rule from
+`CombatManager` rather than keeping a copy, which is why `6a7200f` exists.
+
+I verified it by running the Web build that produced #129 and #130, reproducing both from
+the reports, and stepping each change through `ui/tests/state_rig.tscn`, which hosts the
+real `main.tscn`. `theme_contract.tscn` is mine and fails if a Control needs a
+`theme_override_*` to look right.
+
+#### Competency claim 2: Engine Usage (Mastery)
+I put Godot input routing in an autoload. The previous stub exposed checks that
+each reader would have to call. With one broker, the state machine changes the context
+once and listeners get signals for their own controls. A rotation or step can acquire a
+named lock. Counts keep two callers with the same reason from releasing each other's lock.
+A key held through a rotation must be pressed again, since its world direction may have
+changed under the new yaw. This is the ownership decision behind the course's
+[Observer Pattern](https://github.com/dr-jam/GameplayProgramming/blob/master/ObserverPattern.md)
+example of sending an event to independent listeners.
+[Input locks and context](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/scripts/input_controller.gd#L150-L245)
+
+The atlas problem was visible on the first render. Each quad drew the full 48-frame idle
+sheet because the 3D sampler received the backing texture. I passed that texture and the
+normalized frame rectangle separately. The billboard also distinguishes padded frame
+dimensions from the body used for placement. Macie's art and the credited third-party
+sprite sheets supply frames. Godot's scene and shader code determine how to draw them.
+[Atlas binding](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/entities/billboard.gd#L315-L333)
+
+##### Evidence
+
+Input routing
+
+- [`61c4522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/61c45223970631ac996840f650702f3b7d21cc85) makes `InputController` the only thing that reads `Input`, publishes intent rather than actions, follows `GameManager` for context, and counts lock reasons so two holders of the same name cannot unlock each other
+- [`e51c806`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e51c806bec6fca7f4cbce748ba19d49011dca8fa) routes the gamepad cell cursor and menu intent through the same broker
+
+Lighting 2D art in a 3D world
+
+- [`291cf2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/291cf2ea1cfb7ab01c26cbc5217ad90452b5d3e6) adds shaped lighting, normals derived for the sprites, and raymarched torches
+- [`46bb22e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/46bb22e2fb24b7cf0e9cb751fb0ceca220fa0024) fixes the shadow pass, where Godot runs `vertex()` with light matrices instead of camera matrices and detached every sprite's shadow from its feet
+
+Sprite placement and rendering
+
+- [`41c177c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/41c177c663d166eaa9211c4bacb2929f510820a2) carries a frame's sheet region to the shader as a uniform, because binding an `AtlasTexture` to a `sampler2D` silently binds the whole sheet
+- [`d7f82a7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d7f82a7773a58c79bafc5668fcbb4ed56f02687f) treats a padded sheet as the character inside it, so feet land on the cell
+- [`5ed7306`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5ed7306233c520ee8ec1c1bb243ee34a11012ae5) draws combat characters as projected 2D sprites instead of camera-facing billboards
+- [`7bc0e95`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7bc0e95bdd0d01e45654c45847ab838fb4ab916c) clips those sprites behind foreground walls
+
+Camera targets change with the mode. In exploration the rig follows Estragon, refreshes
+its bounds when a dungeon loads, and returns to Estragon after combat. Rotation has a
+separate abort path that kills the tween and releases its lock. The architectural claim
+rests on input and rendering ownership. The camera code also shows how the rig handles
+that one interruption.
+[Yaw tween and abort](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/levels/camera_rig.gd#L288-L346), [exploration follow](https://github.com/TicTakKing/ECS179_Group_Project/commit/579a10250779232d3504fbbf9b85b33c07c15230).
+
+##### My contribution and assistance
+
+Godot supplies the autoload, signal and shader machinery, the sprite sheets are Macie's and
+the credited CraftPix set, and the `Billboard`/camera contracts were agreed with Vijit.
+Claude wrote the `InputController` rewrite, the shadow-pass fix and both atlas commits;
+Gemini wrote the gamepad routing and the lighting pass; Codex wrote the projected combat
+sprites and the wall clipping.
+
+Two diagnoses were mine and are the substance of this claim. Every quad drew all 48 idle
+frames because a `sampler2D` handed an `AtlasTexture` binds the backing sheet and discards
+the region, so the frame rectangle has to travel separately as a uniform. And the shadow
+pass ran `vertex()` with light matrices rather than camera matrices, which is why the iso
+stretch detached each sprite's shadow from its feet. I also chose the ownership model the
+broker implements: one reader of `Input`, intent published instead of actions, context
+taken from `GameManager`, and reference-counted lock reasons so two holders of the same
+name cannot release each other.
+
+I wrote `input_contract.gd` and `billboard_contract.gd` to hold those behaviors, and both
+fail against the pre-fix code. The lock counting is the case I checked by hand as well,
+since a rotation and a step can hold the same reason at once.
+
+#### Competency claim 3: Game Design Reasoning (Mastery)
+
+The game shipped two ways to make wall cover matter. I added a pillar and walkable
+routes around it on the separate combat board. I later built in-place encounters that
+carry the generated floor's blocked cells into combat. An arena lets us place one
+obstruction and control the approaches. In a dungeon fight, the route the player walked
+in becomes part of the decision, and a cramped corridor can make it harder to place the
+party and enemies. The placement code tries a fallback order before it falls back to the
+arena. Alex built the dungeon generator. Dominic wrote the ranged rule in
+`AbilityData.reaches()` with geometry supplied by `PathGrid`.
+[Prepared arena](https://github.com/TicTakKing/ECS179_Group_Project/commit/3fd0fd8bab3810adb3c4666096938450eafdd80c),
+[Encounter placement](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/levels/world_entities.gd#L961-L979), [Ranged rule](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/scripts/ability_data.gd#L67-L68).
+
+An archer with an obstructed shot can spend movement for a clear angle or keep that
+position and choose another action. With a clear line already in reach, the archer can
+shoot and save movement. This is the connection to Salen and Zimmerman's "Meaningful
+Play." The result of the tile choice needs to be legible, and it affects what the player
+can do with the rest of the turn. #133 records the blocked and clear cases I built
+against and checked. No playtest has recorded a player weighing that choice inside a
+generated corridor, so the cover half of this claim rests on constructed cases rather than
+on observed play. [Cover scenario](https://github.com/TicTakKing/ECS179_Group_Project/issues/133).
+
+The opening recruitment decision was a separate design problem.
+
+We wanted players to have a reason to explore and recruit before fighting the boss, while keeping a solo route available. In Dominic's early simulations, Estragon lost all 20 solo runs and the full party won all 20. Those were results for that build and test setup. Dominic later changed the boss's reinforcements.
+
+That spectrum only matters if the player ever meets the choice, and for most of the
+project they could not. The boss's reinforcement rule existed in the code while a normal
+run had no way to start a conversation at all, so nobody could act on it. Putting the NPCs
+on the map and starting conversations from exploration clicks (`cb2f03c`) is what made the
+decision reachable. My part of this design is how the player meets it: when the fight
+option is offered, what the game tells them about the cost, whether declining is
+recoverable, and whether they are allowed to walk away at all.
+
+I considered three ways to present it. Leave it unsignalled, which keeps the spectrum
+intact but makes the eventual loss unexplainable: a player who walks past all three and
+then loses to the boss has no way to connect the two. Signal it in the opening and let
+them proceed regardless. Or gate it, holding movement until all three are recruited. I
+wrote the principle down first, on [#153](https://github.com/TicTakKing/ECS179_Group_Project/issues/153):
+keep the fight route available for players who choose to go alone.
+
+Forty-one minutes later I shipped the opposite. `d8d587c` held movement until every NPC
+was recruited and hid their fight option while it held, which collapsed the spectrum this
+claim is about down to a single point. The one thing I kept was an escape hatch: a
+declined recruit stays on the map to talk to again, so the gate could not be failed
+permanently. Dominic found the real problem by playing a full run and wrote it up in
+[#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179): no normal run could
+leave anyone behind, so the boss never called the reinforcements it was designed around. I
+had optimised against the unexplainable loss and deleted the choice to get it, which is the
+more valuable of the two.
+
+In Salen and Zimmerman's terms I had made the opening discernible and left the consequence
+unintegrated: the checklist always told the player what to do next, and nothing told them
+what it would cost later. Dominic's revision kept the checklist and made each conversation count whether the player recruited, fought, or walked away. The checklist also tells the player that anyone left behind sides with the boss. His PR records the playthrough and the fix. [Recruitment revision](https://github.com/TicTakKing/ECS179_Group_Project/pull/179).
 
 ##### Evidence
 
 Making the choice reachable at all, which it was not before:
 
-- [`cb2f03c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/cb2f03c) spawns the NPCs on the map and starts conversations from exploration clicks. Until this, a normal run could not begin a conversation, so nobody ever met the decision
-- [`a5932ac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a5932ac) has the early adventurers suggest recruiting the others
-- [`242a4be`](https://github.com/TicTakKing/ECS179_Group_Project/commit/242a4be) puts the recruitment prompt in the opening objective and fades the guidance arrows by distance
+- [`cb2f03c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/cb2f03c3028e9eaf4552639dba97ba5d9a37e165) spawns the NPCs on the map and starts conversations from exploration clicks. Until this, a normal run could not begin a conversation, so nobody ever met the decision
+- [`a5932ac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a5932aca6b7378b57aa55f7d1b9d2bf258b46138) has the early adventurers suggest recruiting the others
+- [`242a4be`](https://github.com/TicTakKing/ECS179_Group_Project/commit/242a4be573775a0708faf6eedbb19799e438262b) puts the recruitment prompt in the opening objective and fades the guidance arrows by distance
 
-How much the game insists:
+The principle, and the commit that broke it:
 
-- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c) gates walking on the opening recruitment, and keeps a declined recruit on the map to talk to again
-- [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686fac) withholds the route to the first fight until the party is assembled
+- [#153](https://github.com/TicTakKing/ECS179_Group_Project/issues/153), 15:16 on 2026-12-06: keep the fight route available for players who choose to go alone
+- [`d8d587c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d8d587c0ada55d734a98250512279e6f50e719a5), 15:57 the same day, gates walking on the opening recruitment and hides the fight option while it holds. It does keep a declined recruit on the map to talk to again
+- [`0686fac`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0686facd34ea6b9c18bb7adcc03c07f95583ebae) withholds the route to the first fight until the party is assembled
+
+Where it was caught:
+
+- [#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179) is Dominic's full playthrough and his argument: the gate means no run can leave anyone behind, so the boss never meets the NPCs you did not take
 
 What the choice costs, measured by Dominic:
 
 - [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) records 20 simulated boss fights each way: a lone Estragon lost all 20, the full party won all 20
 - [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163) is the boss calling whoever you left behind, or five backups if you recruited everyone
 
-#### Competency claim 4: Interaction Loops (Developed)
-Combat is turn by turn based, based on the initiative level of the character. It cycles between each, and allows you to spend a pool of points taking actions, either moving, attacking, or taking potions. It continue until all of the characters on one side are eliminated, either the enemies, resulting in a win condition, or Estragon and Allies, the loss condition. The game has a number of overlays that show the player what tiles are eligible to move to, as well as whats eligible for attacks. As characters are eliminated the turns get tighter, until you're only playing with a couple characters and turns go by quickly. Movement range shrinks as points are spent, and eligible targets change as they go out of range.
+##### My contribution and assistance
 
-The initiative order, the action and movement pools, potions, and the win and loss
-conditions are Vijit's `CombatManager`. What follows is the cycle built on top of it: what
-the player is shown, when it updates, and what the game does back.
+Alex built the dungeon generator this reads, Dominic wrote the ranged rule in
+`AbilityData.reaches()` and ran the simulated boss fights behind #50, and `PathGrid` is
+his. Codex wrote all six commits above, including `d8d587c`.
 
-Showing which tiles are eligible:
+The design calls were mine: one pillar with walkable routes around it on the prepared
+board, carrying the generated floor's blocked cells into an in-place fight so the route the
+player walked in becomes part of the decision, and the order the placement code tries
+before it falls back to the arena. So was the gate, and it was wrong. I wrote the principle
+on #153 and shipped its opposite 41 minutes later; the assistant implemented what I asked
+and the contradiction was mine to catch. Dominic caught it by playing a full run.
 
-- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) draws the reachable cells, the route a hover would walk, and the hovered cell itself, as named layers merged into one mesh
-- [`433425c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/433425c) replaces the walk preview with legal attack targets once an ability is armed, read from the same check that accepts the command
+I checked the blocked and clear cases recorded in #133 against the built encounters, and
+the `F9` aggro-range overlay exists so I could see what the placement code had actually
+done on a generated floor rather than infer it.
 
-The ranges changing as the turn is spent:
+#### Competency claim 4: Interaction Loops (Mastery)
+Vijit's `CombatManager` owns initiative, action and movement budgets, and the win and loss conditions. My work covers the feedback between the player's command and the next decision.
 
-- [`f8da056`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8da056) re-queries the reach after every step, so the shrinking pool is on the board before the next decision. The contract pins it: 59 cells, 37 after one step, 59 again after an undo
-- [`dd92f7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dd92f7c) keeps those layers in step with the fight's own state through a pause and back
-- [`6108918`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6108918) ends the turn once the last movement point is spent
-
-Whose turn it is, as the roster thins:
-
-- [`4cbb4f2`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4cbb4f2) gives the turn order bar Macie's markers
-- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f) moves the bar and the ability bar onto `CombatManager`'s own APIs, so neither keeps a second copy of the turn order or of what a fighter can still afford
-- [`6d0ce57`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6d0ce57) wraps the ability bar so a third ability does not push the panel off screen
+I replayed the command's path one cell at a time. The tween changes the node's rendered position
+while the combat rules retain the destination cell already committed by the command.
+The animation initially had to handle a move and a strike arriving in the same frame.
+Sequencing them makes the walk finish before the swing and gives the impact a specific
+beat. That is the feedback I use from the course's
+[Juice reading](https://github.com/dr-jam/GameplayProgramming/blob/master/Juice.md).
+When the next turn starts, the combat view frames and tracks that actor. The loop was
+measured rather than assumed: Dominic's counter found 5 of 6 boss-fight turns beginning
+while earlier animations were still playing, which is the failure case for this claim,
+since feedback that arrives after the next decision is not feedback. His
+[#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) holds each turn until
+its animation queue drains and `test_boss` keeps that count at zero. Dominic's playthrough
+also establishes the premature turn-end failure and credits him with its fix. I have no
+recorded observation of a player deliberately splitting movement around an attack, so that
+case rests on my own play. [Playthrough](https://github.com/TicTakKing/ECS179_Group_Project/pull/179).
+[Path playback](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/combat/combat_animator.gd#L405-L447), [Turn handoff](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/combat/combat_view.gd#L441-L448).
 
 Taking an action, and the response:
 
-- [`9ab791b`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9ab791b) shows the actual roll before the hit lands
-- [`2c1c778`](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c778) adds the hit flash, hitstop and floating numbers
-- [`8868c91`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8868c91) scales those numbers and their float distance with camera zoom
-- [`4036e70`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4036e70) queues the walk and the swing so a move and an attack in one resolution stop drawing on top of each other
-- [`4b5b3d6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4b5b3d6) stops a potion picking an attack animation, which had the hero turn and swing at the ally being healed
-- [`71625c1`](https://github.com/TicTakKing/ECS179_Group_Project/commit/71625c1) recovers from a stalled attack animation so one bad frame cannot block every later turn
+- [`9ab791b`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9ab791bf36784b23f50287cb0ed0bdfed83c436e) shows the actual roll before the hit lands
+- [`2c1c778`](https://github.com/TicTakKing/ECS179_Group_Project/commit/2c1c7782656852afa6340d67a1cae51065892f15) adds the hit flash, hitstop and floating numbers
+- [`8868c91`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8868c9163faa18e581d887ec164587802993255f) scales those numbers and their float distance with camera zoom
+- [`4036e70`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4036e70b77c67d4009b7c3303c48f329b4f66234) queues the walk and the swing so a move and an attack in one resolution stop drawing on top of each other
+- [`4b5b3d6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4b5b3d68cae6ca4e71409235ddb7611019e0ec1a) stops a potion picking an attack animation, which had the hero turn and swing at the ally being healed
+- [`71625c1`](https://github.com/TicTakKing/ECS179_Group_Project/commit/71625c110b95da75bdf2fb8525eed1844ccc34c8) recovers from a stalled attack animation so one bad frame cannot block every later turn
+
+##### My contribution and assistance
+
+Vijit's `CombatManager` owns the rules and emits the events all of this reacts to, and
+Dominic's #123 is the fix for turns starting under live animation. Claude wrote the
+animation queue and the potion-animation fix, Gemini wrote the hit feedback and its zoom
+scaling, and Codex wrote the roll display and the stall recovery.
+
+The sequencing decisions were mine: a move and a strike arriving in one resolution play in
+order rather than together, the hitstop is unscaled so it reads the same at any zoom, the
+roll is shown before the damage lands instead of after, and the queue carries a timeout
+because one stalled animation would otherwise block every later turn. That last one is the
+decision I would defend: it is a guard against my own system, and `71625c1` exists because
+a stalled frame did it.
+
+I checked the ordering by driving fights through `state_rig.tscn` and watching a
+move-and-attack resolution frame by frame, which is how `4b5b3d6` was found: a potion was
+picking an attack animation, so the hero turned and swung at the ally being healed.
+
+#### Competency claim 5: Versioning & Team Dev (Mastery)
+
+I first split the work across PRs #40-#43. I closed that stack in favor of #34
+after arranging for Vijit's UI PR to land first. That put the shared-scene conflict in
+my branch. I kept both UI additions and put them below the menu in scene order.
+Git accepted a resource count of nine even though the merged scene listed ten. I fixed
+the count and reconciled old texture import settings that were outside the new importer
+defaults. The merge commit records the defects, and the merged PR records the
+alternative review structure and the outcome. This is the explicit integration process
+described in the course's [Game project guide](https://github.com/dr-jam/GameplayProgramming/blob/master/GameProject.md#development).
+[Integration PR](https://github.com/TicTakKing/ECS179_Group_Project/pull/34),
+[merge resolution](https://github.com/TicTakKing/ECS179_Group_Project/commit/9fce88a27163c86ed5b3f44ea978821f3d670286).
+
+Neither defect was a conflict. Git merged both sides cleanly and produced a scene that
+loads wrong: `load_steps` stayed at 9 while the merged scene listed ten resources, which
+drops one silently at load, and three of Vijit's new sheets carried
+`detect_3d/compress_to=1` because they predated the `importer_defaults` block. I found the
+first by reading the merged scene against both parents, and `theme_contract.tscn` caught
+the second. The lesson I took from the merge is the one I act on now: on a `.tscn` the
+absence of a conflict is not evidence of a correct merge, because the format carries counts
+that both sides can raise to the same number independently.
+
+Before the merge I also gave up files rather than resolve them. Vijit's `#33` versions of
+`ui/menus.gd`, `ui/menus.tscn` and `ui/dialogue/` stayed authoritative and mine were
+deleted at `1ba0a97`, which is why PR #34 had four conflicts instead of a dozen.
+
+I documented the input ownership rules in our shared interface file. Vijit started that
+document, and Dominic documented the encounter data his systems consume. My local
+`SPEC.md` is a work queue.
+[Shared interface amendments](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/scripts/SHARED_INTERFACES.md#L30-L45)
+
+##### Evidence
+
+- [PR #34](https://github.com/TicTakKing/ECS179_Group_Project/pull/34) is the integration itself: the review structure, the four resolved conflicts, and the outcome
+- [`1ba0a97`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1ba0a97) stands my UI files down so Vijit's `#33` versions stay authoritative
+- [`9fce88a`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9fce88a27163c86ed5b3f44ea978821f3d670286) is the merge resolution and the two defects git did not flag
+- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f7d14110fb1a2a96179fc7607da8ac0cd2) finishes the job in `#78`, moving the HUD onto Vijit's APIs and deduplicating the UI sheets and font
+- [PR #113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) is the festival integration, where Dominic raised three line comments and all three were changed the same afternoon in [`52e8a11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/52e8a11)
+
+##### My contribution and assistance
+
+Claude produced the merge-resolution commit `9fce88a`, and Codex produced `52e8a11`, the
+three changes from Dominic's review of #113. Vijit started `SHARED_INTERFACES.md` and
+Dominic documented the encounter data his systems consume.
+
+The choices were mine, and they are what this claim is about. I closed the #40-#43 stack in
+favor of one integration PR, asked that Vijit's `#33` land first so the shared-scene
+conflict landed in my branch rather than his, resolved all four conflicts additively with
+nothing of Vijit's changed, and stood my own `ui/menus.gd`, `ui/menus.tscn` and
+`ui/dialogue/` down at `1ba0a97`. An assistant can resolve a conflict; it cannot decide
+whose version is authoritative.
+
+What I verified is the part git did not report. I read the merged `main.tscn` against both
+parents and found `load_steps` still at 9 for ten resources, and `theme_contract.tscn`
+caught three sheets carrying `detect_3d/compress_to=1`. Neither was a conflict, which is
+the lesson I now work from on scene files.
+
+#### Competency claim 6: Debugging & Testing (Mastery)
+
+I used contract scenes to trace a failure across input, presentation, and rendering.
+The input suite exercises context and camera routing and returns a failing exit status
+when an expectation misses. The billboard suite checks frame timing and sprite-body
+placement. The camera suite checks rig behavior and scan arithmetic headless. With a
+window, it also measures the rasterized floor and sprites. Running the checks together
+helps locate whether a failure starts in input routing, sprite placement, or the frame
+measurement. The course calls this repeatable evidence about behavior.
+[Input suite](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/tests/input_contract.gd#L61-L86), [Billboard suite](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/tests/billboard_contract.gd#L45-L65), [Camera headless branch](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/tests/camera_contract.gd#L64-L88).
+
+The camera contract's `_check_tiles()` investigation separated a rendering regression from a fragile measurement. The old check depended on the floor art and counted screen-edge pixels, so the count could shift even when the pitch was right. I replaced that measurement with alternating floor and void cells, sampled the background from a known hole, and measured pitch and alignment from the scanline transitions. A headless check feeds the scan arithmetic synthetic pixel rows and verifies that dropping the edge pixels leaves pitch and cell count intact. The windowed probe checks the rendered frame. [Investigation](https://github.com/TicTakKing/ECS179_Group_Project/issues/67), [measurement fix](https://github.com/TicTakKing/ECS179_Group_Project/commit/44151c5e47c4bd1babfdd6c9910f110957a174b1), [tile scan and edge mutation](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/tests/camera_contract.gd#L745-L812). The fix records 24 passing headless suites. Its commit leaves the
+windowed probe pending. The issue records the old 19x13 count against 20x15, and the
+synthetic test preserves pitch when both edge pixels are removed.
+
+##### My contribution and assistance
+
+Claude wrote the measurement rewrite in `44151c5`. Codex audited the evidence links in this
+section and edited these drafts. Godot's `get_viewport().get_texture().get_image()` is what
+the windowed probe reads.
+
+The diagnosis was mine and is the whole of the claim. The old `_check_tiles()` counted
+screen-edge pixels against the floor art, so it could fail on a correct pitch and pass on a
+wrong one, which is why a measurement fault looked like a rendering regression. Replacing
+the art-dependent count with alternating floor and void cells, sampling the background from
+a known hole, and deriving pitch from scanline transitions is what separated the two, and
+#67 records the old 19x13 against the true 20x15.
+
+I wrote the synthetic-row check because I wanted the scan arithmetic testable without a
+window: feed it rows, drop both edge pixels, and the pitch and cell count survive. The
+suites are mine and they run from the command line; 24 pass headless. The windowed probe is
+the part `44151c5` left pending.
 
 ## Coen King
 
@@ -627,9 +941,44 @@ Taking an action, and the response:
 **GitHub:** `vijitdua`
 
 ### Main Role
+
+Game logic: game states, party, the combat turn loop and the combat rules ([#18](https://github.com/TicTakKing/ECS179_Group_Project/pull/18), [#30](https://github.com/TicTakKing/ECS179_Group_Project/pull/30)).
+
 ### Sub-Role
+
+Audio: music for every game state, with crossfades ([#210](https://github.com/TicTakKing/ECS179_Group_Project/pull/210), [#211](https://github.com/TicTakKing/ECS179_Group_Project/pull/211)).
+
 ### Contributions outside of roles.
+
+Pause menu, dialogue box and dialogue files, and one definition file per character ([#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33)).
+
 ### Joint contributions.
+
+Merged Dominic's stats and dice into my combat rules ([`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973)), and reviewed and merged Coen's grid ([#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32)).
+
+### Competency Claims
+
+#### Interaction Loops: Developed
+
+I built the loop a player repeats in every fight. On your turn you pick a move or an attack, and the game either carries it out or refuses it. A refused action costs you nothing, so the game has to tell you why it said no, otherwise you would just keep clicking. That reason shows up in the ability's tooltip, for example "No target in range". The board then updates and you choose again until you end your turn. If you lose, Retry puts you back in the same fight with your party as it was when the fight started.
+
+The turn rules and the pause and retry fixes are in [`93ecc51`](https://github.com/TicTakKing/ECS179_Group_Project/commit/93ecc51), the refusal reasons and turn markers are in [`1c18d21`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1c18d21), and the tests are in [`test_flow_runner.gd`](group-project/tests/test_flow_runner.gd). To try it, start a fight and hover over Sword while the enemy is out of range: it is greyed out and the tooltip explains why. Move next to the enemy and attack. Then lose a fight (F8 lets the AI play your turns) and press Retry.
+
+#### Code Standards and Review: Developed
+
+I reviewed Dominic's AI pull request, [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#pullrequestreview-6013400779), ran all of its tests, and found three problems. Fighters with the same initiative could swap turn order between fights ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064699)), potions logged the dice roll instead of the HP actually healed ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064704)), and the AI ignored armor when deciding which attack to use ([comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4659064707)). I fixed the first two on his branch in [`e9702db`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e9702db), and Dominic fixed the third in [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) and credits the review in his section.
+
+I also reviewed Coen's grid, [#32](https://github.com/TicTakKing/ECS179_Group_Project/pull/32). I found that a player could still walk through or stop on an enemy, fixed it with a test in [`130a1e0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/130a1e0), and then merged it.
+
+#### Versioning and Team Development: Developed
+
+My branch and `dev` ended up with two different versions of the same combat data: Dominic's stats and dice on `dev`, and my turn rules on my branch. Instead of keeping both, I merged them into one ([`1bb7973`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1bb7973), 419 files). I kept Dominic's data model, rebuilt my rules on top of it, moved the tests over, and only merged once every test passed.
+
+I reviewed Coen's #32 in a separate git worktree so my own unfinished work stayed untouched. On #33 I squashed my follow-up commits into one and pushed with `--force-with-lease`, so I could not overwrite anyone else's work. Each feature got its own branch and pull request.
+
+### Assistance
+
+I used generative AI to help split the music tracks at the right points, fill in these READMEs, generate and review tests, and review other people's code. The code is about 80% mine and 20% AI. The AI-written code came from detailed prompts in which I gave the function signatures and the logic, so the AI mostly turned my pseudocode into real code. The logic and design decisions were mine.
 
 ## Dominic Aung
 
@@ -664,7 +1013,7 @@ The AI scores over the exact odds of every dice total ([`Roll.distribution`](htt
 
 Where it connects: it plans on Vijit's `CombatManager`, `TurnQueue` and commands ([#16](https://github.com/TicTakKing/ECS179_Group_Project/issues/16)), and announces moves, attacks, reinforcements and form changes on `EventBus`, which Logan's animations and HUD play. It reads `PartyManager` to know who you recruited, and Logan's `world_entities.gd` ([#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)) starts these fights from the map.
 
-Tuning notes, from boss fights played through the game with the AI on both sides, 24 per row, 48 for the full party with backups:
+Tuning notes, from boss fights played through the game with the AI on both sides, 24 per row, 48 for the full party with backups. These ran on the class kits before [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) added level-ups, feats and more abilities:
 
 | Party | Joins the boss at half HP | Won before backups | Won with backups |
 |---|---|---|---|
@@ -687,6 +1036,8 @@ Analytics and Instrumentation. I built tools that play fights through the game w
 
 - [#116](https://github.com/TicTakKing/ECS179_Group_Project/issues/116) and [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120): run from the command line, the AI, rules and boss test suites compiled before the game's global scripts existed, so they failed on a fresh checkout. They now load after startup and fail loudly when they can't.
 - [#127](https://github.com/TicTakKing/ECS179_Group_Project/issues/127) and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128): the dialogue box padding from my [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33) review, plus a third line of text it silently dropped.
+- [#219](https://github.com/TicTakKing/ECS179_Group_Project/issues/219) and [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223): four contract scenes failed on `dev` after teammates changed generation, lighting and the day/night cycle. I traced each to its cause and fixed the code where it was a bug and the test where the change was intended.
+- [#222](https://github.com/TicTakKing/ECS179_Group_Project/issues/222) and [#224](https://github.com/TicTakKing/ECS179_Group_Project/pull/224): the title screen's Settings box, with master and music volume on their own bus and fullscreen.
 
 ### Joint contributions.
 
@@ -698,60 +1049,140 @@ Analytics and Instrumentation. I built tools that play fights through the game w
 
 #### Competency Claim: System Interrelations (Mastered)
 
-**Claim.** I can design systems that change each other's outcomes on purpose, and check the consequences. In our game, who you recruit changes the boss fight. Every NPC you leave behind fights for the boss, and if you recruit all three it calls generic monsters instead. The enemy AI plans on the same rules and commands as the player, so a rule change reaches both sides at once.
+##### Claim
 
-**Technical approach.**
+I can design systems that change each other's outcomes on purpose, and check the consequences. In our game, who you recruit changes the boss fight. Every NPC you leave behind fights for the boss, and if you recruit all three it calls generic monsters instead. The enemy AI plans on the same rules and commands as the player, so a rule change reaches both sides at once.
+
+##### Technical Approach
 
 - The boss checks its HP thresholds between turns in `CombatManager` ([`_call_adds` and `_take_forms`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/combat_manager.gd#L314-L362)), never in the middle of a move. When one hit takes it past half HP, it calls its reinforcements before it changes form, because changing form rounds its HP up and could lift it back over the line.
 - [`take_form`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/common/scripts/party_member_data.gd#L65-L89) swaps the boss's class sheet and keeps the same percentage of HP, rounding up so a form change never knocks out a boss that was standing.
 - Each reinforcement names an NPC who joins only if you didn't recruit them ([`_recruited`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/combat_manager.gd#L363-L372)). When nobody joins because you recruited everyone, the boss calls its backup monsters instead ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)). So your recruit choices decide who you fight. Reinforcements take their place in the turn order by initiative ([`TurnQueue.add`](https://github.com/TicTakKing/ECS179_Group_Project/blob/4c7eadffe6f6f833a81efe7fa70588e00d39c58c/group-project/combat/turn_queue.gd#L26-L39)) and are announced as they join, so the turn bar shows them where they'll actually act.
 - One line-of-sight check serves the rules, the AI's scoring and Logan's range overlay, so the AI never plans a shot the rules refuse ([#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122)).
+- Fights now run on the dungeon floor, so exploration and combat change each other mid-fight too. After every turn, an idle enemy that any party member can see joins the fight, by the same sight rule that starts one in exploration ([#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221)).
 - Alternatives: the first version ([#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69)) had the boss call two slimes at half HP. We had no slime art, Macie's plan made every enemy an adventurer, and generic slimes weren't unique or challenging. Inspired by Undertale's choices with consequences, I wanted recruiting to matter: leave Rook, Mira or Vella behind and they fight for the boss, recruit everyone and the fight is easier, as it should be. I also weighed a fresh HP bar for each form. With the NPCs you left behind already joining, four bars felt like fighting too many people and made the boss too strong, so it keeps one bar across forms.
 
-**Development and iteration.** The reinforcements started as two slimes. Logan's review found them landing on knocked-out fighters' cells and the turn bar listing two arrivals in the wrong order, which I fixed with tests that fail on the old behavior ([#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99)). Then I tied the reinforcements to recruiting and made the boss a changeling ([#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121)). Simulated fights then showed the top end was a sure thing: a full party won all 24 fights, in about two rounds. I first tried a stand-in monster for each NPC you recruited, but that took the three-member fight from 12 wins in 24 to 1 and still left the full party at 24 of 24. So the boss calls backup only when you've recruited everyone, and five backup monsters brought the full party to 36 wins in 48 ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)). Recruiting still helps at every step, but a full party no longer walks through the boss.
+##### Development and Iteration
 
-**Testing and evaluation.** `test_boss` checks that reinforcements join once, that a boss knocked out from full HP calls none, that forms follow the thresholds, and who joins for each set of recruits. The tuning table under Main Role shows the consequence before and after the backups. Limits: the numbers are AI against AI, not players, the fight board has no walls yet so line of sight never blocks, and the festival playtests still have to confirm the boss feels fair.
+The reinforcements started as two slimes. Logan's review found them landing on knocked-out fighters' cells and the turn bar listing two arrivals in the wrong order, which I fixed with tests that fail on the old behavior ([#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99)). Then I tied the reinforcements to recruiting and made the boss a changeling ([#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121)). Simulated fights then showed the top end was a sure thing: a full party won all 24 fights, in about two rounds. I first tried a stand-in monster for each NPC you recruited, but that took the three-member fight from 12 wins in 24 to 1 and still left the full party at 24 of 24. So the boss calls backup only when you've recruited everyone, and five backup monsters brought the full party to 36 wins in 48 ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)). Recruiting still helps at every step, but a full party no longer walks through the boss.
 
-**My contribution and assistance.** The recruit-or-fight rule was mine, proposed on our Discord before the changeling story was settled, and so was giving a full party backup monsters to fight once the numbers came back. The changeling concept and the adventurer sprites were Macie's. Vijit built the character files and the `CombatManager` and commands I extended, and Logan wired the map in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113). Claude Code wrote most of the code and tests from my direction, ran the batches of simulated fights, and proposed where the line-of-sight check lives. I made the design decisions and reviewed the changes and results.
+##### Testing and Evaluation
+
+`test_boss` checks that reinforcements join once, that a boss knocked out from full HP calls none, that forms follow the thresholds, and who joins for each set of recruits. The tuning table under Main Role shows the consequence before and after the backups. Limits: the numbers are AI against AI, not players, and come from before #225 gave the party level-ups, feats and more abilities, so a full party is likely stronger now than the table shows. The festival notes don't mention the boss, so how its forms and reinforcements read to players is untested.
+
+##### Your Contribution
+
+The recruit-or-fight rule was mine, proposed on our Discord before the changeling story was settled, and so was giving a full party backup monsters to fight once the numbers came back. The changeling concept, the adventurer sprites and the form animations were Macie's. Vijit built the character files and the `CombatManager` and commands I extended, and Logan wired the map in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113). Claude Code wrote most of the code and tests from my direction, ran the batches of simulated fights, and proposed where the line-of-sight check lives. I made the design decisions and reviewed the changes and results.
+
+##### Supporting Evidence
+
+- [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48): the AI plans on the same dice odds and armor as the rules.
+- [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) and [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121): the changeling forms and the reinforcements tied to who you recruited.
+- [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122): one line-of-sight check for the rules, the AI and the range overlay.
+- [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163): backup monsters for a full party, with the tuning table under Main Role.
+- [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113): all of it reachable from the map in normal play.
+- [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221): enemies joining a fight a party member can see.
 
 #### Competency Claim: Versioning and Team Development (Developed)
 
-**Claim.** I can work through a shared repo's branches, pull requests and issues, and keep my work mergeable while five other people change the same files.
+##### Claim
 
-**How.** Each feature went on its own branch from `dev` and into a pull request that links its issue, from [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) through [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128). Before opening one, I checked that it merged cleanly with teammates' open branches and said so in the description. When one pull request needed another first, I stacked them ([#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)) and gave the merge order.
+I can work through a shared repo's branches, pull requests and issues, and keep my work mergeable while five other people change the same files.
 
-**What changed.** Logan's combat view ([#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570)) would have broken dev's AI tests on its own, so I ran them with it merged, found why, and posted the order the two needed. I closed issues with what shipped ([#11](https://github.com/TicTakKing/ECS179_Group_Project/issues/11), [#52](https://github.com/TicTakKing/ECS179_Group_Project/issues/52), [#56](https://github.com/TicTakKing/ECS179_Group_Project/issues/56)) and settled [#73](https://github.com/TicTakKing/ECS179_Group_Project/issues/73) with the format already in use. When the festival build had no way into a fight, I offered on [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) to build the triggers. Logan built them in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) and carried my commits into his integration unchanged, and TicTak merged it all on Dec 6.
+##### Technical Approach
 
-**Testing.** Every pull request lists the test suites and test scenes I ran on it, and whether it merges cleanly with the other open ones.
+Each feature went on its own branch from `dev` and into a pull request that links its issue, from [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) through [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128). Before opening one, I checked that it merged cleanly with teammates' open branches and said so in the description. [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), for example, said it could merge in any order with #48, #59 and #63, since none of them touched `CombatManager` or the turn queue. When one pull request needed another first, I stacked them ([#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)) and gave the merge order.
 
-**My contribution and assistance.** Claude Code ran the git and `gh` commands and drafted the pull request descriptions. I chose how to split and stack the work, and when to open each one.
+##### Development and Iteration
+
+Logan's combat view ([#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570)) would have broken dev's AI tests on its own, so I ran them with it merged, found 9 failures and why, and posted the order the two needed. I closed issues with what shipped ([#11](https://github.com/TicTakKing/ECS179_Group_Project/issues/11), [#52](https://github.com/TicTakKing/ECS179_Group_Project/issues/52), [#56](https://github.com/TicTakKing/ECS179_Group_Project/issues/56)) and settled [#73](https://github.com/TicTakKing/ECS179_Group_Project/issues/73) with the format already in use. When the festival build had no way into a fight, I offered on [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) to build the triggers. Logan built them in [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) and carried my commits into his integration unchanged, and TicTak merged it all on Dec 6. Later, before [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221), [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223) and [#224](https://github.com/TicTakKing/ECS179_Group_Project/pull/224) merged alongside TicTak's [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225), I applied all four together and ran every suite and contract, and I stacked #224 on #223 so both could change the same node budget line without a conflict. When TicTak's branch already covered the test fixes in my [#227](https://github.com/TicTakKing/ECS179_Group_Project/pull/227), I closed it rather than leave a duplicate that would conflict with his.
+
+##### Testing and Evaluation
+
+Every pull request lists the test suites and test scenes I ran on it, and whether it merges cleanly with the other open ones.
+
+##### Your Contribution
+
+Claude Code ran the git and `gh` commands and the combined test runs, drafted the pull request descriptions, and closed #227 once it found TicTak's branch covered it. I chose how to split and stack the work, and when to open each one.
+
+##### Supporting Evidence
+
+- [#63 merge order](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570), [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) (merges in any order), and the stack [#120](https://github.com/TicTakKing/ECS179_Group_Project/pull/120) to [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124) landing through [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113).
+- [The #50 offer](https://github.com/TicTakKing/ECS179_Group_Project/issues/50#issuecomment-7463846371) to build the fight triggers, and [#73](https://github.com/TicTakKing/ECS179_Group_Project/issues/73) settled.
+- [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223) and [#224](https://github.com/TicTakKing/ECS179_Group_Project/pull/224), stacked, and [#227](https://github.com/TicTakKing/ECS179_Group_Project/pull/227), closed in favor of TicTak's branch.
 
 #### Competency Claim: Code Standards and Review (Developed)
 
-**Claim.** I can give and use specific review feedback, and write code that the next person can change safely.
+##### Claim
 
-- **Used:** Vijit's line comments on [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20), including scoring the AI through armor, which [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) did. Logan's review of [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), fixed in [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99).
-- **Gave:** my [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33) review flagged the dialogue box's tight padding. I filed [#127](https://github.com/TicTakKing/ECS179_Group_Project/issues/127) with measurements and fixed it in [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128): two spacing constants instead of six hand-placed positions, the text style in a Theme variation instead of set on each label, and a test scene that fails if a long message loses a line again.
-- **Also gave:** a [review of [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)](https://github.com/TicTakKing/ECS179_Group_Project/pull/113#pullrequestreview-6213439090) with three line comments where it meets my code. Logan changed all three the same afternoon ([`52e8a11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/52e8a11)):
+I can give and use specific review feedback, and write code that the next person can change safely.
+
+##### Technical Approach
+
+Reviews point at a specific line with a concrete change, and code I hand over keeps its settings in one place with a test that fails if it breaks. In [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128) the dialogue box got two spacing constants instead of six hand-placed positions, the text style in a Theme variation instead of set on each label, and a test scene that fails if a long message loses a line again.
+
+##### Development and Iteration
+
+- **Used:** Vijit left three line comments on [#20](https://github.com/TicTakKing/ECS179_Group_Project/pull/20). I fixed tied initiative and the heal log in `e9702db` and replied on both threads, and did his third, scoring the AI through armor, in [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), going from his suggested average to the exact odds ([reply](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4814118484)). Logan's review of [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) found reinforcements landing on knocked-out fighters and arriving in the wrong order, fixed in [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99).
+- **Gave:** my [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33) review flagged the dialogue box's tight padding. I filed [#127](https://github.com/TicTakKing/ECS179_Group_Project/issues/127) with measurements and fixed it in [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), which TicTak merged without a formal review.
+- **Gave:** a [review of [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)](https://github.com/TicTakKing/ECS179_Group_Project/pull/113#pullrequestreview-6213439090) with three line comments where it meets my code. Logan changed all three the same afternoon ([`52e8a11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/52e8a11)):
   - [picking a fight by its place in a list](https://github.com/TicTakKing/ECS179_Group_Project/pull/113#discussion_r4819048057) became a named `EncounterData.spitter_pack()`, so reordering the list can't change it
   - [the rules saving and restoring a value only the animations read](https://github.com/TicTakKing/ECS179_Group_Project/pull/113#discussion_r4819048062) became an `ability_resolved` signal, so the animation code manages its own state
   - [world labels styled one by one](https://github.com/TicTakKing/ECS179_Group_Project/pull/113#discussion_r4819048064) became a `WorldLabel` Theme variation
+- **Reviewed again:** my [second review of #225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225#pullrequestreview-6268270804) traced three contracts that failed on its head to their causes: the new mid-fight join range wasn't pinned in the test rooms, and the new aggro grace moved where a walk stops. TicTak made those fixes on his branch ([`5a1f6b5`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5a1f6b5)).
+- **Used, the other way:** TicTak [reported](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158) an intermittent `world_entities_contract` failure on my #221. I traced it to my per-turn joins pulling the next enemy into a fight the test starts on purpose, and fixed the test ([`1be2da4`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1be2da4)).
 
-**My contribution and assistance.** Claude measured the dialogue box, found the hand-placed positions and the dropped third line, and drafted the [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) comments, which I edited before posting. The padding problem and the call to fix it were mine.
+##### Testing and Evaluation
+
+[#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128)'s test scene fails if a long message loses a line. Before posting a review I ran the suites on the PR. For [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) that meant every suite and contract on its head and on plain `dev`, which separated its three new failures from ones already there.
+
+##### Your Contribution
+
+Claude measured the dialogue box, found the hand-placed positions and the dropped third line, and drafted the [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) comments, which I edited before posting. The padding problem and the call to fix it were mine. For [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) and [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221), Claude Code traced the failures, wrote the review and the fix, and posted them under my standing instruction to review pull requests that touch my code.
+
+##### Supporting Evidence
+
+- [#20 replies](https://github.com/TicTakKing/ECS179_Group_Project/pull/20#discussion_r4814118346), [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) and [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99), [#127](https://github.com/TicTakKing/ECS179_Group_Project/issues/127) and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), the [#113 review](https://github.com/TicTakKing/ECS179_Group_Project/pull/113#pullrequestreview-6213439090) and [`52e8a11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/52e8a11), the [#225 review](https://github.com/TicTakKing/ECS179_Group_Project/pull/225#pullrequestreview-6268270804).
 
 #### Competency Claim: Interaction Loops (Mastered)
 
-**Claim.** The loop is: explore, recruit or fight the NPCs you meet, take on fights sized to your party, then face a boss whose fight depends on who you recruited. Inside a fight you act and the AI answers in ways you can read. The Spitter backs off, the Shaman heals early, the boss changes form, and its reinforcements appear on the turn bar where they'll act. Each turn plays out before the next starts.
+##### Claim
 
-- **Evidence:** [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) and [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99) (reinforcements on the turn bar), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) (the forms), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) (pacing), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124) (readable enemy behavior), [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) (all of it in normal play).
-- **Pending:** festival observations. Do players notice the boss changing form and the reinforcements joining, do they connect it to who they recruited, and do they react when the Spitter backs off?
+The loop is: explore, recruit or fight the NPCs you meet, take on fights sized to your party, then face a boss whose fight depends on who you recruited. Inside a fight you act and the AI answers in ways you can read. The Spitter backs off, the Shaman heals early, the boss changes form, and its reinforcements appear on the turn bar where they'll act. Each turn plays out before the next starts.
 
-**My contribution and assistance.** The loop's consequence, recruit them or face them at the boss, was my design. Claude Code wrote most of the code from my direction and proposed holding each turn until its animations finish ([#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123)).
+##### Technical Approach
+
+What the player needs to read comes through the turn bar and the board. Reinforcements take their place in the turn order by initiative and are announced as they join, so the turn bar shows where they'll act ([#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99)). The boss changes form at 75, 50 and 25% HP, and the next turn waits for the change to play ([#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100)). The Spitter keeps its distance and the Shaman heals early, through their AI profiles ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)). Each turn waits for its animations to finish before the next starts ([#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123)), and a turn ends on its own once the fighter has nothing left to do ([#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229)). All of it runs in normal play from the map ([#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)).
+
+##### Development and Iteration
+
+I missed the Dec 7 festival, so these are the notes Logan and Alex posted on our Discord. Two were about my parts of the loop.
+
+- *"Combat turns should end automatically if you can't do anything."* The festival build already ended a turn once every budget was spent, and kept it open after a full move while you could still act ([`9ce4a28`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9ce4a28)). The note found the gap between those two: a fighter with its action left but nothing to use it on still had to press End Turn. Now a turn ends as soon as there's no cell to step to and nothing usable ([#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229)).
+- *"Someone got into the separate battle world."* Choosing to fight an NPC from dialogue still loaded the old arena instead of fighting where you stand, which breaks the fight half of recruit-or-fight. TicTak moved those fights onto the dungeon floor ([`212461c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/212461c)).
+- The other notes, about selecting Estragon, tooltips and clicking characters, went to TicTak and Logan ([#218](https://github.com/TicTakKing/ECS179_Group_Project/pull/218), [#213](https://github.com/TicTakKing/ECS179_Group_Project/issues/213), [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225)).
+
+For the turn ending, I chose to end it as soon as there's no cell to step to and nothing usable, rather than keep it open while the last move could still be undone, which would have left the common case, walking every step out of reach, still waiting on End Turn.
+
+##### Testing and Evaluation
+
+A counter in the boss fight found 5 of 6 turns starting while earlier animations still played. [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) holds each turn until its animations finish, and `test_boss` keeps the count at 0.
+
+The [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229) flow test walks a fighter out of reach with its action unspent, and fails under the old rule.
+
+Limits: the festival notes don't mention the boss, so whether players notice its forms and reinforcements and connect them to who they recruited is still unobserved.
+
+##### Your Contribution
+
+The loop's consequence, recruit them or face them at the boss, was my design. Claude Code wrote most of the code from my direction, proposed holding each turn until its animations finish ([#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123)), and found the gap behind the turn-ending note and built [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229) to the rule I picked.
+
+##### Supporting Evidence
+
+[#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69) and [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99) (reinforcements on the turn bar), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100) (the forms), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) (pacing), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124) (the Spitter and the Shaman), [#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) (all of it in normal play), [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229) (turns end when nothing is left).
 
 #### Evidence overlap
 
-System Interrelations owns how the systems connect: [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122), [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163). Interaction Loops owns what the player sees and how the game answers: [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124). Code Standards owns the reviews and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), and Versioning owns the process. The repo has to be public before graders can open these links.
-
+System Interrelations owns how the systems connect: [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), [#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121), [#122](https://github.com/TicTakKing/ECS179_Group_Project/pull/122), [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163), [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221). Interaction Loops owns what the player sees and how the game answers: [#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69), [#99](https://github.com/TicTakKing/ECS179_Group_Project/pull/99), [#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123), [#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124), [#229](https://github.com/TicTakKing/ECS179_Group_Project/pull/229). Code Standards owns the reviews and [#128](https://github.com/TicTakKing/ECS179_Group_Project/pull/128), and Versioning owns the process, from [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7421749570) to [#227](https://github.com/TicTakKing/ECS179_Group_Project/pull/227). The repo has to be public before graders can open these links.
 ## Alex Miller
 
 **GitHub:** `alxmiller0145`

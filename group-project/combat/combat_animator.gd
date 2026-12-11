@@ -4,6 +4,12 @@ class_name CombatAnimator
 extends Node
 
 signal hit_landed(actor: Node, target: Node, ability: AbilityData, amount: int)
+## An ability's animation starts (or it lands at once, for a heal or buff with no swing of its own)
+signal ability_started(actor: Node, ability: AbilityData)
+## An ability's impact frame, once per cast even when an area catches nobody
+signal ability_landed(actor: Node, ability: AbilityData)
+## A fighter starts walking one cell of a move
+signal step_started(actor: Node)
 signal queue_drained()
 signal _aborted()
 
@@ -24,6 +30,9 @@ var _active_actor: Node = null
 var _active_move_dest: Vector2i = Vector2i.ZERO
 var _has_active_move_dest: bool = false
 var _ability_hp_snapshots: Dictionary[Character, Array] = {}
+## The impacts of the ability queued last and whose it was, for a feat's side impacts to join
+var _last_ability_actor: Node = null
+var _last_ability_impacts: Array[Dictionary] = []
 var _dice_input: InputController
 var _dice_focus_gate: _WaitGate
 var _dice_previous_focus: Control
@@ -60,6 +69,8 @@ func pending_count() -> int:
 func _connect_bus() -> void:
 	if not EventBus.fighter_moved.is_connected(_on_fighter_moved):
 		EventBus.fighter_moved.connect(_on_fighter_moved)
+	if not EventBus.fighter_teleported.is_connected(_on_fighter_teleported):
+		EventBus.fighter_teleported.connect(_on_fighter_teleported)
 	if not EventBus.ability_resolving.is_connected(_on_ability_resolving):
 		EventBus.ability_resolving.connect(_on_ability_resolving)
 	if not EventBus.ability_rolled.is_connected(_on_ability_rolled):
@@ -68,6 +79,8 @@ func _connect_bus() -> void:
 		EventBus.ability_used.connect(_on_ability_used)
 	if not EventBus.ability_area_used.is_connected(_on_ability_area_used):
 		EventBus.ability_area_used.connect(_on_ability_area_used)
+	if not EventBus.ability_side_impacts.is_connected(_on_ability_side_impacts):
+		EventBus.ability_side_impacts.connect(_on_ability_side_impacts)
 	if not EventBus.ability_resolved.is_connected(_on_ability_resolved):
 		EventBus.ability_resolved.connect(_on_ability_resolved)
 	if not EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -81,6 +94,8 @@ func _connect_bus() -> void:
 func _disconnect_bus() -> void:
 	if EventBus.fighter_moved.is_connected(_on_fighter_moved):
 		EventBus.fighter_moved.disconnect(_on_fighter_moved)
+	if EventBus.fighter_teleported.is_connected(_on_fighter_teleported):
+		EventBus.fighter_teleported.disconnect(_on_fighter_teleported)
 	if EventBus.ability_resolving.is_connected(_on_ability_resolving):
 		EventBus.ability_resolving.disconnect(_on_ability_resolving)
 	if EventBus.ability_rolled.is_connected(_on_ability_rolled):
@@ -89,6 +104,8 @@ func _disconnect_bus() -> void:
 		EventBus.ability_used.disconnect(_on_ability_used)
 	if EventBus.ability_area_used.is_connected(_on_ability_area_used):
 		EventBus.ability_area_used.disconnect(_on_ability_area_used)
+	if EventBus.ability_side_impacts.is_connected(_on_ability_side_impacts):
+		EventBus.ability_side_impacts.disconnect(_on_ability_side_impacts)
 	if EventBus.ability_resolved.is_connected(_on_ability_resolved):
 		EventBus.ability_resolved.disconnect(_on_ability_resolved)
 	if EventBus.combat_ended.is_connected(_on_combat_ended):
@@ -121,7 +138,17 @@ func _on_fighter_moved(actor: Node, path: Array[Vector2i]) -> void:
 	})
 
 
-func _on_ability_rolled(actor: Node, _ability: Resource, roll: Roll) -> void:
+## A warp such as Misty Step: the actor's cell already holds the destination, so hold it on the cell it left
+## until the cast's own animation has played, then put it down at the destination
+func _on_fighter_teleported(actor: Node, from: Vector2i, to: Vector2i) -> void:
+	if not is_inside_tree() or not _is_valid_actor(actor):
+		return
+	if not _has_move_in_flight(actor) and actor is Node3D:
+		(actor as Node3D).position = IsoMetrics.cell_to_world(from)
+	_enqueue({"kind": &"teleport", "actor": actor, "from": from, "to": to})
+
+
+func _on_ability_rolled(actor: Node, ability: Resource, roll: Roll) -> void:
 	if not show_rolls or not is_instance_valid(dice_overlay) or roll == null or roll.faces.is_empty():
 		return
 	if not _is_valid_actor(actor) or not actor is Character or not actor.is_player_side:
@@ -153,6 +180,7 @@ func _on_ability_resolved(actor: Node, target: Node) -> void:
 
 
 func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int) -> void:
+	_last_ability_actor = null
 	if not is_inside_tree() or not _is_valid_actor(actor):
 		return
 	var impact := _capture_impact(target, amount)
@@ -163,6 +191,7 @@ func _on_ability_used(actor: Node, target: Node, ability: Resource, amount: int)
 
 
 func _on_ability_area_used(actor: Node, cell: Vector2i, ability: Resource, results: Array) -> void:
+	_last_ability_actor = null
 	if not is_inside_tree() or not _is_valid_actor(actor):
 		return
 	var impacts: Array[Dictionary] = []
@@ -182,7 +211,25 @@ func _capture_impact(target: Node, amount: int) -> Dictionary:
 	return {"target": target, "amount": amount, "delta": impact_delta, "lethal": lethal}
 
 
+## A feat's splash, riposte or heal joins the ability just queued, so it lands with that hit
+## With nothing queued for actor (it was skipped), it shows straight away instead
+func _on_ability_side_impacts(actor: Node, results: Array) -> void:
+	if not is_inside_tree():
+		return
+	var impacts: Array[Dictionary] = []
+	for result in results:
+		if is_instance_valid(result["target"]):
+			impacts.append(_capture_impact(result["target"], result["amount"]))
+	if _last_ability_actor == actor and is_instance_valid(actor):
+		_last_ability_impacts.append_array(impacts)
+	else:
+		_present_impacts(impacts)
+
+
 func _enqueue_ability(actor: Node, aim: Variant, ability: Resource, impacts: Array[Dictionary]) -> void:
+	# The same array the queued item holds, so side impacts added now land when it does
+	_last_ability_actor = actor
+	_last_ability_impacts = impacts
 	_enqueue({
 		"kind": &"ability",
 		"actor": actor,
@@ -234,7 +281,7 @@ func _has_move_in_flight(actor: Node) -> bool:
 	if _playing and _active_actor == actor and _has_active_move_dest:
 		return true
 	for entry: Dictionary in _queue:
-		if entry.get("kind") == &"move" and entry.get("actor") == actor:
+		if entry.get("kind") in [&"move", &"teleport"] and entry.get("actor") == actor:
 			return true
 	return false
 
@@ -279,6 +326,8 @@ func _process_queue() -> void:
 		var kind: StringName = item["kind"]
 		if kind == &"move":
 			await _play_move(item, my_epoch)
+		elif kind == &"teleport":
+			_play_teleport(item, my_epoch)
 		elif kind == &"roll":
 			await _play_roll(item["roll"])
 		elif kind == &"ability":
@@ -378,6 +427,7 @@ func _play_move(item: Dictionary, my_epoch: int) -> void:
 		if step_dir != Vector2i.ZERO and actor.has_method(&"face"):
 			actor.face(step_dir)
 		_play_visual_state(actor, &"walk")
+		step_started.emit(actor)
 
 		var from_pos: Vector3 = IsoMetrics.cell_to_world(path[i - 1])
 		var to_pos: Vector3 = IsoMetrics.cell_to_world(path[i])
@@ -417,6 +467,14 @@ func _play_move(item: Dictionary, my_epoch: int) -> void:
 		_set_idle_if_alive(actor)
 
 
+func _play_teleport(_item: Dictionary, my_epoch: int) -> void:
+	var actor := _active_actor
+	# The cell is authoritative, so wherever the warp lands is where the actor is drawn
+	_restore_actor_cell_position(actor)
+	if _can_animate_actor(actor, my_epoch):
+		_set_idle_if_alive(actor)
+
+
 func _play_ability(item: Dictionary, my_epoch: int) -> void:
 	var actor := _active_actor
 	var ability: AbilityData = item["ability"] as AbilityData
@@ -425,6 +483,7 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 			_present_impacts(item["impacts"])
 		return
 	var land_hit := func() -> void:
+		ability_landed.emit(actor, ability)
 		_present_impacts(item["impacts"])
 		for impact in item["impacts"]:
 			var target: Node = impact["target"] if is_instance_valid(impact["target"]) else null
@@ -437,10 +496,13 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 			if dir != Vector2i.ZERO and actor.has_method(&"face"):
 				actor.face(dir)
 
+	ability_started.emit(actor, ability)
 	# A heal is not a swing, and nothing in the shipped visuals has a cast animation. Playing
 	# `attack` or `bigattack` at an ally reads as hitting them, so a heal lands with no animation
-	# of its own and HitFeedback's green number is the feedback.
-	if ability != null and ability.effect == AbilityData.Effect.HEAL:
+	# of its own and HitFeedback's green number is the feedback. A status-only ability that isn't
+	# aimed at an enemy (Bless, Shield of Faith, Brace) is a cast too, so it lands the same way.
+	if ability != null and not ability.teleports and (ability.effect == AbilityData.Effect.HEAL or (
+			ability.effect == AbilityData.Effect.NONE and ability.target != AbilityData.Target.ENEMY)):
 		land_hit.call()
 		return
 
@@ -467,15 +529,16 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 
 func _present_impacts(impacts: Array[Dictionary]) -> void:
 	for impact in impacts:
-		var delta: int = impact["delta"]
-		if delta == 0:
+		# A flag rather than zeroing delta, so an impact that changed no HP (Hunter's Mark,
+		# Hold Person, a heal at full HP) is still presented once and its held statuses show
+		if impact.get("presented", false):
 			continue
-		impact["delta"] = 0
+		impact["presented"] = true
 		if not is_instance_valid(impact["target"]):
 			continue
 		var target := impact["target"] as Character
 		if _is_valid_actor(target):
-			target.ability_impact_presented.emit(delta, impact["lethal"])
+			target.ability_impact_presented.emit(impact["delta"], impact["lethal"])
 
 
 func _play_visual_ability(
@@ -687,7 +750,8 @@ func _set_idle_if_alive(actor: Node) -> void:
 			character.visuals.play(&"idle")
 
 
-## Only damage reaches here, so "big" is an area or bonus-action attack, which is Fireball today.
+## Damage reaches here, plus status-only abilities aimed at an enemy (Hunter's Mark, Hold Person),
+## so "big" is an area or non-action attack: Fireball, Charge, Cleave, Volley, Hunter's Mark.
 func _pick_ability_anim(visuals: CharacterVisuals, ability: AbilityData) -> StringName:
 	if ability != null and (ability.cost != AbilityData.Cost.ACTION or ability.area_radius > 0):
 		if not visuals.find(&"bigattack", visuals.facing).is_empty():

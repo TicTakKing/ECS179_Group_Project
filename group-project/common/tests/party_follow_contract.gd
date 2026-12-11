@@ -1,10 +1,12 @@
 ## Holds the rules `PartyFollow` is built on (#52)
-##  - followers step one cell at a time into the cell the unit ahead of them just left
-##  - a follower out of line walks back into place once the leader stops, and the ones behind follow its steps
+##  - followers step one cell at a time, filling the cells the leader most recently left
+##  - a follower out of line walks back into place once the leader stops
+##  - in a 1-wide corridor the line reverses with the leader instead of jamming
 ##  - no two units ever stand on one cell
 ##  - catching up holds input still and gives it back, including when cut short or stuck
 ##  - a walk cut short by a change of state sets nobody off, then or afterwards, and a walk in line holds no input
 ##  - followers stand idle once stopped, and one freed without remove_follower drops out of the line
+##  - spreading out for a fight keeps followers beside or behind the leader, never between them and the enemy
 ##
 ##     godot --headless --path . common/tests/party_follow_contract.tscn
 ##
@@ -41,6 +43,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	await _check_line_follows_the_trail()
+	await _check_new_leader_takes_the_line()
+	await _check_corridor()
 	await _check_far_follower_catches_up()
 	await _check_leaving_exploration_lets_go()
 	await _check_cut_short_walk_sets_nobody_off()
@@ -50,6 +54,8 @@ func _ready() -> void:
 	await _check_boxed_in_follower_gives_input_back()
 	await _check_recruit_joins_the_back()
 	await _check_freed_follower_drops_out()
+	_check_close_up_cells()
+	_check_spread_keeps_followers_behind()
 	if _failures.is_empty():
 		print("party follow contract: OK")
 		get_tree().quit(0)
@@ -275,6 +281,87 @@ func _check_walk_in_line_holds_no_input() -> void:
 		_fail("followers in line ended on %s and %s, not idle" % [_first.animation, _second.animation])
 
 
+## Handing the lead to the back of the line: they are selected, and the others walk in behind
+func _check_new_leader_takes_the_line() -> void:
+	_place(Vector2i(4, 4), Vector2i(3, 4), Vector2i(2, 4))
+	_follow.set_leader(_second)
+	if _follow.leader != _second or _follow.followers != [_leader, _first] or _mover.selected() != _second:
+		_fail("set_leader left %s leading %s" % [_follow.leader.name, _follow.followers])
+	if not _mover.walk(_second, Vector2i(2, 8)):
+		_fail("refused the new leader a walk to (2, 8)")
+		return
+	await _mover.move_finished
+	if not await _settled():
+		return
+	if _second.cell != Vector2i(2, 8) or not _is_line(_second, [_leader, _first]):
+		_fail("behind the new leader the line ended at %s, %s, %s" % [_second.cell, _leader.cell, _first.cell])
+	_follow.set_leader(_leader)
+	_follow.followers.assign([_first, _second])
+
+
+## A 1-wide hall with a dead end, where nobody can get past anybody
+func _check_corridor() -> void:
+	var walls: Array[Vector2i] = []
+	for x in 14:
+		walls.append_array([Vector2i(x, 4), Vector2i(x, 6)])
+	walls.append(Vector2i(11, 5))
+	for wall in walls:
+		_grid.set_terrain(wall, TileType.Id.WALL)
+	var third := _unit("third", Vector2i(0, 0))
+	_follow.add_follower(third)
+	third.cell = Vector2i(2, 5)
+	_place(Vector2i(5, 5), Vector2i(4, 5), Vector2i(3, 5))
+	_visited[third] = [third.cell]
+	var rest: Array = [_first, _second, third]
+	# Back through the line, forward into the dead end, out again, one more cell, then back through
+	for cell: Vector2i in [Vector2i(1, 5), Vector2i(10, 5), Vector2i(2, 5),
+			Vector2i(1, 5), Vector2i(7, 5)]:
+		if not await _walk_and_settle(cell):
+			break
+		if _leader.cell != cell or not _is_line(_leader, rest):
+			_fail("in the corridor, a walk to %s left the party at %s, %s, %s, %s"
+					% [cell, _leader.cell, _first.cell, _second.cell, third.cell])
+			break
+	# The same with the lead handed to whoever is in the middle of the line, once their last step lands
+	await get_tree().create_timer(_mover.seconds_per_step * 5).timeout
+	var middle: Node3D = _follow.followers.filter(func(unit: Node) -> bool:
+		return PathGrid.distance(unit.cell, _leader.cell) == 2)[0]
+	_follow.set_leader(middle)
+	for cell: Vector2i in [Vector2i(1, 5), Vector2i(9, 5)]:
+		var others: Array = [_leader, _first, _second, third].filter(func(unit: Node) -> bool: return unit != middle)
+		if not _mover.walk(middle, cell):
+			_fail("refused the new leader a walk along the corridor to %s" % cell)
+			break
+		await _mover.move_finished
+		if not await _settled():
+			break
+		if middle.cell != cell or not _is_line(middle, others):
+			_fail("behind a leader from mid-line, a walk to %s did not end in a line" % cell)
+			break
+	for unit: Node in [_first, _second, third]:
+		_check_steps_are_single_cells(unit)
+	_follow.set_leader(_leader)
+	_follow.remove_follower(third)
+	_follow.followers.assign([_first, _second])
+	_visited.erase(third)
+	third.free()
+	for wall in walls:
+		_grid.set_terrain(wall, TileType.Id.FLOOR)
+
+
+## Whether the others trail off head one neighbouring cell at a time, in whatever order
+func _is_line(head: Node, rest: Array) -> bool:
+	var at: Vector2i = head.cell
+	var waiting := rest.duplicate()
+	while not waiting.is_empty():
+		var next := waiting.filter(func(unit: Node) -> bool: return PathGrid.distance(unit.cell, at) == 1)
+		if next.is_empty():
+			return false
+		at = next[0].cell
+		waiting.erase(next[0])
+	return true
+
+
 func _check_boxed_in_follower_gives_input_back() -> void:
 	var walls: Array[Vector2i] = [Vector2i(11, 8), Vector2i(13, 8), Vector2i(12, 7), Vector2i(12, 9)]
 	for wall in walls:
@@ -310,6 +397,87 @@ func _check_freed_follower_drops_out() -> void:
 		_fail("a freed follower is still in the line of %d" % _follow.followers.size())
 	if _first.cell != Vector2i(7, 7) or _second.cell != Vector2i(6, 7):
 		_fail("the line after a freed follower ended at %s and %s" % [_first.cell, _second.cell])
+
+
+func _check_close_up_cells() -> void:
+	# 1-wide corridor with an antechamber, an enemy ahead, and an NPC in the upper alcove.
+	var corridor_cells: Array[Vector2i] = [
+		Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 2), Vector2i(4, 2), Vector2i(5, 2), Vector2i(6, 2),
+		Vector2i(3, 1), Vector2i(3, 3), Vector2i(4, 1),
+	]
+	var corridor := PathGrid.new(corridor_cells)
+	var blocked: Dictionary[Vector2i, bool] = {
+		Vector2i(6, 2): true, # enemy ahead
+		Vector2i(4, 1): true, # bystander NPC beside corridor
+		Vector2i(3, 1): true, # NPC in upper alcove
+	}
+	var strung_out: Array[Vector2i] = [Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 2)]
+	var closed := FollowScript.close_up_cells(Vector2i(5, 2), strung_out, corridor, blocked)
+	var expected_corridor: Array[Vector2i] = [
+		Vector2i(5, 2), Vector2i(4, 2), Vector2i(3, 2), Vector2i(2, 2), Vector2i(3, 3),
+	]
+	if closed != expected_corridor:
+		_fail("corridor close-up returned %s, expected %s" % [closed, expected_corridor])
+
+	# With the upper alcove unblocked, equidistant antechamber cells tie-break by (y, x).
+	var alcove_closed := FollowScript.close_up_cells(
+		Vector2i(5, 2),
+		strung_out,
+		corridor,
+		{Vector2i(6, 2): true, Vector2i(4, 1): true}
+	)
+	var expected_alcove: Array[Vector2i] = [
+		Vector2i(5, 2), Vector2i(4, 2), Vector2i(3, 2), Vector2i(2, 2), Vector2i(3, 1),
+	]
+	if alcove_closed != expected_alcove:
+		_fail("alcove close-up returned %s, expected %s" % [alcove_closed, expected_alcove])
+
+	# Open room: followers already adjacent to the hero keep their real cells.
+	var room := PathGrid.from_size(7, 7)
+	var beside: Array[Vector2i] = [Vector2i(3, 4), Vector2i(2, 3)]
+	var room_closed := FollowScript.close_up_cells(Vector2i(3, 3), beside, room, {Vector2i(4, 3): true})
+	var expected_room: Array[Vector2i] = [Vector2i(3, 3), Vector2i(3, 4), Vector2i(2, 3)]
+	if room_closed != expected_room:
+		_fail("open room close-up moved adjacent followers to %s" % [room_closed])
+
+	# Null PathGrid fallback preserves [hero_cell] + follower_cells.
+	var fallback := FollowScript.close_up_cells(Vector2i(3, 3), beside, null, {})
+	if fallback != expected_room:
+		_fail("null PathGrid fallback returned %s" % [fallback])
+
+
+## The mage, recruited last, used to open corridor fights next to the enemy: whoever spreads out last
+## takes what the others left, and the nearest such cells were the ones in front of the leader.
+func _check_spread_keeps_followers_behind() -> void:
+	# 2-wide corridor, the line walking +x behind the leader, an enemy three cells ahead
+	var corridor := PathGrid.from_size(12, 2)
+	var hero := Vector2i(5, 0)
+	var enemy := Vector2i(8, 0)
+	var blocked: Dictionary[Vector2i, bool] = {enemy: true}
+	var line: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
+
+	var blind := FollowScript.spread_cells(hero, line, corridor, blocked)
+	var expected_blind: Array[Vector2i] = [hero, Vector2i(3, 0), Vector2i(4, 1), Vector2i(7, 0)]
+	if blind != expected_blind:
+		_fail("spread without threats returned %s, expected the old layout %s" % [blind, expected_blind])
+
+	var threats: Array[Vector2i] = [enemy]
+	var aware := FollowScript.spread_cells(hero, line, corridor, blocked, 2, 4, threats)
+	var expected_aware: Array[Vector2i] = [hero, Vector2i(3, 0), Vector2i(4, 1), Vector2i(1, 0)]
+	if aware != expected_aware:
+		_fail("spread with the enemy at %s returned %s, expected %s" % [enemy, aware, expected_aware])
+	for index in range(1, aware.size()):
+		var cell := aware[index]
+		if cell.x > hero.x or PathGrid.distance(cell, enemy) < PathGrid.distance(hero, enemy):
+			_fail("follower %d opened the fight on %s, ahead of the leader on %s" % [index, cell, hero])
+
+	# Nowhere beside or behind in reach: a follower still gets a cell rather than none
+	var stub := PathGrid.from_size(7, 1)
+	var cramped := FollowScript.spread_cells(
+		Vector2i(1, 0), [Vector2i(0, 0)] as Array[Vector2i], stub, {Vector2i(6, 0): true}, 2, 4, [Vector2i(6, 0)] as Array[Vector2i]
+	)
+	if cramped.size() != 2 or cramped[1] == Vector2i(1, 0) or cramped[1] == Vector2i(6, 0):
+		_fail("a cramped spread with only cells ahead returned %s" % [cramped])
 
 
 ## Puts the state machine in `state` by the legal route, as unit_mover_contract does

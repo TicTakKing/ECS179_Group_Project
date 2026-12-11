@@ -1,13 +1,16 @@
 [gd_scene format=3 uid="uid://brpeo8pg75lr2"]
 
 [ext_resource type="PackedScene" uid="uid://clle4fnog7nqd" path="res://entities/visuals/character_visuals.tscn" id="1_4u5bx"]
-[ext_resource type="AnimationLibrary" path="res://entities/visuals/animation_libraries/healer_visuals.res" id="2_q64bp"]
+[ext_resource type="Texture2D" uid="uid://chnt4d7kxc5kb" path="res://common/assets/characters/healer/sprite_sheets/healer_idle.png" id="2_0ec1c"]
+[ext_resource type="AnimationLibrary" uid="uid://b2ogn5kbc8n2x" path="res://entities/visuals/animation_libraries/healer_visuals.tres" id="3_jme3v"]
 
 [node name="CharacterVisuals" unique_id=1160024994 instance=ExtResource("1_4u5bx")]
 
 [node name="IsoSprite3D" parent="." index="0" unique_id=98734552]
 body_px = Rect2i(16, 15, 32, 32)
-frame = 0
+texture = ExtResource("2_0ec1c")
+hframes = 12
+vframes = 4
 
 [node name="AnimationPlayer" parent="." index="1" unique_id=994865117]
-libraries/healer_visuals = ExtResource("2_q64bp")
+libraries/healer_visuals = ExtResource("3_jme3v")

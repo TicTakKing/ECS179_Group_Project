@@ -90,6 +90,11 @@ const STATE_NOTES := {
 	),
 	GameManager.State.GAME_OVER: "GameOverMenu: Retry Battle and Restart Game.",
 	GameManager.State.VICTORY: "VictoryMenu: Play Again.",
+	GameManager.State.LEVEL_UP: (
+		"World visible under the LevelUpPicker. It opens by itself after XP leaves a member "
+		+ "owing a pick, and closes back to exploration once every pick is made. Entering "
+		+ "LEVEL_UP alone shows no cards."
+	),
 }
 
 enum Mode { STATES, SHEETS, SURFACES }

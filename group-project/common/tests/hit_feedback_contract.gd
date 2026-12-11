@@ -11,6 +11,9 @@
 ## 7) Floating number `scale`, `pivot_offset`, and float distance scale with `CameraRig.zoom`
 ##    (and fall back to orthogonal `Camera3D.size` when `camera_rig` is a bare `Camera3D`).
 ## 8) Zero `theme_override_*` properties are set anywhere.
+## 9) A status that lands floats its name over the fighter in its own colour, in the theme's
+##    outlined look; mid-ability it waits for the hit, shows once even when no HP moved, stacks
+##    above the number it lands with, and is dropped when combat ends.
 ##
 ## Run from the project root:
 ##     godot --headless --path . common/tests/hit_feedback_contract.tscn
@@ -38,6 +41,7 @@ func _ready() -> void:
 	await _check_state_change_cleanup_and_reentry()
 	await _check_zoom_scaling_and_fallback()
 	_check_missing_camera_fallback()
+	await _check_in_place_combat_camera_rig()
 	_finish()
 
 
@@ -214,6 +218,65 @@ func _check_spawn_vs_damage_and_heal() -> void:
 			_has_no_label_overrides(heal_label),
 			"heal label has zero theme overrides"
 		)
+
+	# A stunned fighter's skipped turn says so over its head, in the accent color
+	feedback.clear_floating_labels()
+	EventBus.turn_skipped.emit(hero)
+	var stunned_labels := feedback.floating_labels()
+	_expect(stunned_labels.size() == 1 and stunned_labels[0].text == "Stunned",
+		"a skipped turn spawns a floating 'Stunned'")
+	if stunned_labels.size() == 1:
+		_expect(_rgb_approx(stunned_labels[0].self_modulate, UiDesign.ACCENT), "and it uses UiDesign.ACCENT")
+	_expect(is_equal_approx(Engine.time_scale, 1.0), "and a skipped turn triggers no hitstop")
+	feedback.clear_floating_labels()
+
+	# A status that lands floats its name over the fighter, in its own colour
+	var slow: StatusEffectData = preload("res://combat/status_effects/slow.tres")
+	hero.apply_status(slow)
+	var status_labels := feedback.floating_labels()
+	_expect(status_labels.size() == 1 and status_labels[0].text == slow.shown_name(),
+		"applying a status floats its name")
+	if status_labels.size() == 1:
+		_expect(_rgb_approx(status_labels[0].self_modulate, slow.popup_color()), "and it uses the status's colour")
+		_expect(status_labels[0].theme_type_variation == HitFeedback.STATUS_VARIATION,
+			"and it takes the theme's outlined look, set as a variation")
+		_expect(_has_no_label_overrides(status_labels[0]), "and has zero per-control overrides")
+	_expect(is_equal_approx(Engine.time_scale, 1.0), "and a status triggers no hitstop")
+	feedback.clear_floating_labels()
+
+	# Mid-ability it waits for the hit like a number does, and shows even when no HP moved
+	hero.ability_impact_hp_before = hero.data.hp
+	hero.apply_status(slow)
+	_expect(feedback.floating_labels().is_empty(), "a status landing mid-ability waits for the hit")
+	hero.ability_impact_hp_before = -1
+	hero.ability_impact_presented.emit(0, false)
+	_expect(feedback.floating_labels().size() == 1, "and shows once the impact is presented, though no HP moved")
+	hero.ability_impact_presented.emit(0, false)
+	_expect(feedback.floating_labels().size() == 1, "and only once")
+	feedback.clear_floating_labels()
+
+	# Landing with a number, it stacks above it rather than on top of it
+	hero.ability_impact_hp_before = hero.data.hp
+	hero.apply_status(slow)
+	hero.ability_impact_hp_before = -1
+	hero.ability_impact_presented.emit(3, false)
+	var stacked := feedback.floating_labels()
+	_expect(stacked.size() == 2, "a status landing with a heal shows beside its number (%d labels)" % stacked.size())
+	if stacked.size() == 2:
+		var number := stacked[0] if stacked[0].text.begins_with("+") else stacked[1]
+		var name_label := stacked[1] if number == stacked[0] else stacked[0]
+		_expect(number.text == "+3" and name_label.text == slow.shown_name(), "one is the number and one is the name")
+		_expect(name_label.position.y < number.position.y, "and the name sits above the number")
+	feedback.clear_floating_labels()
+
+	# A status still held when combat ends is dropped, not shown in the next fight
+	hero.ability_impact_hp_before = hero.data.hp
+	hero.apply_status(slow)
+	hero.ability_impact_hp_before = -1
+	EventBus.state_changed.emit(GameManager.State.EXPLORATION)
+	hero.ability_impact_presented.emit(0, false)
+	_expect(feedback.floating_labels().is_empty(), "a held status is dropped when combat ends")
+	feedback.clear_floating_labels()
 
 	# Wait past float_sec and confirm labels queue_free cleanly.
 	await get_tree().create_timer(0.26, true, false, true).timeout
@@ -589,6 +652,191 @@ func _check_missing_camera_fallback() -> void:
 			"missing camera falls back to viewport center"
 		)
 	feedback.queue_free()
+
+
+func _check_in_place_combat_camera_rig() -> void:
+	print("-- in-place combat switches HitFeedback.camera_rig to World/CameraRig and restores Combat/CameraRig")
+	var main_scene := load("res://common/scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate()
+	add_child(main)
+	await get_tree().process_frame
+
+	var world := main.get_node("World")
+	var combat := main.get_node("Combat")
+	var world_rig := world.get_node("CameraRig") as CameraRig
+	var world_cam := world_rig.get_node("Camera3D") as Camera3D
+	var combat_rig := combat.get_node("CameraRig") as CameraRig
+	var feedback := combat.get_node("HitFeedback") as HitFeedback
+	feedback.hitstop_enabled = false
+	feedback.float_sec = 0.25
+
+	var saved_state := GameManager.current_state
+	var saved_dungeon: Variant = GameManager.current_dungeon
+	GameManager.change_state(GameManager.State.EXPLORATION)
+	var dungeon := DungeonData.new()
+	for y in range(10):
+		for x in range(12):
+			dungeon.walkable_cells.append(Vector2i(x, y))
+	dungeon.player_spawn = Vector2i(2, 4)
+	dungeon.encounter_cells = [Vector2i(8, 6)]
+	GameManager.load_dungeon(dungeon)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_expect(
+		feedback.camera_rig == combat_rig,
+		"HitFeedback starts wired to Combat/CameraRig before in-place combat"
+	)
+
+	combat_rig.bounds = Rect2i()
+	combat_rig.focus = Vector3(200.0, 0.0, 200.0)
+	var payload := EncounterData.with_cells(
+		EncounterData.slime_default().to_dict(),
+		[Vector2i(2, 4)] as Array[Vector2i],
+		[Vector2i(8, 6)] as Array[Vector2i],
+	)
+	EventBus.encounter_started.emit(payload)
+	var deadline := Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if GameManager.is_state(GameManager.State.COMBAT) and combat.current_actor != null:
+			break
+
+	_expect(
+		GameManager.is_state(GameManager.State.COMBAT) and feedback.camera_rig == world_rig,
+		"HitFeedback.camera_rig switches to World/CameraRig during in-place combat"
+	)
+	world_rig.zoom = 1.5
+	await get_tree().process_frame
+
+	var probe_world := IsoMetrics.cell_to_world(Vector2i(3, 4))
+	var viewport_size := get_viewport().get_visible_rect().size
+	var expected_world := IsoMetrics.camera_to_screen(
+		world_cam.unproject_position(probe_world + feedback.world_offset), viewport_size
+	)
+	var combat_cam := combat_rig.get_node("Camera3D") as Camera3D
+	var expected_combat := IsoMetrics.camera_to_screen(
+		combat_cam.unproject_position(probe_world + feedback.world_offset), viewport_size
+	)
+	var label := feedback.spawn_text(probe_world, "-5", UiDesign.DANGER)
+	_expect(label != null, "in-place combat spawns floating damage label")
+	if label != null:
+		var visual_center := label.get_transform() * (label.size * 0.5)
+		_expect(
+			label.scale.is_equal_approx(Vector2.ONE * 1.5),
+			"in-place floating label scales with World/CameraRig zoom 1.5 (got %v)" % label.scale
+		)
+		_expect(
+			visual_center.distance_to(expected_world) < 1.5
+			and expected_world.distance_to(expected_combat) > 10.0,
+			"in-place floating label projects from World/CameraRig %v, not Combat/CameraRig %v (got %v)"
+			% [expected_world, expected_combat, visual_center]
+		)
+
+	var striker_target := combat.current_actor as Character
+	var original_offset := Vector2(world_cam.h_offset, world_cam.v_offset)
+	var arena_offset := Vector2(combat_cam.h_offset, combat_cam.v_offset)
+	_expect(striker_target != null, "in-place combat has a target for strike feedback")
+	if striker_target != null:
+		striker_target.ability_impact_presented.emit(3, false)
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+			"healing does not shake the camera")
+		striker_target.ability_impact_presented.emit(-3, false)
+		var strike_offset := Vector2(world_cam.h_offset, world_cam.v_offset)
+		_expect(strike_offset.distance_to(original_offset) > 0.0
+			and Vector2(combat_cam.h_offset, combat_cam.v_offset) == arena_offset,
+			"a damaging strike shakes the active world camera only")
+		striker_target.ability_impact_presented.emit(-3, false)
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset).is_equal_approx(strike_offset),
+			"simultaneous impacts do not add camera offsets")
+		var target_material := striker_target.visuals.sprite.artwork.material as ShaderMaterial
+		_expect(_rgb_approx(target_material.get_shader_parameter(&"flash_color"), Color.WHITE),
+			"an ordinary damaging strike keeps its white flash")
+		striker_target.ability_impact_presented.emit(-3, true)
+		var defeat_offset := Vector2(world_cam.h_offset, world_cam.v_offset)
+		_expect(defeat_offset.distance_to(original_offset) > 2.0 * strike_offset.distance_to(original_offset),
+			"a killing blow shakes the camera harder than an ordinary strike")
+		_expect(_rgb_approx(target_material.get_shader_parameter(&"flash_color"), HitFeedback.DEFEAT_FLASH_COLOR),
+			"a killing blow flashes the target red")
+		var other_target: Character = combat._enemies[0] if striker_target.is_player_side else combat._party[0]
+		other_target.ability_impact_presented.emit(-3, false)
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset).is_equal_approx(defeat_offset),
+			"a later target in the same area attack does not weaken the killing shake")
+		Engine.time_scale = 0.05
+		await get_tree().create_timer(0.24, true, false, true).timeout
+		Engine.time_scale = 1.0
+		_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+			"strike shake finishes in real time despite hitstop")
+		striker_target.ability_impact_presented.emit(-3, false)
+
+	GameManager.request_pause()
+	_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+		"pausing clears the strike offset immediately")
+	await get_tree().process_frame
+	_expect(
+		feedback.camera_rig == world_rig,
+		"PAUSE keeps HitFeedback.camera_rig on World/CameraRig"
+	)
+	GameManager.resume_from_pause()
+	await get_tree().process_frame
+	_expect(
+		feedback.camera_rig == world_rig,
+		"resuming from PAUSE keeps HitFeedback.camera_rig on World/CameraRig"
+	)
+
+	if is_instance_valid(striker_target):
+		striker_target.ability_impact_presented.emit(-3, false)
+	combat._finish(true)
+	_expect(Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+		"leaving combat clears the strike offset immediately")
+	await get_tree().process_frame
+	_expect(
+		feedback.camera_rig == combat_rig,
+		"exiting in-place combat restores HitFeedback.camera_rig to Combat/CameraRig"
+	)
+
+	EventBus.encounter_started.emit(EncounterData.slime_default().to_dict())
+	deadline = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if GameManager.is_state(GameManager.State.COMBAT) and combat.current_actor != null and combat.current_actor.is_player_side:
+			break
+	var arena_target := combat.current_actor as Character
+	_expect(arena_target != null and arena_target.is_player_side, "arena combat reaches a player turn")
+	if arena_target != null and arena_target.is_player_side:
+		arena_target.ability_impact_presented.emit(-3, false)
+		_expect(Vector2(combat_cam.h_offset, combat_cam.v_offset).distance_to(arena_offset) > 0.0
+			and Vector2(world_cam.h_offset, world_cam.v_offset) == original_offset,
+			"a damaging strike shakes the active arena camera only")
+		var defeated: Character = combat._enemies[0]
+		arena_target.cell = Vector2i.ZERO
+		defeated.cell = Vector2i.RIGHT
+		defeated.data.hp = 1
+		var defeat_material := defeated.visuals.sprite.artwork.material as ShaderMaterial
+		var visible_defeat := [0]
+		defeated.ability_impact_presented.connect(func(delta: int, lethal: bool) -> void:
+			if delta < 0 and lethal and combat.is_visible_in_tree() and defeated.is_visible_in_tree() \
+				and _rgb_approx(defeat_material.get_shader_parameter(&"flash_color"), HitFeedback.DEFEAT_FLASH_COLOR):
+				visible_defeat[0] = Time.get_ticks_msec()
+		)
+		var sword: AbilityData = preload("res://combat/abilities/sword.tres")
+		_expect(combat.use_ability(sword, defeated), "the arena player can defeat the last enemy with Sword")
+		deadline = Time.get_ticks_msec() + 6000
+		while GameManager.is_state(GameManager.State.COMBAT) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		_expect(visible_defeat[0] > 0 and Time.get_ticks_msec() - visible_defeat[0] >= 150
+			and GameManager.is_state(GameManager.State.EXPLORATION),
+			"the final enemy flashes on screen before the arena closes")
+	if GameManager.is_state(GameManager.State.COMBAT):
+		combat._finish(true)
+
+	GameManager.current_dungeon = saved_dungeon
+	if GameManager.can_change_to(GameManager.State.MAIN_MENU):
+		GameManager.change_state(GameManager.State.MAIN_MENU)
+	if saved_state == GameManager.State.EXPLORATION and GameManager.can_change_to(saved_state):
+		GameManager.change_state(saved_state)
+	main.queue_free()
+	await get_tree().process_frame
 
 
 func _rgb_approx(a: Color, b: Color) -> bool:

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Resource" path="res://combat/status_effects/haste.tres" id="2_status"]
+
+[resource]
+script = ExtResource("1_ability")
+id = &"fleet"
+display_name = "Fleet"
+cost = 1
+target = 2
+effect = 2
+min_range = 0
+max_range = 0
+dice_count = 0
+status = ExtResource("2_status")

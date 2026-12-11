@@ -3,7 +3,7 @@ extends Control
 ## Styled from Macie's combat UI sheet (buttons, panels) and the Craftpix Gothic font.
 
 const COMBAT_SHEET := preload("res://ui/assets/combat_sheet.png")
-const FONT := preload("res://ui/assets/fonts/simplified_gothic.otf")
+const FONT := preload("res://ui/assets/fonts/glyphstate_micro.tres")
 ## 48x48 button states and the dark box on ui/assets/combat_sheet.png.
 const BUTTON_NORMAL := Rect2(144, 48, 48, 48)
 const BUTTON_HOVER := Rect2(208, 48, 48, 48)
@@ -12,19 +12,32 @@ const PANEL_BOX := Rect2(32, 48, 48, 48)
 ## Rounded corners stay intact; only the middle stretches.
 const NINE_MARGIN := 8
 const MAIN_MENU_SCRIM_ALPHA := 0.24
+## The least room kept between the pause title and whatever sits above or below it
+const TITLE_GAP := 8.0
 
 @onready var _main_menu: Control = $MainMenu
 @onready var _sky_viewport: SubViewport = $MainMenu/Sky/SkyViewport
 @onready var _sky_camera: Camera3D = $MainMenu/Sky/SkyViewport/SkyCamera
 @onready var _pause: Control = $PauseMenu
 @onready var _pause_party: PartyPanel = $PauseMenu/PartyPanel
+@onready var _pause_title: Label = $PauseMenu/Title
+@onready var _pause_buttons: Control = $PauseMenu/Buttons
 @onready var _game_over: Control = $GameOverMenu
 @onready var _victory: Control = $VictoryMenu
 @onready var _start_button: Button = $MainMenu/Box/VBox/Start
+@onready var _settings_button: Button = $MainMenu/Box/VBox/Settings
+@onready var _title_box: Control = $MainMenu/Box
+@onready var _settings_box: Control = $MainMenu/SettingsBox
+@onready var _master_slider: HSlider = $MainMenu/SettingsBox/VBox/Volumes/Master
+@onready var _music_slider: HSlider = $MainMenu/SettingsBox/VBox/Volumes/Music
+@onready var _sfx_slider: HSlider = $MainMenu/SettingsBox/VBox/Volumes/Sfx
+@onready var _fullscreen_button: Button = $MainMenu/SettingsBox/VBox/Fullscreen
 
 var _input: InputController = null
 var _dungeon_loader: DungeonLoader
 var _start_pending := false
+## The title's place in menus.tscn. It only ever moves up from here
+var _title_home_top := 0.0
 
 
 func _ready() -> void:
@@ -32,8 +45,17 @@ func _ready() -> void:
 	theme = _build_theme()
 	_dress_main_menu()
 	_link_focus_rings()
+	_title_home_top = _pause_title.offset_top
+	_pause_party.card_top_changed.connect(_on_party_card_top_changed)
 	EventBus.state_changed.connect(_show_for)
 	_start_button.pressed.connect(_start_game)
+	_settings_button.pressed.connect(_open_settings)
+	$MainMenu/SettingsBox/VBox/Back.pressed.connect(_close_settings)
+	_master_slider.value_changed.connect(func(value: float) -> void: AudioManager.set_volume(&"Master", value))
+	_music_slider.value_changed.connect(
+		func(value: float) -> void: AudioManager.set_volume(AudioManager.MUSIC_BUS, value))
+	_sfx_slider.value_changed.connect(_set_sfx_volume)
+	_fullscreen_button.toggled.connect(_set_fullscreen)
 	$PauseMenu/Buttons/Resume.pressed.connect(GameManager.resume_from_pause)
 	$PauseMenu/Buttons/Restart.pressed.connect(GameManager.restart_game)
 	$GameOverMenu/VBox/Retry.pressed.connect(func(): get_tree().current_scene.request_retry())
@@ -44,6 +66,8 @@ func _ready() -> void:
 
 func _show_for(state: int) -> void:
 	_main_menu.visible = state == GameManager.State.MAIN_MENU
+	if not _main_menu.visible:
+		_close_settings()
 	_pause.visible = state == GameManager.State.PAUSE
 	_game_over.visible = state == GameManager.State.GAME_OVER
 	_victory.visible = state == GameManager.State.VICTORY
@@ -78,7 +102,8 @@ func _dress_main_menu() -> void:
 
 ## The one transition MAIN_MENU allows.
 func _start_game() -> void:
-	if _start_pending or not GameManager.is_state(GameManager.State.MAIN_MENU):
+	# Enter with nothing focused still reaches here, so an open settings box has to refuse it
+	if _start_pending or _settings_box.visible or not GameManager.is_state(GameManager.State.MAIN_MENU):
 		return
 	if _dungeon_loader != null and _dungeon_loader.is_generating:
 		_start_pending = true
@@ -91,6 +116,49 @@ func _start_game() -> void:
 		if not GameManager.is_state(GameManager.State.MAIN_MENU):
 			return
 	GameManager.change_state(GameManager.State.EXPLORATION)
+
+
+## Sets the effects volume and plays a click at it, so the slider can be set by ear
+func _set_sfx_volume(value: float) -> void:
+	AudioManager.set_volume(AudioManager.SFX_BUS, value)
+	SfxDirector.play(&"ui_move")
+
+
+## Swaps the title box for the settings box, read from the live buses and window
+func _open_settings() -> void:
+	_master_slider.set_value_no_signal(AudioManager.volume(&"Master"))
+	_music_slider.set_value_no_signal(AudioManager.volume(AudioManager.MUSIC_BUS))
+	_sfx_slider.set_value_no_signal(AudioManager.volume(AudioManager.SFX_BUS))
+	_show_fullscreen(DisplayServer.window_get_mode() in [
+		DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,
+	])
+	_title_box.visible = false
+	_settings_box.visible = true
+	_sync_focus()
+
+
+## Saves the volumes and brings the title box back
+func _close_settings() -> void:
+	if not _settings_box.visible:
+		return
+	AudioManager.save_settings()
+	_settings_box.visible = false
+	_title_box.visible = true
+	if _pad_driving() and _main_menu.visible:
+		_settings_button.grab_focus()
+	else:
+		_release_keyboard()
+
+
+func _set_fullscreen(on: bool) -> void:
+	DisplayServer.window_set_mode(
+		DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
+	_show_fullscreen(on)
+
+
+func _show_fullscreen(on: bool) -> void:
+	_fullscreen_button.set_pressed_no_signal(on)
+	_fullscreen_button.text = "Fullscreen: %s" % ("On" if on else "Off")
 
 
 func bind_dungeon_loader(loader: DungeonLoader) -> void:
@@ -141,11 +209,24 @@ func _on_pause_pressed() -> void:
 		GameManager.request_pause()
 
 
-## Cancel only ever backs out of the pause screen. Escape never reaches it -- the
-## controller reads Escape as `pause` first -- so this is the pad and the right mouse
+## Lifts "Game Paused" when a tall party card rises under it, so they never overlap.
+## It never goes below its place in the scene, or up into the button row
+func _on_party_card_top_changed(card_top: float) -> void:
+	var height := _pause_title.offset_bottom - _pause_title.offset_top
+	var lowest_bottom := card_top - TITLE_GAP
+	var top := minf(_title_home_top, lowest_bottom - height)
+	top = maxf(top, _pause_buttons.get_rect().end.y + TITLE_GAP)
+	_pause_title.offset_top = top
+	_pause_title.offset_bottom = top + height
+
+
+## Cancel backs out of the settings box or the pause screen. Escape never reaches it -- the
+## controller reads Escape as `pause` first -- so this is Backspace, the pad and the right mouse
 ## button, and the other three menus are states with no way back.
 func _on_cancel_pressed() -> void:
-	if GameManager.is_state(GameManager.State.PAUSE):
+	if _settings_box.visible:
+		_close_settings()
+	elif GameManager.is_state(GameManager.State.PAUSE):
 		GameManager.resume_from_pause()
 
 
@@ -161,7 +242,7 @@ func _on_navigate_requested(step: Vector2i) -> void:
 	var buttons := _panel_buttons(panel)
 	if buttons.is_empty():
 		return
-	var holder := _keyboard_holder() as Button
+	var holder := _keyboard_holder()
 	if holder == null or not buttons.has(holder):
 		_focus_primary()
 		return
@@ -185,11 +266,14 @@ func _active_panel() -> Control:
 	return null
 
 
-func _panel_buttons(panel: Control) -> Array[Button]:
+## The focusable controls of a panel in ring order, sliders included
+func _panel_buttons(panel: Control) -> Array[Control]:
 	if panel == _main_menu:
-		return [$MainMenu/Box/VBox/Start as Button]
+		if _settings_box.visible:
+			return _settings_controls()
+		return [_start_button, _settings_button]
 	if panel == _pause:
-		var buttons: Array[Button] = [
+		var buttons: Array[Control] = [
 			$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button,
 		]
 		buttons.append_array(_pause_party.slot_buttons())
@@ -216,7 +300,8 @@ func _focus_primary() -> void:
 		return
 	var buttons := _panel_buttons(panel)
 	for button in buttons:
-		if not button.disabled:
+		var base := button as BaseButton
+		if base == null or not base.disabled:
 			button.grab_focus()
 			return
 
@@ -238,14 +323,20 @@ func _pad_driving() -> bool:
 	return _input != null and _input.is_pad_driving()
 
 
+func _settings_controls() -> Array[Control]:
+	return [_master_slider, _music_slider, _sfx_slider, _fullscreen_button, $MainMenu/SettingsBox/VBox/Back as Button]
+
+
 func _link_focus_rings() -> void:
-	_link_ring([$MainMenu/Box/VBox/Start as Button], true)
+	_link_ring([_start_button, _settings_button], true)
+	# Vertical, so the pad's left and right stay with a focused slider
+	_link_ring(_settings_controls(), true)
 	_link_ring([$PauseMenu/Buttons/Resume as Button, $PauseMenu/Buttons/Restart as Button], false)
 	_link_ring([$GameOverMenu/VBox/Retry as Button, $GameOverMenu/VBox/Restart as Button], true)
 	_link_ring([$VictoryMenu/VBox/PlayAgain as Button], true)
 
 
-func _link_ring(buttons: Array[Button], vertical: bool) -> void:
+func _link_ring(buttons: Array[Control], vertical: bool) -> void:
 	for i in buttons.size():
 		var previous := buttons[(i - 1 + buttons.size()) % buttons.size()]
 		var next := buttons[(i + 1) % buttons.size()]
@@ -263,7 +354,7 @@ func _link_ring(buttons: Array[Button], vertical: bool) -> void:
 func _build_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = FONT
-	t.default_font_size = 16
+	t.default_font_size = UiDesign.FONT_SIZE
 	t.set_color(&"font_color", &"Label", Color.WHITE)
 	for state in [&"font_color", &"font_hover_color", &"font_pressed_color"]:
 		t.set_color(state, &"Button", Color.WHITE)
@@ -277,7 +368,24 @@ func _build_theme() -> Theme:
 	# override. The older panels still carry their own separation, which wins where set.
 	t.set_constant(&"separation", &"VBoxContainer", UiDesign.PAD * 2)
 	t.set_type_variation(&"TitleLabel", &"Label")
-	t.set_font_size(&"font_size", &"TitleLabel", 24)
+	t.set_font_size(&"font_size", &"TitleLabel", UiDesign.FONT_SIZE * 3 / 2)
+	# Volume sliders: a dark track that fills with the accent, outlined in it while focused
+	var track := StyleBoxFlat.new()
+	track.bg_color = UiDesign.INK
+	track.border_color = UiDesign.BORDER
+	track.set_border_width_all(1)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	var fill := track.duplicate() as StyleBoxFlat
+	fill.bg_color = UiDesign.ACCENT
+	var ring := StyleBoxFlat.new()
+	ring.draw_center = false
+	ring.border_color = UiDesign.ACCENT
+	ring.set_border_width_all(1)
+	t.set_stylebox(&"slider", &"HSlider", track)
+	t.set_stylebox(&"grabber_area", &"HSlider", fill)
+	t.set_stylebox(&"grabber_area_highlight", &"HSlider", fill)
+	t.set_stylebox(&"focus", &"HSlider", ring)
 	return t
 
 

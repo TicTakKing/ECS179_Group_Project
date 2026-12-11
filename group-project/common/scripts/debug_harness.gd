@@ -34,5 +34,16 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_parent().request_retry()
 			KEY_E:
 				GameManager.change_state(GameManager.State.EXPLORATION)
+			KEY_P:
+				_grant_level()
 			KEY_X:
 				GameManager.change_state(GameManager.State.GAME_OVER)
+
+
+## Gives the party exactly enough XP for the lowest member's next level, to try level-up picks without fighting
+func _grant_level() -> void:
+	var needed := 0
+	for member in PartyManager.members:
+		if member.level < PartyManager.LEVEL_XP.size():
+			needed = maxi(needed, PartyManager.LEVEL_XP[member.level] - member.xp)
+	PartyManager.award_xp(needed * PartyManager.members.size())
