@@ -12,8 +12,7 @@ const AGGRO_OVERLAY_LAYER := &"aggro_range"
 const JOIN_OVERLAY_LAYER := &"join_range"
 const AGGRO_OVERLAY_COLOR := Color(0.95, 0.72, 0.25, 0.26)
 const JOIN_OVERLAY_COLOR := Color(0.92, 0.34, 0.30, 0.32)
-const ARCHER := preload("res://entities/stats/archer.tres")
-const ROOK_CHARACTER := preload("res://entities/characters/rook.tres")
+
 
 @export var tiles: TileController
 @export var hero: ExplorationCharacter

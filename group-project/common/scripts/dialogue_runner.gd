@@ -164,23 +164,9 @@ func fight() -> void:
 		_end()
 		GameManager.change_state(GameManager.State.EXPLORATION)
 		return
-	var enemy := _npc
-	var enemy_id := _npc_id
-	var spec := {
-		"id": enemy_id,
-		"name": enemy.display_name if enemy else "NPC",
-		"stats": enemy.stats if enemy else ARCHER,
-		# Someone the party could have recruited, so defeating them is worth far more than a monster
-		"xp": PartyManager.NPC_FIGHT_XP,
-	}
-	if enemy != null:
-		var character := CharacterDefinition.find(enemy_id)
-		if character != null:
-			spec["character"] = character
 	_outcome = OUTCOME_COMBAT
 	_end()
-	print("[Dialogue] %s turns hostile" % String(enemy_id))
-	#EventBus.encounter_started.emit({"enemies": [spec], "in_place": true})
+	print("[Dialogue] %s turns hostile" % String(_npc_id))
 
 
 ## Ends the talk after the current line, back to exploring. Use as a choice: ["Bye", runner.leave].
