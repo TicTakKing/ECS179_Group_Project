@@ -1,10 +1,10 @@
-[gd_resource type="Resource" script_class="CharacterStats" format=3]
+[gd_resource type="Resource" script_class="CharacterStats" format=3 uid="uid://dy2yaiqm8xqna"]
 
-[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_8os82"]
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_8os82"]
 [ext_resource type="Resource" path="res://combat/abilities/sword.tres" id="2_hkddo"]
 [ext_resource type="Resource" path="res://combat/abilities/health_potion.tres" id="3_2l7ii"]
-[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_qu6ur"]
-[ext_resource type="Script" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="4_qu6ur"]
+[ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
 [ext_resource type="Resource" path="res://combat/abilities/shield_bash.tres" id="21_shield_bash"]
 [ext_resource type="Resource" path="res://combat/abilities/cleave.tres" id="22_cleave"]
 [ext_resource type="Resource" path="res://combat/abilities/whirlwind.tres" id="23_whirlwind"]
@@ -108,8 +108,8 @@ feat = ExtResource("49_tactician")
 
 [sub_resource type="Resource" id="Unlockable_savage_attack"]
 script = ExtResource("20_unlockable")
-uses = 3
 tags = Array[StringName]([&"melee"])
+uses = 3
 ability = ExtResource("50_savage_attack")
 
 [sub_resource type="Resource" id="Unlockable_stunner"]

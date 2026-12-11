@@ -1,10 +1,10 @@
-[gd_resource type="Resource" script_class="CharacterStats" format=3]
+[gd_resource type="Resource" script_class="CharacterStats" format=3 uid="uid://dj1stkkbcuw8x"]
 
-[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_ability"]
 [ext_resource type="Resource" path="res://combat/abilities/smite.tres" id="2_smite"]
 [ext_resource type="Resource" path="res://combat/abilities/mend.tres" id="3_mend"]
-[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="4_stats"]
-[ext_resource type="Script" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="4_stats"]
+[ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="20_unlockable"]
 [ext_resource type="Resource" path="res://combat/abilities/shield_of_faith.tres" id="21_shield_of_faith"]
 [ext_resource type="Resource" path="res://combat/abilities/bless.tres" id="22_bless"]
 [ext_resource type="Resource" path="res://combat/abilities/regenerate.tres" id="23_regenerate"]
@@ -100,8 +100,8 @@ feat = ExtResource("48_tactician")
 
 [sub_resource type="Resource" id="Unlockable_saving_grace"]
 script = ExtResource("20_unlockable")
-uses = 2
 tags = Array[StringName]([&"guard"])
+uses = 2
 ability = ExtResource("50_saving_grace")
 
 [sub_resource type="Resource" id="Unlockable_scavenger"]

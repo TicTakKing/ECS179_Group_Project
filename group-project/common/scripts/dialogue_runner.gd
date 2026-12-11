@@ -180,7 +180,7 @@ func fight() -> void:
 	_outcome = OUTCOME_COMBAT
 	_end()
 	print("[Dialogue] %s turns hostile" % String(enemy_id))
-	EventBus.encounter_started.emit({"enemies": [spec]})
+	#EventBus.encounter_started.emit({"enemies": [spec], "in_place": true})
 
 
 ## Ends the talk after the current line, back to exploring. Use as a choice: ["Bye", runner.leave].
