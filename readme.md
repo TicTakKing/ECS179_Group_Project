@@ -1491,7 +1491,7 @@ Game Feel
 - Updated DialogueBox [`group-project/ui/dialogue/dialogue_box.gd`](group-project/ui/dialogue/dialogue_box.gd) to add similar SFX to choosing options in dialogue.
 
 **Added a compass:**
-- 
+- Added the Compass scene and script [`group-project/ui/compass.gd`](group-project/ui/compass.gd) to give people a better understanding of where they were in the dungeon. 
 
 ### Contributions outside of roles.
 
@@ -1534,14 +1534,35 @@ No AI was used in any of the following categories, all decisions, designs, and a
 **System Interrelations: Developing**
 "Reason about dependencies and consequences when gameplay systems interact."
 
+**Isosprite3D:**
+- In order to make the visuals appealing in the game, I made Isosprite3D to stretch all character assets. This shows an understanding of the system interrelations with the grid systems and camera systems. 
+**Selector:**
+- In order to make the selector, I had to understand how the GridOverlay system worked, as well as several EventBus systems. I coded it to interact with the already existing GridOverlay code which edits stuff in CombatView, instead of completely rewriting everything.
+
+
 **Game Design Reasoning: Developing**
 "Use design theory to explain or revise an implementation."
+
+**All UI**:
+- Spent several days designing the UI used all throughout the game. Decided to make buttons animated in order to give visual feedback that you were hovering over a button. Gave more feedback by adding SFX.
+- Used the reasoning that I didn't want the UI to be too distracting, so kept designs simple.
+- Redesigned the dialogue box in order to be more appealing and also have a designated place for the name of the character. The original sprites can be seen in [`group-project/ui/assets/combat_sheet`](group-project/ui/assets/combat_sheet). Additionally, designed it so it was clear that you were supposed to pick one of the choices by creating a divider between the NPC's dialogue and your choices. 
 
 **Interaction Design: Developing**
 "Create legible and responsive interactions through controls, timing, visual information, and feedback."
 
-**Evaluation + Iteration: Developing**
+**All animation timings**:
+- Replaced the default animation resources implemented by others by timing all animations in the AnimationPlayer. Used animation principals like anticipation (eg. in attack animations), fast-slow-fast movement, and bounce (eg. in compass animations). Because of this, it is much more obvious what the animations are doing
+**Emit_hit()**:
+- With a method track, I accurately timed attack animations with hurt animations, making it so the player gets visible feedback that they hit an enemy. 
 
+**Evaluation + Iteration: Developing**
+"Observe play, identify an interaction problem, and revise the game in response."
+
+**Selector:**
+- I realized that players were struggling to realize what tiles they could press when walking around in the exploration state. To fix this, I implemented the selector, which highlights the ground when you hover over a tile. Additionally, it highlights a different color when hovering over a wall tile, something that the players cannot walk to.
+**Compass:**
+- In change [959afff3df0074fa64e9a5489db95aaf163c7954] I edited the compass. I realized when play testing that it was quite easy to get lost in the dungeons, especially when you use the rotate controls. To fix this, I implemented a compass that indicates what direction is north when you turn directions. This means the player can navigate the dungeon much easier.
 
 
 <!-- ROSTER: settled 2026-12-05 from `git shortlog -sne --all`. Six people, six sections,
