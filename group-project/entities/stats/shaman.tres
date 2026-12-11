@@ -1,10 +1,51 @@
-[gd_resource type="Resource" script_class="CharacterStats" format=3]
+[gd_resource type="Resource" script_class="CharacterStats" format=3 uid="uid://ctj6i54deo6us"]
 
-[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+[ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_ability"]
 [ext_resource type="Resource" path="res://combat/abilities/hex.tres" id="2_hex"]
 [ext_resource type="Resource" path="res://combat/abilities/mend.tres" id="3_mend"]
 [ext_resource type="Resource" path="res://combat/ai/profiles/support.tres" id="4_profile"]
-[ext_resource type="Script" path="res://common/scripts/character_stats.gd" id="5_stats"]
+[ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="5_stats"]
+[ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="90_unlockable"]
+[ext_resource type="Resource" path="res://combat/abilities/bless.tres" id="91_bless"]
+[ext_resource type="Resource" path="res://combat/abilities/shield_of_faith.tres" id="92_shield_of_faith"]
+[ext_resource type="Resource" path="res://combat/abilities/mass_healing.tres" id="93_mass_healing"]
+[ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="94_plus_strength"]
+[ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="95_plus_dexterity"]
+[ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="96_plus_intelligence"]
+
+[sub_resource type="Resource" id="Unlockable_bless"]
+script = ExtResource("90_unlockable")
+ability = ExtResource("91_bless")
+
+[sub_resource type="Resource" id="Unlockable_shield_of_faith"]
+script = ExtResource("90_unlockable")
+min_level = 3
+ability = ExtResource("92_shield_of_faith")
+
+[sub_resource type="Resource" id="Unlockable_mass_healing"]
+script = ExtResource("90_unlockable")
+min_level = 4
+uses = 1
+ability = ExtResource("93_mass_healing")
+
+[sub_resource type="Resource" id="Unlockable_plus_strength"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("94_plus_strength")
+
+[sub_resource type="Resource" id="Unlockable_plus_dexterity"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("95_plus_dexterity")
+
+[sub_resource type="Resource" id="Unlockable_plus_intelligence"]
+script = ExtResource("90_unlockable")
+min_level = 3
+weight = 3.0
+max_takes = 0
+feat = ExtResource("96_plus_intelligence")
 
 [resource]
 script = ExtResource("5_stats")
@@ -18,4 +59,5 @@ uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 2
 })
 ai_profile = ExtResource("4_profile")
+pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_bless"), SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_plus_strength"), SubResource("Unlockable_plus_dexterity"), SubResource("Unlockable_plus_intelligence")])
 xp_value = 15

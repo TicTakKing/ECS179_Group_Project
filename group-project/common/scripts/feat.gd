@@ -12,6 +12,12 @@ extends Resource
 @export_multiline var description := ""
 
 
+## Added to the owner's STR, DEX or INT while they have this feat, for +1 stat feats.
+## Read through PartyMemberData.modifier(), so rolls, initiative, HP and tooltips all follow
+func stat_bonus(_stat: CharacterStats.Stat) -> int:
+	return 0
+
+
 ## Change this target's result before it lands, e.g. ctx.bonus += 3
 func modify_roll(_ctx: AbilityContext) -> void:
 	pass

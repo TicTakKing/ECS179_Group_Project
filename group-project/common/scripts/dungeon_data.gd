@@ -12,8 +12,13 @@ extends Resource
 @export var npc_spawns: Array[Dictionary] = []
 ## A generated first floor has an exit in place of a boss. Negative coordinates mean no exit.
 @export var exit_cell := Vector2i(-1, -1)
+## The floor number in endless mode, 0 for story floors
+@export var depth := 0
 @export var boss_cell: Vector2i = Vector2i.ZERO
 @export var boss_encounter: Dictionary = {}
+## Endless mode: the boss markers after the first, which is boss_cell. Each fights boss_encounter on its own
+@export var extra_boss_cells: Array[Vector2i] = []
+
 
 
 func is_valid_layout() -> bool:

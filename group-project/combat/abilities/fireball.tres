@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="AbilityData" format=3]
 
 [ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_8n23n"]
+[ext_resource type="Resource" path="res://combat/status_effects/burning.tres" id="2_status"]
 
 [resource]
 script = ExtResource("1_8n23n")
@@ -13,3 +14,6 @@ needs_clear_line = true
 dice_count = 8
 stat = 3
 area_radius = 1
+status = ExtResource("2_status")
+status_chance = 50
+element = 1

@@ -10,3 +10,4 @@ display_name = "Poison Spray"
 max_range = 3
 stat = 3
 status = ExtResource("2_status")
+element = 4

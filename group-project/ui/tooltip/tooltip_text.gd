@@ -61,9 +61,8 @@ static func for_ability(ability: AbilityData, actor: Variant, combat: Variant = 
 	var live_actor: Character = actor as Character if is_instance_valid(actor) else null
 	var live_combat: Node = combat as Node if is_instance_valid(combat) else null
 	lines.name = ability.display_name if ability.display_name != "" else String(ability.id)
-	var stats: CharacterStats = (
-		live_actor.data.stats if live_actor != null and live_actor.data != null else null
-	)
+	# The member, not its class sheet, so a +1 stat feat shows in the figures
+	var stats: PartyMemberData = live_actor.data if live_actor != null and live_actor.data != null else null
 	lines.figures = _figures(ability, live_actor, stats)
 	lines.unavailable = refusal(ability, live_actor, live_combat)
 	lines.description = _description(ability)
@@ -71,11 +70,13 @@ static func for_ability(ability: AbilityData, actor: Variant, combat: Variant = 
 
 
 static func _figures(
-	ability: AbilityData, actor: Character, stats: CharacterStats
+	ability: AbilityData, actor: Character, stats
 ) -> PackedStringArray:
 	var out: PackedStringArray = []
 	if ability.effect != AbilityData.Effect.NONE:
 		out.append("%s  %s" % [_effect_word(ability), _amount(ability, stats)])
+	if ability.element != Element.Type.NONE:
+		out.append("Element  %s" % Element.label(ability.element))
 	out.append("Range  %s" % _range(ability))
 	if ability.area_radius > 0:
 		var shape := String(GridModel.AreaShape.keys()[ability.area_shape]).to_lower()
@@ -98,6 +99,8 @@ static func _figures(
 		out.append("Applies  %s%s" % [ability.status.summary(), chance])
 	if ability.cleanses:
 		out.append("Removes harmful effects")
+	if ability.revives:
+		out.append("Revives a downed ally")
 	return out
 
 
@@ -108,20 +111,26 @@ static func _effect_word(ability: AbilityData) -> String:
 ## The dice spelled out, then the span they can actually roll. `AbilityData.roll()` adds
 ## the user's modifier for `stat`, so the span shifts with whoever is holding it -- which
 ## is the whole reason this is composed per hover instead of written on the button.
-static func _amount(ability: AbilityData, stats: CharacterStats) -> String:
+## stats is a PartyMemberData or a bare CharacterStats, both answer modifier()
+static func _amount(ability: AbilityData, stats) -> String:
 	var dice := "%dd%d" % [ability.dice_count, ability.dice_sides]
 	if stats == null:
 		return dice
-	var modifier := stats.modifier(ability.stat)
+	var modifier: int = stats.modifier(ability.stat)
 	var label := String(CharacterStats.STAT_LABELS.get(ability.stat, &""))
+	# Endless mode's INT passive adds to every damaging ability and never to a heal
+	var passive: int = 0
+	if stats is PartyMemberData and ability.effect == AbilityData.Effect.DAMAGE:
+		passive = stats.damage_bonus()
 	# `Roll.total` is unclamped, but `CharacterStats.damage_taken` floors a non-positive
 	# total at zero, so a negative low end is a figure nothing could ever produce. The span
 	# is before the target's armor either way, which is how the rules doc states damage.
-	var low := maxi(0, ability.dice_count + modifier)
-	var high := maxi(0, ability.dice_count * ability.dice_sides + modifier)
-	if modifier == 0:
-		return "%s  (%d-%d)" % [dice, low, high]
-	return "%s%+d %s  (%d-%d)" % [dice, modifier, label, low, high]
+	var low := maxi(0, ability.dice_count + modifier + passive)
+	var high := maxi(0, ability.dice_count * ability.dice_sides + modifier + passive)
+	var text := dice if modifier == 0 else "%s%+d %s" % [dice, modifier, label]
+	if passive != 0:
+		text += ", %+d INT bonus" % passive
+	return "%s  (%d-%d)" % [text, low, high]
 
 
 static func _range(ability: AbilityData) -> String:
@@ -154,6 +163,9 @@ static func _uses_text(ability: AbilityData, actor: Variant) -> String:
 static func _description(ability: AbilityData) -> String:
 	var verb := "Restores" if ability.effect == AbilityData.Effect.HEAL else "Strikes"
 	var target := String(TARGET_LABELS.get(ability.target, "a target"))
+	if ability.revives:
+		return "Brings a downed ally back to their feet."
+
 	if ability.effect == AbilityData.Effect.NONE and ability.status == null and ability.cleanses:
 		return "Removes harmful effects from %s." % target
 	if ability.effect == AbilityData.Effect.NONE:

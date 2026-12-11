@@ -23,6 +23,8 @@ var _initial_dungeon: DungeonData
 var _pending_layout: DungeonData
 var _attempts_remaining := 0
 var _generating_second_floor := false
+## The floor number while an endless floor is generating, 0 otherwise
+var _endless_depth := 0
 var is_generating := true
 
 
@@ -46,9 +48,31 @@ func generate_next_floor() -> bool:
 	var current := GameManager.current_dungeon as DungeonData
 	if is_generating or current == null or current.exit_cell.x < 0:
 		return false
+	if GameManager.is_endless():
+		return generate_endless_floor(maxi(current.depth, 1) + 1)
 	_initial_dungeon = current
 	_attempts_remaining = MAX_LAYOUT_ATTEMPTS
 	_generating_second_floor = true
+	is_generating = true
+	_generate_next_seed.call_deferred()
+	return true
+
+
+## Builds floor `depth` of the endless run: a map the size the config gives that depth, an exit and no final
+## boss. The title's Endless button asks for floor 1, and every exit after that asks for the next. Like
+## generate_next_floor, it hands the layout over once the game is on the title or exploring
+func generate_endless_floor(depth: int) -> bool:
+	if is_generating or not GameManager.is_endless():
+		return false
+	var config: EndlessConfig = GameManager.endless.config
+	map_width = config.map_size(depth)
+	map_height = map_width
+	_initial_dungeon = GameManager.current_dungeon as DungeonData
+	_endless_depth = depth
+	_generating_second_floor = false
+	_attempts_remaining = MAX_LAYOUT_ATTEMPTS
+	# From the run's own seed, so a run's floors differ from every other run's, and a retried floor is the same one
+	generation_seed = absi(hash([PartyManager.run_seed, depth])) % MAX_SEED
 	is_generating = true
 	_generate_next_seed.call_deferred()
 	return true
@@ -83,8 +107,8 @@ func _postprocess(output: Image) -> void:
 	if data == null:
 		_retry_or_finish("Generated dungeon has too little walkable terrain. Keeping the existing map.")
 		return
-	if _generating_second_floor and _matches_current_floor(data):
-		_retry_or_finish("Second floor matched the current layout. Keeping the existing map.")
+	if (_generating_second_floor or _endless_depth > 0) and _matches_current_floor(data):
+		_retry_or_finish("The next floor matched the current layout. Keeping the existing map.")
 		return
 	_pending_layout = data
 	_install_pending_layout()
@@ -133,6 +157,7 @@ func _finish_generation() -> void:
 		return
 	is_generating = false
 	_generating_second_floor = false
+	_endless_depth = 0
 	generation_finished.emit()
 
 
@@ -192,8 +217,49 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 		entrance = corridor.pop_front()
 		data.walkable_cells.append_array(corridor)
 
-	_place_encounters(data, _generating_second_floor)
+	if _endless_depth > 0:
+		var config: EndlessConfig = GameManager.endless.config
+		# Bosses come on top of the floor's ordinary fights, so ask for room for both
+		var bosses := config.boss_count(_endless_depth, data.seed_value)
+		_place_encounters(data, false, config.fight_spacing, config.fight_count(_endless_depth) + bosses)
+		_shape_endless_floor(data, bosses)
+	else:
+		_place_encounters(data, _generating_second_floor)
 	return data
+
+
+
+## What sets an endless floor apart: which recruits are on it, and `bosses` boss markers taken from its fight
+## cells, spread out from the far end. The exit stays, so a boss is something to beat or avoid, never the end
+func _shape_endless_floor(data: DungeonData, bosses: int) -> void:
+	var run := GameManager.endless
+	var depth := _endless_depth
+	data.depth = depth
+	var present := run.recruitable_at(depth)
+	var kept: Array[Dictionary] = []
+	for spawn in data.npc_spawns:
+		if present.has(spawn.get("id")):
+			kept.append(spawn)
+	data.npc_spawns = kept
+	var count := data.encounter_cells.size()
+	bosses = mini(bosses, count)
+	if bosses <= 0:
+		return
+	# Evenly spaced indices from the farthest cell down. One boss takes the farthest, as before.
+	# They come out descending, so removing them in this order leaves the earlier indices in place
+	var picked: Array[int] = []
+	for i in bosses:
+		@warning_ignore("integer_division")
+		picked.append(count - 1 - i * count / bosses)
+	var boss_cells: Array[Vector2i] = []
+	for index in picked:
+		boss_cells.append(data.encounter_cells[index])
+	for index in picked:
+		data.encounter_cells.remove_at(index)
+	data.boss_cell = boss_cells[0]
+	data.extra_boss_cells.assign(boss_cells.slice(1))
+	data.boss_encounter = EncounterData.endless_boss(1, run.config.boss_xp)
+
 
 
 static func _unify_regions(pixels: PackedColorArray, size: Vector2i, ext_path_color: Color) -> DisjointSet:
@@ -374,7 +440,9 @@ static func _nearest_corridor(
 	return []
 
 
-static func _place_encounters(data: DungeonData, final_floor: bool) -> void:
+## spacing is the walkable cells per fight at the most, and max_count how many fights the floor can hold
+static func _place_encounters(data: DungeonData, final_floor: bool, spacing := TARGET_ENCOUNTER_SPACING,
+		max_count := MAX_REGULAR_ENCOUNTERS) -> void:
 	var grid := PathGrid.new(data.walkable_cells)
 	var distances := grid.steps_from([data.player_spawn], {})
 	# PathGrid inserts cells in breadth-first order. The last is one of the farthest.
@@ -393,8 +461,8 @@ static func _place_encounters(data: DungeonData, final_floor: bool) -> void:
 		var clearance := clampi(cells.size() - MIN_REGULAR_ENCOUNTERS - 2, 0, SPAWN_CLEAR_CELLS)
 		var steps := cells.size() - clearance
 		@warning_ignore("integer_division")
-		var count := clampi(steps / TARGET_ENCOUNTER_SPACING - 1,
-			MIN_REGULAR_ENCOUNTERS, MAX_REGULAR_ENCOUNTERS)
+		var count := clampi(steps / spacing - 1,
+			MIN_REGULAR_ENCOUNTERS, max_count)
 		for encounter in range(1, count + 1):
 			@warning_ignore("integer_division")
 			var cell_index := encounter * steps / (count + 1)

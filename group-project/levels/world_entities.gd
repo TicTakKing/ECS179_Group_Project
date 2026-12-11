@@ -49,6 +49,8 @@ var _intro_fight_started := false
 var _intro_assigned := false
 var _needs_enemy_variety := false
 var _boss: ExplorationCharacter
+## Endless floors' boss markers after the first, which stays in _boss
+var _extra_bosses: Array[ExplorationCharacter] = []
 var _exit_cell := Vector2i(-1, -1)
 var _loader: DungeonLoader
 var _input: InputController
@@ -411,6 +413,9 @@ func _install(data: DungeonData) -> void:
 			_encounters[cell] = _spawn_body(&"Encounter", cell, ExplorationCharacter.Art.MELEE_ENEMY)
 	if has_boss and _can_spawn(boss_cell):
 		_boss = _spawn_body(&"Boss", boss_cell, ExplorationCharacter.Art.MELEE_ENEMY)
+	for cell: Vector2i in data.extra_boss_cells:
+		if _can_spawn(cell):
+			_extra_bosses.append(_spawn_body(&"Boss", cell, ExplorationCharacter.Art.MELEE_ENEMY))
 	_install_hostiles(data.seed_value)
 	_check_tutorial_availability()
 
@@ -419,6 +424,8 @@ func _install(data: DungeonData) -> void:
 		blocked[cell] = true
 	if is_instance_valid(_boss):
 		blocked[_boss.cell] = true
+	for body in _extra_bosses:
+		blocked[body.cell] = true
 	if _exit_cell.x >= 0:
 		blocked[_exit_cell] = true
 	var parking := PathGrid.new(data.walkable_cells).steps_from([spawn], blocked)
@@ -529,6 +536,10 @@ func _clear_triggers() -> void:
 		_remove_body(body)
 	if is_instance_valid(_boss):
 		_remove_body(_boss)
+	for body in _extra_bosses:
+		if is_instance_valid(body):
+			_remove_body(body)
+	_extra_bosses.clear()
 	_npcs.clear()
 	_encounters.clear()
 	_hostiles.clear()
@@ -873,15 +884,41 @@ func _install_hostiles(seed_value: int) -> void:
 	cells.assign(_encounters.keys())
 	for index in cells.size():
 		var cell := cells[index]
-		register_hostile(_encounters[cell], cell,
-			_next_regular_encounter(cells.size() - index), false)
+		var pack := _next_regular_encounter(cells.size() - index)
+		_stamp_enemy_level(pack)
+		register_hostile(_encounters[cell], cell, pack, false)
+	var bosses: Array[ExplorationCharacter] = []
 	if is_instance_valid(_boss):
-		var boss_spec := EncounterData.boss_stub()
-		var dungeon := GameManager.current_dungeon as DungeonData
-		if dungeon != null and not dungeon.boss_encounter.is_empty():
-			var authored: Dictionary = dungeon.boss_encounter
-			boss_spec = EncounterData.new(StringName(authored.get("id", &"boss")), authored.get("enemies", EncounterData.slime_default().enemies), true)
-		register_hostile(_boss, _boss.cell, boss_spec, true)
+		bosses.append(_boss)
+	bosses.append_array(_extra_bosses)
+	for body in bosses:
+		var boss_spec := _boss_spec()
+		_stamp_enemy_level(boss_spec)
+		register_hostile(body, body.cell, boss_spec, true)
+
+
+## A fresh spec for one boss marker: the floor's authored boss when it has one, else the story stub. Its entries are
+## copies, so stamping one marker's level never writes into another's or into the DungeonData
+func _boss_spec() -> EncounterData:
+	var dungeon := GameManager.current_dungeon as DungeonData
+	if dungeon != null and not dungeon.boss_encounter.is_empty():
+		var authored: Dictionary = dungeon.boss_encounter
+		var enemies: Array = authored.get("enemies", EncounterData.slime_default().enemies)
+		return EncounterData.new(StringName(authored.get("id", &"boss")), enemies.duplicate(true), true)
+	return EncounterData.boss_stub()
+
+
+
+## In endless mode, marks every enemy of a pack with the level its floor has reached. CombatManager teaches
+## them the abilities that level unlocks from their sheet's pool when the fight spawns them
+func _stamp_enemy_level(spec: EncounterData) -> void:
+	if not GameManager.is_endless():
+		return
+	var level: int = GameManager.endless.config.enemy_level(GameManager.endless_depth())
+	if level <= 1:
+		return
+	for enemy in spec.enemies:
+		enemy["level"] = level
 
 
 ## The pack the next marker on the floor carries, `remaining` counting it and the markers
@@ -893,7 +930,13 @@ func _next_regular_encounter(remaining: int) -> EncounterData:
 	if not _intro_fight_started and not _intro_assigned:
 		_intro_assigned = true
 		return EncounterData.slime_default()
-	var encounter := EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
+	var encounter: EncounterData
+	if GameManager.is_endless():
+		# Deeper floors add fighters to the pack, on top of the one the party's size picks
+		encounter = EncounterData.endless_regular(_encounter_rng, PartyManager.members.size(),
+				GameManager.endless_depth(), GameManager.endless.config)
+	else:
+		encounter = EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
 	if not _needs_enemy_variety:
 		return encounter
 	for enemy in encounter.enemies:
@@ -1374,8 +1417,15 @@ func _on_combat_ended(won: bool) -> void:
 			continue
 		if body == _boss:
 			_boss = null
+		if body == _boss:
+			_boss = null
+		elif _extra_bosses.has(body):
+			_extra_bosses.erase(body)
 		elif _npcs.get(body.cell) == body:
 			_npcs.erase(body.cell)
+			# A recruit beaten in endless mode stays beaten, rather than turning up on every floor for 75 XP
+			if GameManager.is_endless() and body.has_meta(&"npc_id"):
+				GameManager.endless.defeated[body.get_meta(&"npc_id")] = true
 		else:
 			_encounters.erase(body.cell)
 		unregister_hostile(body)

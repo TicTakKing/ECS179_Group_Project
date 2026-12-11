@@ -39,8 +39,19 @@ const STAT_LABELS := {
 @export var form_anim_prefix: StringName
 ## What this class can learn on level-up
 @export var pool: Array[Unlockable] = []
+## Another sheet whose pool this one offers as well, so a variant sheet (the endless-mode ones)
+## adds its own cards without copying the original's
+@export var pool_source: CharacterStats
 ## XP the party shares out for defeating one of these
 @export var xp_value := 10
+
+
+## Every card this class can be offered: its own pool, then the pool_source's
+func level_pool() -> Array[Unlockable]:
+	var out: Array[Unlockable] = pool.duplicate()
+	if pool_source != null:
+		out.append_array(pool_source.level_pool())
+	return out
 
 
 func max_hp() -> int:

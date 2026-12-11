@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="StatusEffectData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/status_effect_data.gd" id="1_status"]
+
+[resource]
+script = ExtResource("1_status")
+id = &"freezing"
+display_name = "Freezing"
+color = Color(0.663, 0.847, 1, 1)
+duration_turns = 1
+move_delta = -2
+element = 2
