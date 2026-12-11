@@ -5,7 +5,7 @@ extends Resource
 
 ## Side of the first floor's generated map, in the generator's own cells (a 16 gives about 180 walkable cells)
 @export var start_map_size := 16
-## The floor grows by 1 every this many floors, up to max_map_size
+## The floor grows by 2 every this many floors, up to max_map_size
 @export var grow_every := 1
 @export var max_map_size := 48
 ## About one ordinary fight for every this many walkable cells, at most. Story floors use 10. Higher leaves more room
@@ -48,7 +48,7 @@ extends Resource
 @export_range(0.0, 2.0) var kill_bonus_share := 0.5
 ## Max HP a party member gains at each level-up
 @export var hp_per_level := 1
-## Enemies gain hp_per_level max HP once every this many enemy levels, slower than the party's every level
+## Enemies gain hp_per_level max HP once every this many enemy levels
 @export var enemy_levels_per_hp := 1
 ## Points of DEX for each point of armor: 2 means every second point adds 1
 @export var armor_per_dexterity := 2
@@ -63,7 +63,7 @@ static func default() -> EndlessConfig:
 ## Side of the generated map for a floor
 func map_size(depth: int) -> int:
 	@warning_ignore("integer_division")
-	return mini(start_map_size + (maxi(depth*2, 2) - 1) / maxi(grow_every, 1), max_map_size)
+	return mini(start_map_size + (maxi(depth, 1) - 1) * 2 / maxi(grow_every, 1), max_map_size)
 
 
 ## The most bosses floor `depth` can roll: 0 before first_boss_depth, then 1, and 1 more every extra_boss_every floors

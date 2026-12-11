@@ -911,6 +911,14 @@ func _boss_spec() -> EncounterData:
 
 
 
+## The fight an NPC picks in conversation, at the level its floor's packs have reached in endless mode
+func _npc_fight_spec(npc_id: StringName) -> EncounterData:
+	var spec := EncounterData.character_stub(npc_id)
+	if spec != null:
+		_stamp_enemy_level(spec)
+	return spec
+
+
 ## In endless mode, marks every enemy of a pack with the level its floor has reached. CombatManager teaches
 ## them the abilities that level unlocks from their sheet's pool when the fight spawns them
 func _stamp_enemy_level(spec: EncounterData) -> void:
@@ -1208,8 +1216,7 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 			label.text += " (Ally)"
 			label.add_theme_color_override(&"font_color", TurnOrderBar.ALLY_COLOR)
 		&"combat":
-			var npc_id : StringName = body.get_meta(&"npc_id")
-			var spec := EncounterData.character_stub(npc_id)
+			var spec := _npc_fight_spec(body.get_meta(&"npc_id"))
 			_start_encounter([{"body": body, "cell": _npcs.find_key(body), "spec": spec, "is_boss": false}], false)
 			#_pending_group = [body]
 

@@ -216,8 +216,8 @@ func _test_endless_config() -> void:
 	_check(stable, "the same floor seed always rolls the same count")
 	_check(rolled.has(0) and rolled.has(3) and rolled.keys().all(func(n: int) -> bool: return n >= 0 and n <= 3),
 			"floor 11 rolls anywhere from 0 to its cap of 3")
-	_check(c.enemy_level(1) == 1 and c.enemy_level(5) == 1 and c.enemy_level(6) == 2 and c.enemy_level(11) == 3,
-			"enemies gain a level every five floors")
+	_check(c.enemy_level(1) == 1 and c.enemy_level(3) == 1 and c.enemy_level(4) == 2 and c.enemy_level(7) == 3,
+			"enemies gain a level every three floors")
 	_check(c.level_xp[1] < PartyManager.LEVEL_XP[1] and c.level_xp[2] < PartyManager.LEVEL_XP[2],
 			"endless levels come quicker than story's")
 	_check(c.kill_bonus_share > 0.0, "a killing blow is worth something")
@@ -280,6 +280,11 @@ func _test_enemy_leveling() -> void:
 	EnemyLeveling.apply(shaman, 2, EnemyLeveling.rng_for(&"shaman_1", 2), config)
 	_check(spitter.learned_abilities[0].id == &"hunters_mark" and shaman.learned_abilities[0].id == &"bless",
 			"a Spitter marks and a Shaman blesses first")
+	# The boss's pool opens at level 3, so its empty level 2 draw is skipped rather than ending the climb
+	var boss := CharacterDefinition.find(&"boss").create_member()
+	EnemyLeveling.apply(boss, 4, EnemyLeveling.rng_for(&"boss", 4), config)
+	_check(boss.feats.size() == 2 and boss.feats.all(func(f: Feat) -> bool: return f is StatBoostFeat),
+			"a level 4 boss takes a stat feat at levels 3 and 4 (got %d feats)" % boss.feats.size())
 
 
 ## A run rolls a first floor for each recruit, in range and the same from the same seed, and offers only those
@@ -533,4 +538,19 @@ func _test_combat_loop_still_runs() -> void:
 			"a hostile NPC fights with the class it would join as")
 	_check(hostile_mira.get("xp") == party.NPC_FIGHT_XP,
 			"and is worth NPC_FIGHT_XP, not its class sheet's xp_value")
+
+	# In endless mode, at the level its floor's packs have reached and on the sheet it would join on
+	game.endless = EndlessRun.new(179)
+	game.endless.depth = 7
+	var world := main.get_node("World/WorldEntities")
+	var endless_spec: EncounterData = world._npc_fight_spec(&"rook")
+	var endless_entry: Dictionary = endless_spec.enemies[0] if endless_spec != null else {}
+	_check(int(endless_entry.get("level", 1)) == game.endless.config.enemy_level(7),
+			"an endless NPC fight on floor 7 is at that floor's enemy level")
+	var hostile_rook: PartyMemberData = combat._member_from_spec(endless_entry) if not endless_entry.is_empty() else null
+	_check(hostile_rook != null and hostile_rook.stats == CharacterDefinition.find(&"rook").endless_stats,
+			"and fights on the endless sheet it would join on")
+	_check(hostile_rook != null and hostile_rook.learned_abilities.size() + hostile_rook.feats.size() == 2,
+			"with a pick for each level above 1")
+	game.endless = null
 	main.queue_free()

@@ -783,7 +783,8 @@ func _member_from_spec(spec: Dictionary) -> PartyMemberData:
 	var member: PartyMemberData
 	var character: CharacterDefinition = spec.get("character")
 	if character != null:
-		member = character.create_member()
+		# A recruit who turns hostile in endless mode fights on the same endless sheet it would join on
+		member = character.create_member(GameManager.is_endless())
 		member.id = spec.get("id", character.id)
 	else:
 		member = PartyMemberData.new(

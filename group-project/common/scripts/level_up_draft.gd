@@ -18,8 +18,10 @@ static func rng_for(member: PartyMemberData) -> RandomNumberGenerator:
 ## Up to count cards, weighted, and twice as likely per earlier pick sharing a tag
 ## Feats at odd levels and abilities at even ones, so the ability bar stays near 5 buttons. A pool with
 ## none of the wanted kind left offers the other kind rather than nothing
-static func offers(member: PartyMemberData, rng: RandomNumberGenerator, count := 3) -> Array[Unlockable]:
-	var level := pick_level(member)
+## `level` 0 draws for the member's next pick, and a level above 1 draws for that level instead
+static func offers(member: PartyMemberData, rng: RandomNumberGenerator, count := 3, level := 0) -> Array[Unlockable]:
+	if level <= 1:
+		level = pick_level(member)
 	var taken: Array[Resource] = []
 	taken.append_array(member.learned_abilities)
 	taken.append_array(member.feats)
