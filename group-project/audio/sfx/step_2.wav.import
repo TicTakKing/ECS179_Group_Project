@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bdt4t0gnyoer"
-path="res://.godot/imported/dialogue.wav-3531a285e86015101df1e4839c57e392.sample"
+uid="uid://cmbxbol4w5r8j"
+path="res://.godot/imported/step_2.wav-21208ca770b348465dc18e731618368e.sample"
 
 [deps]
 
-source_file="res://audio/sfx/dialogue.wav"
-dest_files=["res://.godot/imported/dialogue.wav-3531a285e86015101df1e4839c57e392.sample"]
+source_file="res://audio/sfx/step_2.wav"
+dest_files=["res://.godot/imported/step_2.wav-21208ca770b348465dc18e731618368e.sample"]
 
 [params]
 

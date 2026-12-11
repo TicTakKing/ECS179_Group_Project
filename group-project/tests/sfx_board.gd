@@ -58,13 +58,12 @@ func _ready() -> void:
 	_section(box, "Abilities (start sound, then the hit at the hit frame)", _ability_entries())
 	_section(box, "Combat", [
 		["Fight starts", [[0.0, &"encounter"]]],
-		["Your turn starts", [[0.0, &"turn"]]],
 		["Walk 4 cells", _repeat(&"step", 4, CellStep.SECONDS_PER_STEP)],
 		["Poison / bleed tick", [[0.0, &"hurt"]]],
 		["Regen tick", [[0.0, &"heal"]]],
 		["Stunned, turn skipped", [[0.0, &"stunned"]]],
 		["Enemy knocked out", [[0.0, &"swing"], [HIT_DELAY, &"slash"], [HIT_DELAY + 0.02, &"death_enemy"]]],
-		["Party member knocked out", [[0.0, &"swing"], [HIT_DELAY, &"slash"], [HIT_DELAY + 0.02, &"death_ally"]]],
+		["Party member knocked out", [[0.0, &"swing"], [HIT_DELAY, &"bash"], [HIT_DELAY + 0.02, &"death_ally"]]],
 		["Fireball on 4 enemies (one boom)", [[0.0, &"cast"], [HIT_DELAY, &"explosion"], [HIT_DELAY, &"explosion"],
 				[HIT_DELAY, &"explosion"], [HIT_DELAY, &"explosion"]]],
 	])
@@ -80,7 +79,6 @@ func _ready() -> void:
 		["Win: XP, then level up", [[0.0, &"xp"], [SfxDirector.LEVEL_UP_DELAY_SEC, &"level_up"]]],
 		["Pause", [[0.0, &"pause_in"]]],
 		["Resume", [[0.0, &"pause_out"]]],
-		["Three dialogue lines", _repeat(&"dialogue", 3, 0.6)],
 	])
 	_section(box, "Menus", [
 		["Button press", [[0.0, &"ui_click"]]],
@@ -180,7 +178,7 @@ func _stop() -> void:
 
 
 func _roll(count: int) -> void:
-	_say("Rolling %d d20 (dice_land per die, dice_total on the result)" % count)
+	_say("Rolling %d d20 (dice_land as each die lands)" % count)
 	_dice.start(Roll.of(count, 20, 2, &"STR", _rng))
 
 

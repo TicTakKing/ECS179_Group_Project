@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://cafit6y130w3p"
-path="res://.godot/imported/burst.wav-d81bba8858e55b5c66c301312aa6815c.sample"
+uid="uid://bkp6q264wkx3c"
+path="res://.godot/imported/clang.wav-cf52208715c15686ff67d99c320ab077.sample"
 
 [deps]
 
-source_file="res://audio/sfx/burst.wav"
-dest_files=["res://.godot/imported/burst.wav-d81bba8858e55b5c66c301312aa6815c.sample"]
+source_file="res://audio/sfx/clang.wav"
+dest_files=["res://.godot/imported/clang.wav-cf52208715c15686ff67d99c320ab077.sample"]
 
 [params]
 

@@ -378,12 +378,21 @@ file is, and every license, is in
 ## External sound effects
 
 One short WAV per sound in [`group-project/audio/sfx/`](group-project/audio/sfx/). Which
-event plays each one, and which file in the pack it came from, is in
-[`audio/sfx/CREDITS.md`](group-project/audio/sfx/CREDITS.md).
+event plays each one, and which file in which pack it came from, is in
+[`audio/sfx/CREDITS.md`](group-project/audio/sfx/CREDITS.md). Every pack is CC0:
 
-- Every sound effect is from "The Essential Retro Video Game Sound Effects Collection [512
-  sounds]" by Juhani Junkala, CC0
-  (<https://opengameart.org/content/512-sound-effects-8-bit-style>).
+- "RPG Sound Pack" by artisticdude (<https://opengameart.org/content/rpg-sound-pack>)
+- "80 CC0 RPG SFX" by rubberduck (<https://opengameart.org/content/80-cc0-rpg-sfx>)
+- "50 RPG sound effects" by Kenney (<https://opengameart.org/content/50-rpg-sound-effects>)
+- "Casino Audio" by Kenney (<https://kenney.nl/assets/casino-audio>)
+- "Battle Sound Effects" by ogrebane, used under its CC0 option
+  (<https://opengameart.org/content/battle-sound-effects>)
+- "Fantasy Sound Effects (Tinysized SFX)" by Vehicle
+  (<https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx>)
+- "Magic Spell SFX" by JaggedStone (<https://opengameart.org/content/magic-spell-sfx>)
+- "Ice spells" by bart (<https://opengameart.org/content/ice-spells>)
+- The level-up fanfare, from "The Essential Retro Video Game Sound Effects Collection [512
+  sounds]" by Juhani Junkala (<https://opengameart.org/content/512-sound-effects-8-bit-style>)
 
 ## Generative AI
 
