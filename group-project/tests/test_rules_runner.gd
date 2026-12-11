@@ -538,4 +538,19 @@ func _test_combat_loop_still_runs() -> void:
 			"a hostile NPC fights with the class it would join as")
 	_check(hostile_mira.get("xp") == party.NPC_FIGHT_XP,
 			"and is worth NPC_FIGHT_XP, not its class sheet's xp_value")
+
+	# In endless mode, at the level its floor's packs have reached and on the sheet it would join on
+	game.endless = EndlessRun.new(179)
+	game.endless.depth = 7
+	var world := main.get_node("World/WorldEntities")
+	var endless_spec: EncounterData = world._npc_fight_spec(&"rook")
+	var endless_entry: Dictionary = endless_spec.enemies[0] if endless_spec != null else {}
+	_check(int(endless_entry.get("level", 1)) == game.endless.config.enemy_level(7),
+			"an endless NPC fight on floor 7 is at that floor's enemy level")
+	var hostile_rook: PartyMemberData = combat._member_from_spec(endless_entry) if not endless_entry.is_empty() else null
+	_check(hostile_rook != null and hostile_rook.stats == CharacterDefinition.find(&"rook").endless_stats,
+			"and fights on the endless sheet it would join on")
+	_check(hostile_rook != null and hostile_rook.learned_abilities.size() + hostile_rook.feats.size() == 2,
+			"with a pick for each level above 1")
+	game.endless = null
 	main.queue_free()
