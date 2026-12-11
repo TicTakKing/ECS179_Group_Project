@@ -1524,9 +1524,8 @@ No AI was used in any of the following categories, all decisions, designs, and a
 ### Joint contributions.
 - **Menu, pause, and dialogue UI, split with Vijit**: I designed all menu, pause, and dialogue systems and drew all assets for them, then Vijit implemented them in code.
 - **Tutorial and combat UI, split with Logan**: I designed and drew all combat UI (boxes, animated buttons, progress indicators, tooltips, back buttons, etc) as well as a version of how they would be implemented in game. Logan made a different system designed by Claude, and also used these assets for the game's tutorial.
-- **Boss, split with Dominic**:
-- **Narrative, split with Alex**:
-- **SFX, split with Vijit**:
+- **Boss and Narrative, split with Dominic**: Dominic coded the AI for the boss in the code, but I came up with the mimic idea while talking with Alex about Narrative design.
+- **SFX, split with Vijit**: Vijit added most of the SFX in the game, but I added click sounds for hovering over and clicking buttons and dialogue selections
 - **CharacterVisuals, split with Coco**: has_form(), change_form(), _play_next_transform_clip(), and reveal() were written by Coco to manage boss animations.
 
 ### Competency Claims:
@@ -1535,9 +1534,9 @@ No AI was used in any of the following categories, all decisions, designs, and a
 "Reason about dependencies and consequences when gameplay systems interact."
 
 **Isosprite3D:**
-- In order to make the visuals appealing in the game, I made Isosprite3D to stretch all character assets. This shows an understanding of the system interrelations with the grid systems and camera systems. 
+- In commit [aff475ddc44abc63a29b2161dc03a40b5ea7614c], in order to make the visuals appealing in the game, I made Isosprite3D to stretch all character assets. This shows an understanding of the system interrelations with the grid systems and camera systems. 
 **Selector:**
-- In order to make the selector, I had to understand how the GridOverlay system worked, as well as several EventBus systems. I coded it to interact with the already existing GridOverlay code which edits stuff in CombatView, instead of completely rewriting everything.
+- In commit [b3f3e5f2b0c42dbcdf79feb87cd5d8d25814897a], in order to make the selector, I had to understand how the GridOverlay system worked, as well as several EventBus systems. I coded my own system called GridSelectorUI, which was supposed to be an exploration state version of CombatView, but with the selector texture. In debugging this code, I eventually switched to making ExplorationHover in [66499668c36377791feefd62fb126c8661c6e2ba], which interacts with the already existing GridOverlay code instead, acting much more like CombatView and making the solution much more neat.
 
 
 **Game Design Reasoning: Developing**
@@ -1546,23 +1545,23 @@ No AI was used in any of the following categories, all decisions, designs, and a
 **All UI**:
 - Spent several days designing the UI used all throughout the game. Decided to make buttons animated in order to give visual feedback that you were hovering over a button. Gave more feedback by adding SFX.
 - Used the reasoning that I didn't want the UI to be too distracting, so kept designs simple.
-- Redesigned the dialogue box in order to be more appealing and also have a designated place for the name of the character. The original sprites can be seen in [`group-project/ui/assets/combat_sheet`](group-project/ui/assets/combat_sheet). Additionally, designed it so it was clear that you were supposed to pick one of the choices by creating a divider between the NPC's dialogue and your choices. 
+- Redesigned the dialogue box in order to be more appealing and also have a designated place for the name of the character. The original sprites can be seen in [`group-project/ui/assets/combat_sheet`](group-project/ui/assets/combat_sheet). Additionally, redesigned it in [9b6d5f131ebc3864f66ef601f0debbedd3c384e0] so it was clear that you were supposed to pick one of the choices by creating a divider between the NPC's dialogue and your choices. 
 
 **Interaction Design: Developing**
 "Create legible and responsive interactions through controls, timing, visual information, and feedback."
 
 **All animation timings**:
-- Replaced the default animation resources implemented by others by timing all animations in the AnimationPlayer. Used animation principals like anticipation (eg. in attack animations), fast-slow-fast movement, and bounce (eg. in compass animations). Because of this, it is much more obvious what the animations are doing
+- In commits [358482473619281b8d817bb9d3c0206ceeeb8b27] [464dad2a7724aaf7a11d0a5a3042fb4b71541ea5] [18f3e0b4f5606177e1a3fbb2605d20bb7263710a] [b2c1bd95a93899fe14a77a7a6e211f82319bfd21], etc, I timed animations. I replaced the default animation resources implemented by others by timing all animations in the AnimationPlayer. Used animation principals like anticipation (eg. in attack animations), fast-slow-fast movement, and bounce (eg. in compass animations). Because of this, it is much more obvious what the animations are doing
 **Emit_hit()**:
-- With a method track, I accurately timed attack animations with hurt animations, making it so the player gets visible feedback that they hit an enemy. 
+- In commit [464dad2a7724aaf7a11d0a5a3042fb4b71541ea5] I added emit_hit(). With a method track, I accurately timed attack animations with hurt animations, making it so the player gets visible feedback that they hit an enemy.
 
 **Evaluation + Iteration: Developing**
 "Observe play, identify an interaction problem, and revise the game in response."
 
 **Selector:**
-- I realized that players were struggling to realize what tiles they could press when walking around in the exploration state. To fix this, I implemented the selector, which highlights the ground when you hover over a tile. Additionally, it highlights a different color when hovering over a wall tile, something that the players cannot walk to.
+- In commit [66499668c36377791feefd62fb126c8661c6e2ba] I realized that players were struggling to realize what tiles they could press when walking around in the exploration state. To fix this, I implemented the selector, which highlights the ground when you hover over a tile. Additionally, it highlights a different color when hovering over a wall tile, something that the players cannot walk to.
 **Compass:**
-- In change [959afff3df0074fa64e9a5489db95aaf163c7954] I edited the compass. I realized when play testing that it was quite easy to get lost in the dungeons, especially when you use the rotate controls. To fix this, I implemented a compass that indicates what direction is north when you turn directions. This means the player can navigate the dungeon much easier.
+- In commit [959afff3df0074fa64e9a5489db95aaf163c7954] I edited the compass. I realized when play testing that it was quite easy to get lost in the dungeons, especially when you use the rotate controls. To fix this, I implemented a compass that indicates what direction is north when you turn directions. This means the player can navigate the dungeon much easier.
 
 
 <!-- ROSTER: settled 2026-12-05 from `git shortlog -sne --all`. Six people, six sections,
