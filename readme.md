@@ -766,9 +766,48 @@ System Interrelations owns how the systems connect: [#48](https://github.com/Tic
 **GitHub:** `mogarducdavis`
 
 ### Main Role
+Animation and Visuals
+
+**Hand drawn character animations:**
+I used Procreate and Aseprite to hand draw several different animations. 
+- Boss laughing animation
+- 4 animations of the boss turning into the party members (as a mimic)
+- 4 animations of the boss turning back into its default form
+- 16 new idle animations of the boss disguised as the party members
+
 ### Sub-Role
+Game Feel
 ### Contributions outside of roles.
+**Made decisions lots of design decisions:**
+- Game aspect ratio
+- What assets we were to use: what animations did we need? What would be a good tilemap for the dungeon?
+- Font
+- Story (in collaboration with Alex)- eg. the boss being a mimic
+**Delegated a lot of work:**
+- Delegated UI work amongst the members of the group, given that we didn't have a role focused on UI
+- Assisted Coco in designing and critiquing a lot of the game's systems, as listed below
+**Designed a lot of the game's systems:**
+- Drew diagrams for point and click pathfinding
+- General look of the game: top-down where you can see the walls and ceilings.
+- Diagrams for ranged attacks and movement
+- Designed the game loop and game state path
+- Designed pause UI (how to see party members, where portraits, name and stats are, how the boxes move, etc)
+- Designed dialogue UI (how to select options, where the character art and name is)
+- Designed a version of combat UI that didn't end up being used, given that that system was implemented by Claude instead
+**Drew a lot of the game's assets outside of my role:**
+- All pause screen UI (boxes which move up and down, icons for different stats, etc)
+- All combat/tutorial UI (boxes, animated buttons, progress indicators, tooltips, back buttons, etc)
+- All dialogue UI (box, frame, divider, selector)
+- (And more for my role). 
+
 ### Joint contributions.
+- **Menu, pause, and dialogue UI, split with Vijit**: I designed all menu, pause, and dialogue systems and drew all assets for them, then Vijit implemented them in code.
+- **Tutorial and combat UI, split with Logan**: I designed and drew all combat UI (boxes, animated buttons, progress indicators, tooltips, back buttons, etc) as well as a version of how they would be implemented in game. Logan made a different system designed by Claude, and also used these assets for the game's tutorial.
+- **Boss, split with Dominic**:
+- **Narrative, split with Alex**:
+- **SFX, split with Vijit**:
+
+### Competency Claims:
 
 <!-- ROSTER: settled 2026-12-05 from `git shortlog -sne --all`. Six people, six sections,
      and every one of them now has commits of their own: Logan Hillyer, Coen King (who
