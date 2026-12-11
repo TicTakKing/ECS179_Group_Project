@@ -1198,17 +1198,40 @@ System Interrelations owns how the systems connect: [#48](https://github.com/Tic
 
 ### Main Role
 Animation and Visuals
+**Scenes and resources:**
+No AI was used in the following:
+- [`group-project/entities/visuals/character_visuals.tscn`](group-project/entities/visuals/character_visuals.tscn): the base scene for all animations. All character visual scenes inherit from this scene.
+- [`group-project/entities/visuals/archer_visuals.tscn`](group-project/entities/visuals/archer_visuals.tscn): the scene for all archer/Rook animations. Includes 20 keyframed and timed animations saved in this library: [`group-project/entities/visuals/animation_libraries/archer_visuals.tres`](group-project/entities/visuals/animation_libraries/archer_visuals.tres).
+- [`group-project/entities/visuals/healer_visuals.tscn`](group-project/entities/visuals/healer_visuals.tscn): the scene for all healer/Mira animations. Includes 20 keyframed and timed animations saved in this library: [`group-project/entities/visuals/animation_libraries/healer_visuals.tres`](group-project/entities/visuals/animation_libraries/healer_visuals.tres).
+- [`group-project/entities/visuals/hero_visuals.tscn`](group-project/entities/visuals/hero_visuals.tscn): the scene for all hero/Estragon animations. Includes 24 keyframed and timed animations saved in this library: [`group-project/entities/visuals/animation_libraries/hero_visuals.tres`](group-project/entities/visuals/animation_libraries/hero_visuals.tres).
+- [`group-project/entities/visuals/mage_visuals.tscn`](group-project/entities/visuals/mage_visuals.tscn): the scene for all mage/Vella animations. Includes 20 keyframed and timed animations saved in this library: [`group-project/entities/visuals/animation_libraries/mage_visuals.tres`](group-project/entities/visuals/animation_libraries/mage_visuals.tres).
+- [`group-project/entities/visuals/m_enemy_visuals.tscn`](group-project/entities/visuals/m_enemy_visuals.tscn): the scene for all melee enemy/"slime" (actually a person, but that's how it is referred to in the files) animations. Includes 24 keyframed and timed animations saved in this library: [`group-project/entities/visuals/animation_libraries/m_enemy_visuals.tres`](group-project/entities/visuals/animation_libraries/m_enemy_visuals.tres).
+- [`group-project/entities/visuals/r_enemy_visuals.tscn`](group-project/entities/visuals/r_enemy_visuals.tscn): the scene for all ranged enemy/spitter animations. Includes 20 keyframed and timed animations saved in this library: [`group-project/entities/visuals/animation_libraries/r_enemy_visuals.tres`](group-project/entities/visuals/animation_libraries/r_enemy_visuals.tres).
+- [`group-project/entities/visuals/s_enemy_visuals.tscn`](group-project/entities/visuals/s_enemy_visuals.tscn): the scene for all spells enemy/shaman animations. Includes 20 keyframed and timed animations saved in this library: [`group-project/entities/visuals/animation_libraries/s_enemy_visuals.tres`](group-project/entities/visuals/animation_libraries/s_enemy_visuals.tres).
+- [`group-project/entities/visuals/boss_visuals.tscn`](group-project/entities/visuals/boss_visuals.tscn): the scene for all boss animations. Includes 68 reused animations from other libraries (as the boss is a mimic) and 25 new keyframed and timed animations specific to the boss saved in this library: [`group-project/entities/visuals/animation_libraries/boss_visuals.tres`](group-project/entities/visuals/animation_libraries/boss_visuals.tres).
 
-**Hand drawn character animations:**
-I used Procreate and Aseprite to hand draw several different animations. 
+**Code**:
+- IsoSprite3D: [`group-project/entities/visuals/isosprite3d.gd`](group-project/entities/visuals/isosprite3d.gd). With the assistance of Claude Code, I coded this script to stretch the characters art to fit the grid system, given that they exist in 3D space and wouldn't fit the grid otherwise given the camera angle. 
+- CharacterVisuals: [`group-project/entities/visuals/character_visuals.gd`](group-project/entities/visuals/character_visuals.gd). With the assistance of Claude Code, I coded this script to manage playing all character animations in all of the character_visuals scenes. Here's some of the functions included in this script: play() plays the animations based off the direction and state they should be in. face() changes the direction they're facing and calls play(). In _process(), the script pays attention to when the camera turns so it can rotate the characters accordingly. emit_hit() is a signal called by a method track in the animations which determines the impact frame of an attack, which initiates hurt animations in the character who is being hurt and screen shake. find() finds the animation based on what direction to make the characters face and what state they should be in, categorizing them based off the naming scheme of the animations: eg. "idle_down".
+
+**Hand drawn assets:**
+I used the programs Procreate and Aseprite to hand draw several different assets. No AI was used in the following: 
+Boss animations, found in [`group-project/entities/visuals/animation_libraries/boss_visuals.tres`](group-project/entities/visuals/animation_libraries/boss_visuals.tres):
 - Boss laughing animation
 - 4 animations of the boss turning into the party members (as a mimic)
 - 4 animations of the boss turning back into its default form
 - 16 new idle animations of the boss disguised as the party members
+Additionally, I drew all character portraits, implemented in:
+- The hero/Estragon: [`group-project/entities/characters/hero.tres`](group-project/entities/characters/hero.tres)
+- The archer/Rook: [`group-project/entities/characters/rook.tres`](group-project/entities/characters/rook.tres)
+- The healer/Mira: [`group-project/entities/characters/mira.tres`](group-project/entities/characters/mira.tres)
+- The mage/Vella: [`group-project/entities/characters/vella.tres`](group-project/entities/characters/vella.tres)
 
 ### Sub-Role
 Game Feel
+
 ### Contributions outside of roles.
+
 **Made decisions lots of design decisions:**
 - Game aspect ratio
 - What assets we were to use: what animations did we need? What would be a good tilemap for the dungeon?
@@ -1237,6 +1260,7 @@ Game Feel
 - **Boss, split with Dominic**:
 - **Narrative, split with Alex**:
 - **SFX, split with Vijit**:
+- **CharacterVisuals, split with Coco**: has_form(), change_form(), _play_next_transform_clip(), and reveal() were written by Coco to manage boss animations.
 
 ### Competency Claims:
 
