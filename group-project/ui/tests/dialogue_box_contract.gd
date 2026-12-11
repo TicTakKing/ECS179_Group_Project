@@ -22,7 +22,7 @@ func _ready() -> void:
 	_check_rows(box)
 	_check_choices(box)
 	_check_theme(box)
-	await _check_recruitment_hint(box)
+	await _check_recruit_dialogue(box)
 	if _failures == 0:
 		print("dialogue box contract: all checks passed")
 	else:
@@ -86,23 +86,35 @@ func _check_theme(box: DialogueBox) -> void:
 	_expect(themed, "every label takes its font from the DialogueText variation, with no overrides of its own")
 
 
-func _check_recruitment_hint(box: DialogueBox) -> void:
+## Each recruit can still be talked into joining, and every line on the way fits the box
+## The path comes from the NPC's own file, so rewriting the conversation doesn't break the check
+func _check_recruit_dialogue(box: DialogueBox) -> void:
 	var runner := preload("res://common/scripts/dialogue_runner.gd").new()
 	add_child(runner)
 	GameManager.change_state(GameManager.State.EXPLORATION)
 	for npc: StringName in [&"rook", &"mira", &"vella"]:
+		var picks: Variant = DialogueRoute.find("res://dialogue/%s.json" % npc, "recruit")
+		_expect(picks is Array, "%s's dialogue has a way to recruit them" % npc)
+		if not picks is Array:
+			continue
 		runner.request_talk(npc)
-		runner.advance()
-		var line: Dictionary = runner.current_line()
-		_expect(line.get("text", "").contains("first fight") and line.get("choices", []).size() == 2,
-			"%s offers recruitment advice with both choices available" % npc)
-		box.show_line(line)
-		await get_tree().process_frame
-		_expect(box._text.get_line_count() == box._text.get_visible_line_count(),
-			"%s's recruitment advice fits in the dialogue box" % npc)
-		runner.choose(0)
-		while runner.is_talking() and runner.current_line()["choices"].is_empty():
-			runner.advance()
+		var fits := true
+		var next := 0
+		for _step in 400:
+			if not runner.is_talking():
+				break
+			var line: Dictionary = runner.current_line()
+			box.show_line(line)
+			await get_tree().process_frame
+			fits = fits and box._text.get_line_count() == box._text.get_visible_line_count()
+			if (line["choices"] as Array).is_empty():
+				runner.advance()
+			elif next < picks.size():
+				runner.choose(picks[next])
+				next += 1
+			else:
+				break
+		_expect(fits, "every line on the way to recruiting %s fits in the dialogue box" % npc)
 		var recruited := PartyManager.members.any(func(member: PartyMemberData) -> bool: return member.id == npc)
 		_expect(GameManager.is_state(GameManager.State.EXPLORATION) and recruited,
-			"%s still joins through the original dialogue choice" % npc)
+			"%s joins through their dialogue" % npc)

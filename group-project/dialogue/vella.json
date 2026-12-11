@@ -4,6 +4,21 @@
       "ask": "Don't step any closer. Give me one good reason why I shouldn't burn you to a crisp.",
       "choices": [
         {
+          "label": "Hear me out...",
+          "goto": "hear me out"
+        },
+        {
+          "label": "Not now.",
+          "do": "leave"
+        }
+      ]
+    }
+  ],
+  "hear me out": [
+    {
+      "ask": "I'm listening.",
+      "choices": [
+        {
           "label": "I can help you...",
           "goto": "i can help you"
         },

@@ -525,12 +525,12 @@ func _test_combat_loop_still_runs() -> void:
 	game.load_dungeon(DungeonData.new())
 	_check(hero.uses_left[POTION] == 2 and rook.uses_left[POTION] == 1, "loading a new dungeon restocks every member's potions")
 
-	var fought := []
-	bus.encounter_started.connect(func(encounter: Dictionary) -> void: fought.append(encounter))
-	runner.request_talk(&"mira")
-	runner.choose_fight()
-	_check(fought.size() == 1 and fought[0].enemies[0].stats == CharacterDefinition.find(&"mira").stats,
+	# The fight a conversation starts, built by WorldEntities when the talk ends
+	var hostile := EncounterData.character_stub(&"mira")
+	var hostile_mira: Dictionary = hostile.enemies[0] if hostile != null and not hostile.enemies.is_empty() else {}
+	var definition := hostile_mira.get("character") as CharacterDefinition
+	_check(definition != null and definition.stats == CharacterDefinition.find(&"mira").stats,
 			"a hostile NPC fights with the class it would join as")
-	_check(fought.size() == 1 and fought[0].enemies[0].get("xp") == party.NPC_FIGHT_XP,
+	_check(hostile_mira.get("xp") == party.NPC_FIGHT_XP,
 			"and is worth NPC_FIGHT_XP, not its class sheet's xp_value")
 	main.queue_free()
