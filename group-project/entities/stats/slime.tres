@@ -7,6 +7,9 @@
 [ext_resource type="Resource" path="res://combat/abilities/savage_attack.tres" id="91_savage_attack"]
 [ext_resource type="Resource" path="res://combat/abilities/cleave.tres" id="92_cleave"]
 [ext_resource type="Resource" path="res://combat/abilities/whirlwind.tres" id="93_whirlwind"]
+[ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="94_plus_strength"]
+[ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="95_plus_dexterity"]
+[ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="96_plus_intelligence"]
 
 [sub_resource type="Resource" id="Unlockable_savage_attack"]
 script = ExtResource("90_unlockable")
@@ -24,6 +27,25 @@ min_level = 4
 uses = 1
 ability = ExtResource("93_whirlwind")
 
+[sub_resource type="Resource" id="Unlockable_plus_strength"]
+script = ExtResource("90_unlockable")
+min_level = 3
+weight = 3.0
+max_takes = 0
+feat = ExtResource("94_plus_strength")
+
+[sub_resource type="Resource" id="Unlockable_plus_dexterity"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("95_plus_dexterity")
+
+[sub_resource type="Resource" id="Unlockable_plus_intelligence"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("96_plus_intelligence")
+
 [resource]
 script = ExtResource("3_janqc")
 display_name = "Enemy"
@@ -33,4 +55,4 @@ intelligence = -2
 move_range = 3
 armor = 1
 abilities = Array[ExtResource("1_mddln")]([ExtResource("2_v24ht")])
-pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_savage_attack"), SubResource("Unlockable_cleave"), SubResource("Unlockable_whirlwind")])
+pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_savage_attack"), SubResource("Unlockable_cleave"), SubResource("Unlockable_whirlwind"), SubResource("Unlockable_plus_strength"), SubResource("Unlockable_plus_dexterity"), SubResource("Unlockable_plus_intelligence")])

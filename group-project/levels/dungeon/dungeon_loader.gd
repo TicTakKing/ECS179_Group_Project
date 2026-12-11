@@ -219,17 +219,19 @@ func _build_layout(output: Image, palette: PackedColorArray) -> DungeonData:
 
 	if _endless_depth > 0:
 		var config: EndlessConfig = GameManager.endless.config
-		_place_encounters(data, false, config.fight_spacing, config.fight_count(_endless_depth))
+		# Bosses come on top of the floor's ordinary fights, so ask for room for both
+		var bosses := config.boss_count(_endless_depth, data.seed_value)
+		_place_encounters(data, false, config.fight_spacing, config.fight_count(_endless_depth) + bosses)
+		_shape_endless_floor(data, bosses)
 	else:
 		_place_encounters(data, _generating_second_floor)
-	if _endless_depth > 0:
-		_shape_endless_floor(data)
 	return data
 
 
-## What sets an endless floor apart: which recruits are on it, and a boss pack in place of the farthest ordinary fight
-## on the floors the config gives one. The exit stays, so a boss is something to beat or avoid, never the end
-func _shape_endless_floor(data: DungeonData) -> void:
+
+## What sets an endless floor apart: which recruits are on it, and `bosses` boss markers taken from its fight
+## cells, spread out from the far end. The exit stays, so a boss is something to beat or avoid, never the end
+func _shape_endless_floor(data: DungeonData, bosses: int) -> void:
 	var run := GameManager.endless
 	var depth := _endless_depth
 	data.depth = depth
@@ -239,10 +241,25 @@ func _shape_endless_floor(data: DungeonData) -> void:
 		if present.has(spawn.get("id")):
 			kept.append(spawn)
 	data.npc_spawns = kept
-	var bosses := run.config.boss_count(depth)
-	if bosses > 0 and not data.encounter_cells.is_empty():
-		data.boss_cell = data.encounter_cells.pop_back()
-		data.boss_encounter = EncounterData.endless_boss(bosses, run.config.boss_xp)
+	var count := data.encounter_cells.size()
+	bosses = mini(bosses, count)
+	if bosses <= 0:
+		return
+	# Evenly spaced indices from the farthest cell down. One boss takes the farthest, as before.
+	# They come out descending, so removing them in this order leaves the earlier indices in place
+	var picked: Array[int] = []
+	for i in bosses:
+		@warning_ignore("integer_division")
+		picked.append(count - 1 - i * count / bosses)
+	var boss_cells: Array[Vector2i] = []
+	for index in picked:
+		boss_cells.append(data.encounter_cells[index])
+	for index in picked:
+		data.encounter_cells.remove_at(index)
+	data.boss_cell = boss_cells[0]
+	data.extra_boss_cells.assign(boss_cells.slice(1))
+	data.boss_encounter = EncounterData.endless_boss(1, run.config.boss_xp)
+
 
 
 static func _unify_regions(pixels: PackedColorArray, size: Vector2i, ext_path_color: Color) -> DisjointSet:
@@ -445,7 +462,7 @@ static func _place_encounters(data: DungeonData, final_floor: bool, spacing := T
 		var steps := cells.size() - clearance
 		@warning_ignore("integer_division")
 		var count := clampi(steps / spacing - 1,
-			MIN_REGULAR_ENCOUNTERS, mini(max_count, MAX_REGULAR_ENCOUNTERS))
+			MIN_REGULAR_ENCOUNTERS, max_count)
 		for encounter in range(1, count + 1):
 			@warning_ignore("integer_division")
 			var cell_index := encounter * steps / (count + 1)

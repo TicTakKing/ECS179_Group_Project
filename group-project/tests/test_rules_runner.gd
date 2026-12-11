@@ -193,19 +193,29 @@ func _test_elements() -> void:
 	_check(is_equal_approx(StatusEffectData.new().popup_color().r, UiDesign.GOOD.r), "a status with no element or colour keeps red or green")
 
 
-## The tuning numbers: small floors that grow and stop growing, a boss every few floors that brings company later,
+## The tuning numbers: small floors that grow and stop growing, bosses rolled per floor up to a cap that grows,
 ## and enemies that level up and bring extra fighters
 func _test_endless_config() -> void:
 	var c := EndlessConfig.default()
 	_check(c != null and c.start_map_size < 34, "the first endless floor is smaller than a story floor")
-	_check(c.map_size(1) == 16 and c.map_size(2) == 17 and c.map_size(10) == 25, "the map grows by one every floor")
+	_check(c.map_size(1) == 16 and c.map_size(2) == 18 and c.map_size(10) == 34, "the map grows by two every floor")
 	_check(c.map_size(1000) == c.max_map_size, "and stops at the cap")
 	_check(c.fight_spacing > DungeonLoader.TARGET_ENCOUNTER_SPACING, "an endless floor spaces its fights wider than a story floor")
-	for depth in [1, 2, 3, 4, 6, 9, 11]:
-		_check(c.boss_count(depth) == 0, "floor %d has no boss" % depth)
-	_check(c.boss_count(5) == 1 and c.boss_count(10) == 1, "the first bosses come alone, on floors 5 and 10")
-	_check(c.boss_count(15) == 2 and c.boss_count(20) == 2 and c.boss_count(25) == 3, "and bring company as the floors go on")
-	_check(c.boss_count(1005) == c.max_bosses, "up to the cap")
+	for depth in [1, 2, 3, 4]:
+		_check(c.max_boss_count(depth) == 0 and c.boss_count(depth, 7) == 0, "floor %d can't hold a boss" % depth)
+	_check(c.max_boss_count(5) == 1 and c.max_boss_count(7) == 1, "floors 5 to 7 can hold one boss")
+	_check(c.max_boss_count(8) == 2 and c.max_boss_count(10) == 2 and c.max_boss_count(11) == 3,
+			"then one more every three floors")
+	_check(c.max_bosses == 12 and c.max_boss_count(38) == 12 and c.max_boss_count(1000) == 12, "up to 12")
+	var stable := true
+	var rolled := {}
+	for seed_value in 200:
+		var n := c.boss_count(11, seed_value)
+		stable = stable and n == c.boss_count(11, seed_value)
+		rolled[n] = true
+	_check(stable, "the same floor seed always rolls the same count")
+	_check(rolled.has(0) and rolled.has(3) and rolled.keys().all(func(n: int) -> bool: return n >= 0 and n <= 3),
+			"floor 11 rolls anywhere from 0 to its cap of 3")
 	_check(c.enemy_level(1) == 1 and c.enemy_level(5) == 1 and c.enemy_level(6) == 2 and c.enemy_level(11) == 3,
 			"enemies gain a level every five floors")
 	_check(c.level_xp[1] < PartyManager.LEVEL_XP[1] and c.level_xp[2] < PartyManager.LEVEL_XP[2],
@@ -227,35 +237,47 @@ func _test_endless_config() -> void:
 			"the story boss is left as it was")
 
 
-## A level 1 enemy has only its own kit. Each level above takes one ability from its sheet's pool, in the order the pool
-## unlocks them, never a feat, and the same run always draws the same ones
+## A level 1 enemy has only its own kit. Each level above takes one card from its sheet's pool, LevelUpDraft's way:
+## abilities on even levels, stat feats on odd ones, only stat feats once the abilities run out. Stats and level HP
+## arrive full, and the same run always draws the same ones
 func _test_enemy_leveling() -> void:
+	var config := EndlessConfig.default()
 	var slime := CharacterDefinition.find(&"slime")
 	var base := slime.create_member()
-	EnemyLeveling.apply(base, 1, EnemyLeveling.rng_for(&"slime_1", 1))
-	_check(base.learned_abilities.is_empty() and base.abilities == slime.stats.abilities, "a level 1 enemy learns nothing")
-	var by_level: Array = []
-	for level in [2, 3, 4, 9]:
+	EnemyLeveling.apply(base, 1, EnemyLeveling.rng_for(&"slime_1", 1), config)
+	_check(base.learned_abilities.is_empty() and base.feats.is_empty() and base.bonus_hp == 0
+			and base.abilities == slime.stats.abilities, "a level 1 enemy learns nothing")
+	# level: [abilities, stat feats]
+	var counts := {2: [1, 0], 3: [1, 1], 4: [2, 1], 6: [3, 2], 9: [3, 5]}
+	for level: int in counts:
 		var member := slime.create_member()
-		EnemyLeveling.apply(member, level, EnemyLeveling.rng_for(&"slime_1", level))
-		by_level.append(member.learned_abilities.map(func(a: AbilityData) -> StringName: return a.id))
-		_check(member.feats.is_empty(), "a level %d enemy has no feats" % level)
-	_check(by_level[0] == [&"savage_attack"], "level 2 takes the one ability unlocked at 2, got %s" % [by_level[0]])
-	_check(by_level[1] == [&"savage_attack", &"cleave"], "level 3 adds Cleave, got %s" % [by_level[1]])
-	_check(by_level[2] == [&"savage_attack", &"cleave", &"whirlwind"], "level 4 adds Whirlwind, got %s" % [by_level[2]])
-	_check(by_level[3] == by_level[2], "the pool runs out, and a higher level takes nothing more")
+		EnemyLeveling.apply(member, level, EnemyLeveling.rng_for(&"slime_1", level), config)
+		_check(member.learned_abilities.size() == counts[level][0] and member.feats.size() == counts[level][1],
+				"a level %d slime has %d abilities and %d stat feats (got %d and %d)"
+				% [level, counts[level][0], counts[level][1], member.learned_abilities.size(), member.feats.size()])
+		_check(member.feats.all(func(f: Feat) -> bool: return f is StatBoostFeat), "a level %d enemy's feats are stat feats" % level)
+		_check(member.learned_abilities[0].id == &"savage_attack", "level 2 takes Savage Attack")
+		@warning_ignore("integer_division")
+		var level_hp := config.hp_per_level * ((level - 1) / config.enemy_levels_per_hp)
+		_check(member.bonus_hp == level_hp, "a level %d enemy has %d level HP (got %d)" % [level, level_hp, member.bonus_hp])
+		_check(member.hp == member.max_hp, "a level %d enemy arrives at full HP" % level)
 	var strong := slime.create_member()
-	EnemyLeveling.apply(strong, 4, EnemyLeveling.rng_for(&"slime_1", 4))
+	EnemyLeveling.apply(strong, 9, EnemyLeveling.rng_for(&"slime_1", 9), config)
+	var str_feats := strong.feats.filter(func(f: Feat) -> bool: return f.stat_bonus(CharacterStats.Stat.STRENGTH) > 0).size()
+	_check(strong.max_hp == slime.stats.max_hp() + str_feats * CharacterStats.HP_PER_STRENGTH + strong.bonus_hp,
+			"each +1 STR an enemy takes adds %d max HP" % CharacterStats.HP_PER_STRENGTH)
 	var whirlwind := load("res://combat/abilities/whirlwind.tres") as AbilityData
 	_check(strong.max_uses(whirlwind) == 1 and strong.uses_left[whirlwind] == 1, "a limited ability comes with its uses")
-	_check(strong.abilities.has(whirlwind) and slime.stats.abilities.size() == 1, "the enemy gets it, and the shared sheet doesn't")
+	_check(strong.abilities.has(whirlwind) and slime.stats.abilities.size() == 1 and slime.stats.strength == 1,
+			"the enemy gets it, and the shared sheet doesn't")
 	var again := slime.create_member()
-	EnemyLeveling.apply(again, 4, EnemyLeveling.rng_for(&"slime_1", 4))
-	_check(again.learned_abilities == strong.learned_abilities, "the same run and enemy draw the same abilities")
+	EnemyLeveling.apply(again, 9, EnemyLeveling.rng_for(&"slime_1", 9), config)
+	_check(again.learned_abilities == strong.learned_abilities and again.feats == strong.feats,
+			"the same run and enemy draw the same picks")
 	var spitter := CharacterDefinition.find(&"spitter").create_member()
-	EnemyLeveling.apply(spitter, 2, EnemyLeveling.rng_for(&"spitter_1", 2))
+	EnemyLeveling.apply(spitter, 2, EnemyLeveling.rng_for(&"spitter_1", 2), config)
 	var shaman := CharacterDefinition.find(&"shaman").create_member()
-	EnemyLeveling.apply(shaman, 2, EnemyLeveling.rng_for(&"shaman_1", 2))
+	EnemyLeveling.apply(shaman, 2, EnemyLeveling.rng_for(&"shaman_1", 2), config)
 	_check(spitter.learned_abilities[0].id == &"hunters_mark" and shaman.learned_abilities[0].id == &"bless",
 			"a Spitter marks and a Shaman blesses first")
 

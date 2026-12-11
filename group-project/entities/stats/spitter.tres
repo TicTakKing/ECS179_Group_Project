@@ -8,6 +8,9 @@
 [ext_resource type="Resource" path="res://combat/abilities/hunters_mark.tres" id="91_hunters_mark"]
 [ext_resource type="Resource" path="res://combat/abilities/pinning_shot.tres" id="92_pinning_shot"]
 [ext_resource type="Resource" path="res://combat/abilities/volley.tres" id="93_volley"]
+[ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="94_plus_strength"]
+[ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="95_plus_dexterity"]
+[ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="96_plus_intelligence"]
 
 [sub_resource type="Resource" id="Unlockable_hunters_mark"]
 script = ExtResource("90_unlockable")
@@ -24,6 +27,25 @@ min_level = 4
 uses = 1
 ability = ExtResource("93_volley")
 
+[sub_resource type="Resource" id="Unlockable_plus_strength"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("94_plus_strength")
+
+[sub_resource type="Resource" id="Unlockable_plus_dexterity"]
+script = ExtResource("90_unlockable")
+min_level = 3
+weight = 3.0
+max_takes = 0
+feat = ExtResource("95_plus_dexterity")
+
+[sub_resource type="Resource" id="Unlockable_plus_intelligence"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("96_plus_intelligence")
+
 [resource]
 script = ExtResource("4_stats")
 display_name = "Spitter"
@@ -31,5 +53,5 @@ base_hp = 7
 dexterity = 2
 abilities = Array[ExtResource("1_ability")]([ExtResource("2_spit")])
 ai_profile = ExtResource("3_profile")
-pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_hunters_mark"), SubResource("Unlockable_pinning_shot"), SubResource("Unlockable_volley")])
+pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_hunters_mark"), SubResource("Unlockable_pinning_shot"), SubResource("Unlockable_volley"), SubResource("Unlockable_plus_strength"), SubResource("Unlockable_plus_dexterity"), SubResource("Unlockable_plus_intelligence")])
 xp_value = 12

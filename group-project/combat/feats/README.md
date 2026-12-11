@@ -7,7 +7,7 @@ name and card text.
 - **Where they come from:** each class sheet's `pool` holds a feat `Unlockable` with `min_level` 3.
 - **When they're offered:** the level-3 pick offers feats; levels 2 and 4 offer abilities.
 - **Builds:** tags shared with abilities make the right feats likelier. For example, taking Ray of Frost makes Shatter likelier.
-- **Who has them:** only party members. Enemies have none, so the AI never has to value a hidden bonus.
+- **Who has them:** party members, and in endless mode enemies, which only take the three +1 stat feats (below), so the AI never has to value a hidden bonus.
 
 > Step by step in the editor, with a worked feat: [../EDITOR_GUIDE.md](../EDITOR_GUIDE.md).
 

@@ -9,6 +9,9 @@
 [ext_resource type="Resource" path="res://combat/abilities/bless.tres" id="91_bless"]
 [ext_resource type="Resource" path="res://combat/abilities/shield_of_faith.tres" id="92_shield_of_faith"]
 [ext_resource type="Resource" path="res://combat/abilities/mass_healing.tres" id="93_mass_healing"]
+[ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="94_plus_strength"]
+[ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="95_plus_dexterity"]
+[ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="96_plus_intelligence"]
 
 [sub_resource type="Resource" id="Unlockable_bless"]
 script = ExtResource("90_unlockable")
@@ -25,6 +28,25 @@ min_level = 4
 uses = 1
 ability = ExtResource("93_mass_healing")
 
+[sub_resource type="Resource" id="Unlockable_plus_strength"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("94_plus_strength")
+
+[sub_resource type="Resource" id="Unlockable_plus_dexterity"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("95_plus_dexterity")
+
+[sub_resource type="Resource" id="Unlockable_plus_intelligence"]
+script = ExtResource("90_unlockable")
+min_level = 3
+weight = 3.0
+max_takes = 0
+feat = ExtResource("96_plus_intelligence")
+
 [resource]
 script = ExtResource("5_stats")
 display_name = "Shaman"
@@ -37,5 +59,5 @@ uses = Dictionary[ExtResource("1_ability"), int]({
 ExtResource("3_mend"): 2
 })
 ai_profile = ExtResource("4_profile")
-pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_bless"), SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_mass_healing")])
+pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_bless"), SubResource("Unlockable_shield_of_faith"), SubResource("Unlockable_mass_healing"), SubResource("Unlockable_plus_strength"), SubResource("Unlockable_plus_dexterity"), SubResource("Unlockable_plus_intelligence")])
 xp_value = 15

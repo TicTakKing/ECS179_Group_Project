@@ -1272,17 +1272,29 @@ func _test_endless_mode() -> void:
 				"taking the exit reaches floor %d" % depth)
 		_check(loader.map_width == config.map_size(depth), "floor %d's map is %d wide" % [depth, config.map_size(depth)])
 	_check(sizes[2] >= sizes[0], "floors don't shrink")
-	await _generate_endless_floor(loader, 5)
-	var boss_floor: DungeonData = gm.current_dungeon
-	_check(boss_floor.exit_cell.x >= 0 and boss_floor.boss_encounter["enemies"].size() == 1
-			and boss_floor.walkable_cells.has(boss_floor.boss_cell) and not boss_floor.encounter_cells.has(boss_floor.boss_cell),
-			"floor 5 has an exit and one boss, standing where an ordinary fight would")
-	_check(entities.hostiles().any(func(r: Dictionary) -> bool: return r["is_boss"]), "the boss is on the floor's roster")
-	await _generate_endless_floor(loader, 15)
-	_check((gm.current_dungeon as DungeonData).boss_encounter["enemies"].size() == 2, "floor 15 has two bosses")
+	# Boss floors: from floor 5 each floor rolls 0 to its cap, each boss its own marker on top of the ordinary fights
+	_check(not entities.hostiles().any(func(r: Dictionary) -> bool: return r["is_boss"]), "floor 4 can't hold a boss")
+	var saw_company := false
+	for depth in range(11, 19):
+		await _generate_endless_floor(loader, depth)
+		var boss_floor: DungeonData = gm.current_dungeon
+		var rolled := config.boss_count(depth, boss_floor.seed_value)
+		var boss_records: Array = entities.hostiles().filter(func(r: Dictionary) -> bool: return r["is_boss"])
+		_check(rolled <= config.max_boss_count(depth) and boss_records.size() == rolled,
+				"floor %d rolled %d bosses and has %d boss markers" % [depth, rolled, boss_records.size()])
+		var cells := {}
+		for record: Dictionary in boss_records:
+			cells[record["cell"]] = true
+		var alone: bool = boss_records.all(func(r: Dictionary) -> bool: return r["spec"].enemies.size() == 1 and not boss_floor.encounter_cells.has(r["cell"]))
+		_check(cells.size() == boss_records.size() and alone,
+				"floor %d's bosses each stand alone, apart from the ordinary fights" % depth)
+		_check(boss_floor.exit_cell.x >= 0, "floor %d keeps its exit" % depth)
+		if rolled >= 2:
+			saw_company = true
+			break
+	_check(saw_company, "a floor past 10 can hold more than one boss")
 	await _generate_endless_floor(loader, 6)
-	_check((gm.current_dungeon as DungeonData).boss_encounter.is_empty() and (gm.current_dungeon as DungeonData).depth == 6,
-			"floor 6 has none")
+	_check((gm.current_dungeon as DungeonData).depth == 6, "floor 6 generates")
 	_check(not entities.hostiles().is_empty() and entities.hostiles().all(func(r: Dictionary) -> bool: return r["spec"].enemies.all(
 			func(e: Dictionary) -> bool: return e.get("level", 1) == config.enemy_level(6) and config.enemy_level(6) == 2)),
 			"floor 6's enemies are marked level 2")
@@ -1341,8 +1353,9 @@ func _test_endless_mode() -> void:
 	var marked: PartyMemberData = combat._member_from_spec(
 			{"id": &"slime_1", "character": EncounterData.SLIME_CHARACTER, "level": 4})
 	var unmarked: PartyMemberData = combat._member_from_spec({"id": &"slime_1", "character": EncounterData.SLIME_CHARACTER})
-	_check(marked.abilities.size() == 4 and unmarked.abilities.size() == 1 and unmarked.learned_abilities.is_empty(),
-			"a level 4 slime has its own attack and three it learned, an unmarked one only its own")
+	_check(marked.abilities.size() == 3 and marked.feats.size() == 1 and unmarked.abilities.size() == 1
+			and unmarked.learned_abilities.is_empty() and unmarked.feats.is_empty(),
+			"a level 4 slime has its own attack, two it learned and a stat feat, an unmarked one only its own")
 	_check(marked.stats == unmarked.stats and marked.id == &"slime_1", "on the same shared sheet")
 
 	# A boss win goes on to the next floor, with the XP it was worth

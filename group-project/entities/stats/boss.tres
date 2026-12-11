@@ -3,6 +3,28 @@
 [ext_resource type="Script" uid="uid://b4878wlp2jpt2" path="res://common/scripts/ability_data.gd" id="1_g2788"]
 [ext_resource type="Resource" path="res://combat/abilities/sword.tres" id="2_lcrkc"]
 [ext_resource type="Script" uid="uid://dhck6mlks7iqu" path="res://common/scripts/character_stats.gd" id="3_05b4g"]
+[ext_resource type="Script" uid="uid://cot22jegsdnw3" path="res://common/scripts/unlockable.gd" id="90_unlockable"]
+[ext_resource type="Resource" path="res://combat/feats/plus_strength.tres" id="94_plus_strength"]
+[ext_resource type="Resource" path="res://combat/feats/plus_dexterity.tres" id="95_plus_dexterity"]
+[ext_resource type="Resource" path="res://combat/feats/plus_intelligence.tres" id="96_plus_intelligence"]
+
+[sub_resource type="Resource" id="Unlockable_plus_strength"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("94_plus_strength")
+
+[sub_resource type="Resource" id="Unlockable_plus_dexterity"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("95_plus_dexterity")
+
+[sub_resource type="Resource" id="Unlockable_plus_intelligence"]
+script = ExtResource("90_unlockable")
+min_level = 3
+max_takes = 0
+feat = ExtResource("96_plus_intelligence")
 
 [resource]
 script = ExtResource("3_05b4g")
@@ -14,3 +36,4 @@ move_range = 3
 armor = 3
 abilities = Array[ExtResource("1_g2788")]([ExtResource("2_lcrkc")])
 form_anim_prefix = &"hero"
+pool = Array[ExtResource("90_unlockable")]([SubResource("Unlockable_plus_strength"), SubResource("Unlockable_plus_dexterity"), SubResource("Unlockable_plus_intelligence")])

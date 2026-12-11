@@ -17,17 +17,17 @@ extends Resource
 @export var floors_per_extra_fight := 3
 @export var max_fights := 14
 
-## The first floor with a boss, then one every boss_every floors after it
+## The first floor that can hold a boss. From there each floor rolls 0 to max_boss_count(depth) boss markers,
+## each its own fight on top of the floor's ordinary ones
 @export var first_boss_depth := 5
-@export var boss_every := 5
-## Another boss joins the fight every this many floors after the first boss floor, up to max_bosses
-@export var extra_boss_every := 10
-@export var max_bosses := 4
+## The most bosses a floor can roll goes up by 1 every this many floors after first_boss_depth, up to max_bosses
+@export var extra_boss_every := 3
+@export var max_bosses := 12
 ## XP each boss is worth, split across the party like any fight's. The story boss gives none
 @export var boss_xp := 60
 
 ## Enemies get one more level every this many floors. Each level teaches them an ability from their sheet's pool
-@export var floors_per_enemy_level := 5
+@export var floors_per_enemy_level := 3
 ## An extra fighter joins every ordinary pack every this many floors, up to max_extra_enemies
 @export var extra_enemy_every := 5
 @export var max_extra_enemies := 4
@@ -48,6 +48,8 @@ extends Resource
 @export_range(0.0, 2.0) var kill_bonus_share := 0.5
 ## Max HP a party member gains at each level-up
 @export var hp_per_level := 1
+## Enemies gain hp_per_level max HP once every this many enemy levels, slower than the party's every level
+@export var enemy_levels_per_hp := 1
 ## Points of DEX for each point of armor: 2 means every second point adds 1
 @export var armor_per_dexterity := 2
 ## Points of INT for each +1 damage on every damaging ability: 3 means every third point adds 1
@@ -61,15 +63,27 @@ static func default() -> EndlessConfig:
 ## Side of the generated map for a floor
 func map_size(depth: int) -> int:
 	@warning_ignore("integer_division")
-	return mini(start_map_size + (maxi(depth, 1) - 1) / maxi(grow_every, 1), max_map_size)
+	return mini(start_map_size + (maxi(depth*2, 2) - 1) / maxi(grow_every, 1), max_map_size)
 
 
-## How many bosses fight together on this floor, 0 for a floor without one
-func boss_count(depth: int) -> int:
-	if depth < first_boss_depth or (depth - first_boss_depth) % maxi(boss_every, 1) != 0:
+## The most bosses floor `depth` can roll: 0 before first_boss_depth, then 1, and 1 more every extra_boss_every floors
+func max_boss_count(depth: int) -> int:
+	if depth < first_boss_depth:
 		return 0
 	@warning_ignore("integer_division")
 	return mini(1 + (depth - first_boss_depth) / maxi(extra_boss_every, 1), max_bosses)
+
+
+## How many boss markers a floor holds, rolled 0 to max_boss_count from the floor's seed, so the same floor
+## (a retry, a regeneration) always rolls the same
+func boss_count(depth: int, seed_value: int) -> int:
+	var cap := max_boss_count(depth)
+	if cap <= 0:
+		return 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_value, depth, &"bosses"])
+	return rng.randi_range(0, cap)
+
 
 
 ## How many ordinary fights a floor aims for

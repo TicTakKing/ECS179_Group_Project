@@ -740,7 +740,8 @@ func _member_from_spec(spec: Dictionary) -> PartyMemberData:
 	# Endless mode's deeper floors mark their enemies with a level, which teaches them abilities from their sheet
 	var level := int(spec.get("level", 1))
 	if level > 1:
-		EnemyLeveling.apply(member, level, EnemyLeveling.rng_for(member.id, level))
+		var config: EndlessConfig = GameManager.endless.config if GameManager.is_endless() else null
+		EnemyLeveling.apply(member, level, EnemyLeveling.rng_for(member.id, level), config)
 	return member
 
 
