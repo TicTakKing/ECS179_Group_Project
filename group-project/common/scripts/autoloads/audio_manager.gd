@@ -50,7 +50,26 @@ func _ready() -> void:
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.state_changed.connect(_on_state_changed)
 	_on_state_changed(GameManager.current_state)
+	# Wait 1 frame so the main scene is 100% built, then scan everything
+	_connect_buttons_recursive.call_deferred(get_tree().root)
+	get_tree().node_added.connect(_on_node_added)
 
+## Adds sounds to all buttons recursively by default
+func _connect_buttons_recursive(root: Node) -> void:
+	for child in root.get_children():
+		_on_node_added(child)
+		_connect_buttons_recursive(child)
+
+func _on_node_added(node: Node):
+	if node is BaseButton:
+		node.mouse_entered.connect(func() -> void:
+			if not node.disabled:
+				play_sfx(&"hover")
+		)
+		node.pressed.connect(func() -> void:
+			if not node.disabled:
+				play_sfx(&"click")
+		)
 
 ## Which track the current state wants. Public so tests and debug tools can ask.
 func track_for_state(state: int) -> StringName:
