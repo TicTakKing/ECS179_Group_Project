@@ -14,12 +14,20 @@
       ]
     }
   ],
-  "fight": [
+  "you first": [
     {
-      "say": "Don't think I'm falling for that one again."
-    },
-    {
-      "do": "fight"
+      "ask": "You first. Lower your bow, and we can join forces together.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "fight"
+        },
+        {
+          "label": "Back",
+          "goto": "start"
+        }
+      ],
+      "speaker": "Estragon"
     }
   ],
   "who are you": [
@@ -38,20 +46,19 @@
       "speaker": "Estragon"
     }
   ],
-  "you first": [
+  "about": [
     {
-      "ask": "You first. Lower your bow, and we can join forces together.",
+      "ask": "Name's Rook. Came down for the treasure, stayed because the stairs keep moving. ",
       "choices": [
         {
-          "label": "Select Response",
-          "goto": "fight"
+          "label": "I'm Estragon...",
+          "goto": "im estragon"
         },
         {
-          "label": "Back",
-          "goto": "start"
+          "label": "Sounds good...",
+          "goto": "sounds good"
         }
-      ],
-      "speaker": "Estragon"
+      ]
     }
   ],
   "im estragon": [
@@ -85,19 +92,12 @@
       ]
     }
   ],
-  "about": [
+  "fight": [
     {
-      "ask": "Name's Rook. Came down for the treasure, stayed because the stairs keep moving. ",
-      "choices": [
-        {
-          "label": "I'm Estragon...",
-          "goto": "im estragon"
-        },
-        {
-          "label": "Sounds good...",
-          "goto": "sounds good"
-        }
-      ]
+      "say": "Don't think I'm falling for that one again."
+    },
+    {
+      "do": "fight"
     }
   ],
   "A lot of people": [
@@ -113,22 +113,6 @@
           "goto": "of course not"
         }
       ]
-    }
-  ],
-  "join": [
-    {
-      "say": "Good. Then we just might survive."
-    },
-    {
-      "do": "recruit"
-    }
-  ],
-  "Liar": [
-    {
-      "say": "Then you are a liar."
-    },
-    {
-      "goto": "fight"
     }
   ],
   "of course": [
@@ -163,55 +147,71 @@
       "speaker": "Estragon"
     }
   ],
+  "join": [
+    {
+      "say": "Good. Then we just might survive."
+    },
+    {
+      "do": "recruit"
+    }
+  ],
+  "Liar": [
+    {
+      "say": "Then you are a liar."
+    },
+    {
+      "goto": "fight"
+    }
+  ],
   "_editor": {
     "positions": {
       "start": [
         -640,
         -320
       ],
-      "fight": [
-        1580,
-        0
+      "you first": [
+        -620,
+        200
       ],
       "who are you": [
-        -520,
-        740
+        -620,
+        760
       ],
-      "you first": [
-        -520,
-        200
+      "about": [
+        60,
+        -280
       ],
       "im estragon": [
         60,
-        1240
+        320
       ],
       "sounds good": [
-        60,
-        1740
+        80,
+        880
       ],
-      "about": [
-        100,
-        700
+      "fight": [
+        1500,
+        -380
       ],
       "A lot of people": [
-        840,
-        380
-      ],
-      "join": [
-        2200,
-        1040
-      ],
-      "Liar": [
-        1440,
-        1340
+        780,
+        -80
       ],
       "of course": [
-        840,
-        1020
+        780,
+        600
       ],
       "of course not": [
-        840,
-        1520
+        780,
+        1140
+      ],
+      "join": [
+        1560,
+        960
+      ],
+      "Liar": [
+        1420,
+        400
       ]
     }
   }
