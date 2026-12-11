@@ -1,46 +1,37 @@
 class_name Compass
 extends Node2D
+## Turns with the exploration camera, showing which way the view faces
 
-enum Direction { NORTH, WEST, SOUTH, EAST }
-var current_direction: Direction
+## Camera steps in turning-right order, 0 being the view the run starts in
+const NAMES: Array[String] = ["north", "east", "south", "west"]
 
 @export var animation_player : AnimationPlayer
+
+var _step := 0
 
 
 func _ready() -> void:
 	hide()
-	current_direction = Direction.NORTH
+	var rig := get_node_or_null(^"../../World/CameraRig") as CameraRig
+	if rig != null:
+		_step = rig.yaw_steps
+		rig.yaw_turning.connect(_on_yaw_turning)
 
 
-# Called every frame. 'delta' is the elapsed time since the previous frame.
-func _process(delta: float) -> void:
-	if not (GameManager.is_state(GameManager.State.COMBAT) or GameManager.is_state(GameManager.State.EXPLORATION)):
-		hide()
+func _process(_delta: float) -> void:
+	visible = GameManager.is_state(GameManager.State.COMBAT) or GameManager.is_state(GameManager.State.EXPLORATION)
+
+
+## Follows the camera's own turns, so a press the camera ignores never moves the compass
+func _on_yaw_turning(to_steps: int) -> void:
+	var from := _step
+	_step = to_steps
+	if from == to_steps or animation_player == null:
 		return
-	show()
-	if Input.is_action_just_pressed("camera_rotate_right"):
-		if current_direction == Direction.NORTH:
-			animation_player.play("north_to_east")
-			current_direction = Direction.EAST
-		elif current_direction == Direction.EAST:
-			animation_player.play("east_to_south")
-			current_direction = Direction.SOUTH
-		elif current_direction == Direction.SOUTH:
-			animation_player.play("south_to_west")
-			current_direction = Direction.WEST
-		elif current_direction == Direction.WEST:
-			animation_player.play("west_to_north")
-			current_direction = Direction.NORTH
-	if Input.is_action_just_pressed("camera_rotate_left"):
-		if current_direction == Direction.NORTH:
-			animation_player.play("north_to_west")
-			current_direction = Direction.WEST
-		elif current_direction == Direction.WEST:
-			animation_player.play("west_to_south")
-			current_direction = Direction.SOUTH
-		elif current_direction == Direction.SOUTH:
-			animation_player.play("south_to_east")
-			current_direction = Direction.EAST
-		elif current_direction == Direction.EAST:
-			animation_player.play("east_to_north")
-			current_direction = Direction.NORTH
+	var turn := "%s_to_%s" % [NAMES[from], NAMES[to_steps]]
+	if animation_player.has_animation(turn):
+		animation_player.play(turn)
+		return
+	# A snap across two steps has no animation of its own, so land on the end of one that arrives there
+	animation_player.play("%s_to_%s" % [NAMES[(to_steps + 1) % NAMES.size()], NAMES[to_steps]])
+	animation_player.seek(animation_player.current_animation_length, true)
