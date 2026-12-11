@@ -26,6 +26,7 @@ const MAIN_MENU_SCRIM_ALPHA := 0.24
 @onready var _settings_box: Control = $MainMenu/SettingsBox
 @onready var _master_slider: HSlider = $MainMenu/SettingsBox/VBox/Volumes/Master
 @onready var _music_slider: HSlider = $MainMenu/SettingsBox/VBox/Volumes/Music
+@onready var _sfx_slider: HSlider = $MainMenu/SettingsBox/VBox/Volumes/Sfx
 @onready var _fullscreen_button: Button = $MainMenu/SettingsBox/VBox/Fullscreen
 
 var _input: InputController = null
@@ -45,6 +46,7 @@ func _ready() -> void:
 	_master_slider.value_changed.connect(func(value: float) -> void: AudioManager.set_volume(&"Master", value))
 	_music_slider.value_changed.connect(
 		func(value: float) -> void: AudioManager.set_volume(AudioManager.MUSIC_BUS, value))
+	_sfx_slider.value_changed.connect(_set_sfx_volume)
 	_fullscreen_button.toggled.connect(_set_fullscreen)
 	$PauseMenu/Buttons/Resume.pressed.connect(GameManager.resume_from_pause)
 	$PauseMenu/Buttons/Restart.pressed.connect(GameManager.restart_game)
@@ -108,10 +110,17 @@ func _start_game() -> void:
 	GameManager.change_state(GameManager.State.EXPLORATION)
 
 
+## Sets the effects volume and plays a click at it, so the slider can be set by ear
+func _set_sfx_volume(value: float) -> void:
+	AudioManager.set_volume(AudioManager.SFX_BUS, value)
+	SfxDirector.play(&"ui_move")
+
+
 ## Swaps the title box for the settings box, read from the live buses and window
 func _open_settings() -> void:
 	_master_slider.set_value_no_signal(AudioManager.volume(&"Master"))
 	_music_slider.set_value_no_signal(AudioManager.volume(AudioManager.MUSIC_BUS))
+	_sfx_slider.set_value_no_signal(AudioManager.volume(AudioManager.SFX_BUS))
 	_show_fullscreen(DisplayServer.window_get_mode() in [
 		DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,
 	])
@@ -296,7 +305,7 @@ func _pad_driving() -> bool:
 
 
 func _settings_controls() -> Array[Control]:
-	return [_master_slider, _music_slider, _fullscreen_button, $MainMenu/SettingsBox/VBox/Back as Button]
+	return [_master_slider, _music_slider, _sfx_slider, _fullscreen_button, $MainMenu/SettingsBox/VBox/Back as Button]
 
 
 func _link_focus_rings() -> void:

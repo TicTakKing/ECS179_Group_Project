@@ -375,6 +375,16 @@ file is, and every license, is in
 - "Game Over - Diamond Dust" by NBJDLukasAbsolute, CC0
   (<https://opengameart.org/content/game-over-diamond-dust>).
 
+## External sound effects
+
+One short WAV per sound in [`group-project/audio/sfx/`](group-project/audio/sfx/). Which
+event plays each one, and which file in the pack it came from, is in
+[`audio/sfx/CREDITS.md`](group-project/audio/sfx/CREDITS.md).
+
+- Every sound effect is from "The Essential Retro Video Game Sound Effects Collection [512
+  sounds]" by Juhani Junkala, CC0
+  (<https://opengameart.org/content/512-sound-effects-8-bit-style>).
+
 ## Generative AI
 
 Parts of this project were written with an AI coding assistant. The submission guide asks

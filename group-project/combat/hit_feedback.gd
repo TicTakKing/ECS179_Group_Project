@@ -3,6 +3,9 @@
 class_name HitFeedback
 extends Node
 
+## An HP change was shown on target. from_ability is false for one an ability didn't cause, like a poison tick
+signal hit_shown(target: Character, amount: int, is_heal: bool, lethal: bool, from_ability: bool)
+
 const DEFAULT_FLASH_SEC := 0.10
 const DEFAULT_HITSTOP_SEC := 0.06
 const DEFAULT_HITSTOP_TIME_SCALE := 0.05
@@ -357,20 +360,21 @@ func _on_character_hp_changed(current_hp: int, _max_hp: int, character: Characte
 	_last_hp[character] = current_hp
 	if character.ability_impact_hp_before < 0:
 		var lethal := prev_hp > 0 and current_hp <= 0
-		_play_hp_delta(character, current_hp - prev_hp, lethal)
+		_play_hp_delta(character, current_hp - prev_hp, lethal, false)
 		if lethal and GameManager.is_state(GameManager.State.COMBAT):
 			_shake_on_strike(true)
 
 
 func _on_ability_impact_presented(hp_delta: int, lethal: bool, character: Character) -> void:
-	_play_hp_delta(character, hp_delta, lethal)
+	_play_hp_delta(character, hp_delta, lethal, true)
 	if hp_delta < 0 and GameManager.is_state(GameManager.State.COMBAT):
 		_shake_on_strike(lethal)
 
 
-func _play_hp_delta(character: Character, delta: int, lethal: bool) -> void:
+func _play_hp_delta(character: Character, delta: int, lethal: bool, from_ability: bool) -> void:
 	if delta != 0:
 		play_hit(character, absi(delta), delta > 0, lethal)
+		hit_shown.emit(character, absi(delta), delta > 0, lethal, from_ability)
 
 
 func _on_character_exiting(character: Character) -> void:

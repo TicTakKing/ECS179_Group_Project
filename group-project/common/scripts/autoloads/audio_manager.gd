@@ -4,10 +4,12 @@ extends Node
 ##   menu (title), exploration (also plays under dialogue), combat, boss (boss fights),
 ##   victory, game_over (a short sting that plays once).
 ## Credits and where each track came from: res://audio/music/CREDITS.md.
-## SFX go at res://audio/sfx/<key>.ogg. Missing files are skipped, so the game runs without them.
+## SFX are short WAVs at res://audio/sfx/<key>.wav, played on the Sfx bus. SfxDirector decides
+## which one each game event plays; credits are in res://audio/sfx/CREDITS.md.
+## Missing files are skipped, so the game runs without them.
 
 const MUSIC_PATH := "res://audio/music/%s.ogg"
-const SFX_PATH := "res://audio/sfx/%s.ogg"
+const SFX_PATH := "res://audio/sfx/%s.wav"
 const FADE_SEC := 1.0
 ## Leaving the title screen is a scene change, not a quick cut, so it gets a slower crossfade.
 const FROM_MENU_FADE_SEC := 3.0
@@ -20,7 +22,11 @@ const DIALOGUE_DUCK_DB := -5.0
 const DUCK_SEC := 0.3
 ## Bus the music plays on, from default_bus_layout.tres, so its volume sets apart from Master
 const MUSIC_BUS := &"Music"
-const VOLUME_BUSES: Array[StringName] = [&"Master", MUSIC_BUS]
+## Bus every sound effect plays on, so effects have their own volume too
+const SFX_BUS := &"Sfx"
+const VOLUME_BUSES: Array[StringName] = [&"Master", MUSIC_BUS, SFX_BUS]
+## The same effect asked for again this soon is dropped, so an area hit on five fighters is one sound
+const SFX_REPEAT_MSEC := 40
 ## Quietest level a volume goes to before it mutes, so 0 never asks for -inf dB
 const MIN_VOLUME := 0.001
 
@@ -32,6 +38,8 @@ var _duck: Tween
 var _level_db := 0.0
 ## Set by the encounter that started the fight, so a boss fight gets the boss track.
 var _boss_fight := false
+## Last time each effect started, in msec, for SFX_REPEAT_MSEC
+var _sfx_started: Dictionary[StringName, int] = {}
 ## Where the volumes persist, a var so tests can write somewhere else
 var settings_path := "user://settings.cfg"
 
@@ -105,13 +113,27 @@ func play_bgm(track_key: StringName) -> void:
 	_crossfade_to(next, fade)
 
 
-func play_sfx(sfx_key: StringName) -> void:
+## Plays one effect on the Sfx bus. pitch_jitter picks a random pitch up to that fraction either way,
+## so a sound heard over and over, like a footstep, doesn't sound the same each time
+func play_sfx(sfx_key: StringName, volume_db: float = 0.0, pitch_jitter: float = 0.0) -> void:
+	var now := Time.get_ticks_msec()
+	if _sfx_started.has(sfx_key) and now - _sfx_started[sfx_key] < SFX_REPEAT_MSEC:
+		return
 	var stream := _load(SFX_PATH % sfx_key)
 	if stream == null:
 		return
+	_sfx_started[sfx_key] = now
 	var player := _make_player(stream)
+	player.bus = SFX_BUS
+	player.volume_db = volume_db
+	if pitch_jitter > 0.0:
+		player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 	player.finished.connect(player.queue_free)
 	player.play()
+
+
+func has_sfx(sfx_key: StringName) -> bool:
+	return ResourceLoader.exists(SFX_PATH % sfx_key)
 
 
 ## Linear volume of `bus` from 0 to 1, where 0 is muted
