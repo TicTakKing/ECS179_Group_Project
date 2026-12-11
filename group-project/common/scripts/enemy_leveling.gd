@@ -12,10 +12,11 @@ extends RefCounted
 static func apply(member: PartyMemberData, level: int, rng: RandomNumberGenerator, config: EndlessConfig = null) -> void:
 	if config == null:
 		config = EndlessConfig.default()
-	for _step in maxi(level, 1) - 1:
-		var offered := LevelUpDraft.offers(member, rng, 1)
+	# Drawn for each level in turn, so a level whose pool has nothing yet is skipped rather than ending the climb
+	for step_level in range(2, maxi(level, 1) + 1):
+		var offered := LevelUpDraft.offers(member, rng, 1, step_level)
 		if offered.is_empty():
-			break
+			continue
 		var pick := offered[0]
 		if pick.ability != null:
 			member.learned_abilities.append(pick.ability)

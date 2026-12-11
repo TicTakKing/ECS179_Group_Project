@@ -280,6 +280,11 @@ func _test_enemy_leveling() -> void:
 	EnemyLeveling.apply(shaman, 2, EnemyLeveling.rng_for(&"shaman_1", 2), config)
 	_check(spitter.learned_abilities[0].id == &"hunters_mark" and shaman.learned_abilities[0].id == &"bless",
 			"a Spitter marks and a Shaman blesses first")
+	# The boss's pool opens at level 3, so its empty level 2 draw is skipped rather than ending the climb
+	var boss := CharacterDefinition.find(&"boss").create_member()
+	EnemyLeveling.apply(boss, 4, EnemyLeveling.rng_for(&"boss", 4), config)
+	_check(boss.feats.size() == 2 and boss.feats.all(func(f: Feat) -> bool: return f is StatBoostFeat),
+			"a level 4 boss takes a stat feat at levels 3 and 4 (got %d feats)" % boss.feats.size())
 
 
 ## A run rolls a first floor for each recruit, in range and the same from the same seed, and offers only those
