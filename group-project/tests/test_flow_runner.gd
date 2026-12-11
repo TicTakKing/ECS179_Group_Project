@@ -5,6 +5,7 @@ const CHARACTER_SCENE := preload("res://entities/Character.tscn")
 const TurnQueueScript := preload("res://combat/turn_queue.gd")
 const SWORD := preload("res://combat/abilities/sword.tres")
 const POTION := preload("res://combat/abilities/health_potion.tres")
+const DIALOGUE_FIXTURE := "res://tests/dialogue_fixture.json"
 
 var _tree: SceneTree
 var _failures := 0
@@ -913,30 +914,37 @@ func _test_dialogue_queue() -> void:
 	party.reset()
 
 
-## NPC conversations come from dialogue/<id>.json, with goto between sections and do-actions.
+## How a dialogue file plays: its start section, choices, goto between sections and do-actions
+## Runs on a fixture of its own, so rewriting a character's lines can't break it
 func _test_dialogue_files() -> void:
 	party.reset()
 	var runner := _tree.current_scene.get_node("DialogueRunner")
-	runner.request_talk(&"rook")
-	_check(runner.current_line()["speaker"] == "Rook" and runner.current_line()["text"].begins_with("Easy."),
-			"request_talk plays dialogue/rook.json from its start section")
+	runner.talk_to(&"rook")
+	_check(runner.queue_file(DIALOGUE_FIXTURE) and runner.play(), "a dialogue file queues its start section and plays")
+	_check(runner.current_line()["speaker"] == "Rook" and runner.current_line()["text"] == "Fixture opening line.",
+			"the start section's first line plays, spoken by the NPC")
 	runner.advance()
-	_check(runner.current_line()["choices"] == ["Yeah, join me", "Who are you?"], "choices come from the file")
+	_check(runner.current_line()["choices"] == ["Join me", "Who are you?"], "choices come from the file")
 	runner.choose(1)
-	_check(runner.current_line()["text"].begins_with("Name's Rook"), "goto jumps to another section")
+	_check(runner.current_line()["text"] == "Fixture answer.", "goto jumps to another section")
 	runner.advance()
 	runner.choose(0)
-	_check(runner.current_line()["text"] == "Good. Stay out of my line of fire.", "a choice can goto a section that keeps talking")
+	_check(runner.current_line()["text"] == "Fixture keeps talking.", "a choice can goto a section that keeps talking")
 	runner.advance()
 	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: recruit adds them, then the talk ends")
 
-	runner.request_talk(&"mira")
+	runner.talk_to(&"mira")
+	runner.queue_file(DIALOGUE_FIXTURE)
+	runner.play()
+	runner.advance()
+	runner.choose(1)
 	runner.advance()
 	runner.choose(1)
 	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: leave ends the talk without recruiting")
 
-	runner.request_talk(&"vella")
-	_check(runner.current_line()["text"].begins_with("Another one lost"), "an NPC without a file uses dialogue/default.json")
+	var default_lines: Array = (load("res://dialogue/default.json") as JSON).data["start"]
+	runner.request_talk(&"shaman")
+	_check(runner.current_line()["text"] == String(default_lines[0]["say"]), "an NPC without a file uses dialogue/default.json")
 	runner.choose_recruit()
 	party.reset()
 

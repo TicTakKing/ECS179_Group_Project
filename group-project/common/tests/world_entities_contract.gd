@@ -112,10 +112,7 @@ func run() -> void:
 		"world markers inherit their font size and outline from the theme")
 	_click(input, Vector2i(11, 6))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "preview Rook opens dialogue")
-	dialogue.advance()
-	dialogue.choose(1)
-	dialogue.advance()
-	dialogue.choose(1)
+	DialogueRoute.drive(dialogue, DialogueRoute.find("res://dialogue/rook.json", "fight"))
 	_expect(GameManager.is_state(GameManager.State.COMBAT) and _fights.size() == 1,
 		"turning a tutorial recruit down is a real choice, so it starts a fight with them")
 	# Leave that fight unresolved, so Rook stays on the map to recruit below
@@ -250,8 +247,7 @@ func run() -> void:
 
 	_click(input, Vector2i(5, 0))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "generated Vella opens dialogue")
-	dialogue.advance()
-	dialogue.choose(1)
+	DialogueRoute.drive(dialogue, DialogueRoute.find("res://dialogue/vella.json", "fight"))
 	_expect(GameManager.is_state(GameManager.State.COMBAT), "choosing to fight Vella starts combat")
 	var vella := CharacterDefinition.find(&"vella")
 	var hostile_vella: Character = combat._enemies[0] if combat._enemies.size() == 1 else null
@@ -426,8 +422,7 @@ func run() -> void:
 
 	_click(input, Vector2i(5, 0))
 	_expect(GameManager.is_state(GameManager.State.DIALOGUE), "Vella opens dialogue after an in-place victory")
-	dialogue.advance()
-	dialogue.choose(1)
+	DialogueRoute.drive(dialogue, DialogueRoute.find("res://dialogue/vella.json", "fight"))
 	_expect(GameManager.is_state(GameManager.State.COMBAT)
 		and combat.in_place
 		and main.get_node("World").visible
