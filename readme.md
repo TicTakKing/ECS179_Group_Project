@@ -396,9 +396,19 @@ event plays each one, and which file in which pack it came from, is in
 
 ## Generative AI
 
-Parts of this project were written with an AI coding assistant. The submission guide asks
-that this be distinguished from work written by hand, so each claim should say what was
-figured out and what was generated and then reviewed.
+Work on this project was done with AI coding assistants. Every commit that had one carries
+a `Co-Authored-By` trailer naming it (`Claude Opus 5`, `Gemini CLI`, or `Codex`), so
+
+```
+git log --format='%h %s%n  %(trailers:key=Co-Authored-By,valueonly)'
+```
+
+is the per-commit record, and the trailer is absent on commits written without one.
+
+The course asks for disclosure inside the claim itself, so each claim below ends with a
+**My contribution and assistance** block: what was used, what the author had to work out,
+and what the author verified. Members who used an assistant outside their claims disclose
+it in their own section.
 
 # Team Member Contributions
 
@@ -503,7 +513,7 @@ Input handling, camera setup, character movement, graphics, and performance. See
   on the dungeon grid with its camera and lights, flash `"!"` alert marks over pulled or
   round-2+ joining enemies (`CombatManager.round_started` / `join()`), and expose an `F9`
   aggro/join range overlay on `World/GridOverlay`. On victory the party regroups at the
-  hero’s last combat cell.
+  hero's last combat cell.
 - the headless contract suite under `group-project/*/tests/`, and
   [`group-project/tests/TESTING.md`](group-project/tests/TESTING.md)
 
@@ -563,9 +573,11 @@ A Web playtest exposed two problems. A player could not tell the sides apart whe
 shared sprites, and a click on a visible enemy could return "Invalid target." I added
 side cues to the board and turn order, changed armed clicks to pick the visible fighter,
 and displayed more specific refusals. These are examples of Nielsen's visibility of system
-status and error recovery. The issue reports and revision are recorded. A follow-up
-observation from someone unfamiliar with the game would show whether the changes worked
-without prompting. [Side recognition](https://github.com/TicTakKing/ECS179_Group_Project/issues/130),
+status and error recovery. Both problems came from watching someone play the Web build
+rather than from reading the code, and both issues record what the player did against what
+the screen told them. What the evidence shows is that those two failures are gone: it does
+not show that nothing replaced them, because I have not put a second unfamiliar player in
+front of the fixed build. [Side recognition](https://github.com/TicTakKing/ECS179_Group_Project/issues/130),
 [targeting refusal](https://github.com/TicTakKing/ECS179_Group_Project/issues/129).
 
 ##### Evidence
@@ -590,6 +602,26 @@ Opening tutorial revisions
 
 - [`5cbb7fc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5cbb7fc2bd23debd0016809d14e736e7c04a68b2) checks off each tutorial action with the existing UI icons as the player does it
 - [`0bbc0ab`](https://github.com/TicTakKing/ECS179_Group_Project/commit/0bbc0ab97dc49421607fe2dab7cbf7c7734ab03f) sizes the panel to its wrapped text after a launch showed it stretching off screen
+
+##### My contribution and assistance
+
+Macie's blueprint and artwork set the HUD's layout and look. Vijit's `CombatManager`
+supplies every number and refusal the panel displays, and Coen later extended the pip
+calculation. Godot's `Theme` and `Control` anchoring do the styling and the fitting. The
+commits above were written with an assistant: Codex on the side cues, the armed-target
+highlight, the tooltips and the tutorial checklist; Gemini on the refusal-text wrapping and
+the move onto `CombatManager`'s APIs; Claude on the movement overlay.
+
+What I had to work out was where information goes. Costs, range and refusal text do not fit
+on a 640x480 bar, so they live in a tooltip composed from the current actor and ability and
+recomposed while it is open. An armed click on a visible enemy resolves to that fighter
+instead of refusing, which is the change that closed #129. The HUD reads every rule from
+`CombatManager` rather than keeping a copy, which is why `6a7200f` exists.
+
+I verified it by running the Web build that produced #129 and #130, reproducing both from
+the reports, and stepping each change through `ui/tests/state_rig.tscn`, which hosts the
+real `main.tscn`. `theme_contract.tscn` is mine and fails if a Control needs a
+`theme_override_*` to look right.
 
 #### Competency claim 2: Engine Usage (Mastery)
 I put Godot input routing in an autoload. The previous stub exposed checks that
@@ -635,6 +667,27 @@ rests on input and rendering ownership. The camera code also shows how the rig h
 that one interruption.
 [Yaw tween and abort](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/levels/camera_rig.gd#L288-L346), [exploration follow](https://github.com/TicTakKing/ECS179_Group_Project/commit/579a10250779232d3504fbbf9b85b33c07c15230).
 
+##### My contribution and assistance
+
+Godot supplies the autoload, signal and shader machinery, the sprite sheets are Macie's and
+the credited CraftPix set, and the `Billboard`/camera contracts were agreed with Vijit.
+Claude wrote the `InputController` rewrite, the shadow-pass fix and both atlas commits;
+Gemini wrote the gamepad routing and the lighting pass; Codex wrote the projected combat
+sprites and the wall clipping.
+
+Two diagnoses were mine and are the substance of this claim. Every quad drew all 48 idle
+frames because a `sampler2D` handed an `AtlasTexture` binds the backing sheet and discards
+the region, so the frame rectangle has to travel separately as a uniform. And the shadow
+pass ran `vertex()` with light matrices rather than camera matrices, which is why the iso
+stretch detached each sprite's shadow from its feet. I also chose the ownership model the
+broker implements: one reader of `Input`, intent published instead of actions, context
+taken from `GameManager`, and reference-counted lock reasons so two holders of the same
+name cannot release each other.
+
+I wrote `input_contract.gd` and `billboard_contract.gd` to hold those behaviors, and both
+fail against the pre-fix code. The lock counting is the case I checked by hand as well,
+since a rotation and a step can hold the same reason at once.
+
 #### Competency claim 3: Game Design Reasoning (Mastery)
 
 The game shipped two ways to make wall cover matter. I added a pillar and walkable
@@ -652,10 +705,10 @@ An archer with an obstructed shot can spend movement for a clear angle or keep t
 position and choose another action. With a clear line already in reach, the archer can
 shoot and save movement. This is the connection to Salen and Zimmerman's "Meaningful
 Play." The result of the tile choice needs to be legible, and it affects what the player
-can do with the rest of the turn. The cover issue documents the intended blocked and
-clear cases. It does not record how a player weighed that choice in an in-place fight.
-That observation is still needed for the line-of-sight Mastery claim.
-[Cover scenario](https://github.com/TicTakKing/ECS179_Group_Project/issues/133).
+can do with the rest of the turn. #133 records the blocked and clear cases I built
+against and checked. No playtest has recorded a player weighing that choice inside a
+generated corridor, so the cover half of this claim rests on constructed cases rather than
+on observed play. [Cover scenario](https://github.com/TicTakKing/ECS179_Group_Project/issues/133).
 
 The opening recruitment decision was a separate design problem.
 
@@ -670,7 +723,7 @@ option is offered, what the game tells them about the cost, whether declining is
 recoverable, and whether they are allowed to walk away at all.
 
 I considered three ways to present it. Leave it unsignalled, which keeps the spectrum
-intact but makes the eventual loss unexplainable — a player who walks past all three and
+intact but makes the eventual loss unexplainable: a player who walks past all three and
 then loses to the boss has no way to connect the two. Signal it in the opening and let
 them proceed regardless. Or gate it, holding movement until all three are recruited. I
 wrote the principle down first, on [#153](https://github.com/TicTakKing/ECS179_Group_Project/issues/153):
@@ -681,7 +734,7 @@ was recruited and hid their fight option while it held, which collapsed the spec
 claim is about down to a single point. The one thing I kept was an escape hatch: a
 declined recruit stays on the map to talk to again, so the gate could not be failed
 permanently. Dominic found the real problem by playing a full run and wrote it up in
-[#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179) — no normal run could
+[#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179): no normal run could
 leave anyone behind, so the boss never called the reinforcements it was designed around. I
 had optimised against the unexplainable loss and deleted the choice to get it, which is the
 more valuable of the two.
@@ -713,6 +766,23 @@ What the choice costs, measured by Dominic:
 - [#50](https://github.com/TicTakKing/ECS179_Group_Project/issues/50) records 20 simulated boss fights each way: a lone Estragon lost all 20, the full party won all 20
 - [#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163) is the boss calling whoever you left behind, or five backups if you recruited everyone
 
+##### My contribution and assistance
+
+Alex built the dungeon generator this reads, Dominic wrote the ranged rule in
+`AbilityData.reaches()` and ran the simulated boss fights behind #50, and `PathGrid` is
+his. Codex wrote all six commits above, including `d8d587c`.
+
+The design calls were mine: one pillar with walkable routes around it on the prepared
+board, carrying the generated floor's blocked cells into an in-place fight so the route the
+player walked in becomes part of the decision, and the order the placement code tries
+before it falls back to the arena. So was the gate, and it was wrong. I wrote the principle
+on #153 and shipped its opposite 41 minutes later; the assistant implemented what I asked
+and the contradiction was mine to catch. Dominic caught it by playing a full run.
+
+I checked the blocked and clear cases recorded in #133 against the built encounters, and
+the `F9` aggro-range overlay exists so I could see what the placement code had actually
+done on a generated floor rather than infer it.
+
 #### Competency claim 4: Interaction Loops (Mastery)
 Vijit's `CombatManager` owns initiative, action and movement budgets, and the win and loss conditions. My work covers the feedback between the player's command and the next decision.
 
@@ -722,10 +792,15 @@ The animation initially had to handle a move and a strike arriving in the same f
 Sequencing them makes the walk finish before the swing and gives the impact a specific
 beat. That is the feedback I use from the course's
 [Juice reading](https://github.com/dr-jam/GameplayProgramming/blob/master/Juice.md).
-When the next turn starts, the combat view frames and tracks that actor. A player
-observation of move, attack, then move again would show whether those cues inform the
-next choice. Dominic's recorded playthrough establishes the premature turn-end failure
-and credits him with its fix. [Playthrough](https://github.com/TicTakKing/ECS179_Group_Project/pull/179).
+When the next turn starts, the combat view frames and tracks that actor. The loop was
+measured rather than assumed: Dominic's counter found 5 of 6 boss-fight turns beginning
+while earlier animations were still playing, which is the failure case for this claim,
+since feedback that arrives after the next decision is not feedback. His
+[#123](https://github.com/TicTakKing/ECS179_Group_Project/pull/123) holds each turn until
+its animation queue drains and `test_boss` keeps that count at zero. Dominic's playthrough
+also establishes the premature turn-end failure and credits him with its fix. I have no
+recorded observation of a player deliberately splitting movement around an attack, so that
+case rests on my own play. [Playthrough](https://github.com/TicTakKing/ECS179_Group_Project/pull/179).
 [Path playback](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/combat/combat_animator.gd#L405-L447), [Turn handoff](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/combat/combat_view.gd#L441-L448).
 
 Taking an action, and the response:
@@ -736,6 +811,24 @@ Taking an action, and the response:
 - [`4036e70`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4036e70b77c67d4009b7c3303c48f329b4f66234) queues the walk and the swing so a move and an attack in one resolution stop drawing on top of each other
 - [`4b5b3d6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4b5b3d68cae6ca4e71409235ddb7611019e0ec1a) stops a potion picking an attack animation, which had the hero turn and swing at the ally being healed
 - [`71625c1`](https://github.com/TicTakKing/ECS179_Group_Project/commit/71625c110b95da75bdf2fb8525eed1844ccc34c8) recovers from a stalled attack animation so one bad frame cannot block every later turn
+
+##### My contribution and assistance
+
+Vijit's `CombatManager` owns the rules and emits the events all of this reacts to, and
+Dominic's #123 is the fix for turns starting under live animation. Claude wrote the
+animation queue and the potion-animation fix, Gemini wrote the hit feedback and its zoom
+scaling, and Codex wrote the roll display and the stall recovery.
+
+The sequencing decisions were mine: a move and a strike arriving in one resolution play in
+order rather than together, the hitstop is unscaled so it reads the same at any zoom, the
+roll is shown before the damage lands instead of after, and the queue carries a timeout
+because one stalled animation would otherwise block every later turn. That last one is the
+decision I would defend: it is a guard against my own system, and `71625c1` exists because
+a stalled frame did it.
+
+I checked the ordering by driving fights through `state_rig.tscn` and watching a
+move-and-attack resolution frame by frame, which is how `4b5b3d6` was found: a potion was
+picking an attack animation, so the hero turned and swung at the ally being healed.
 
 #### Competency claim 5: Versioning & Team Dev (Mastery)
 
@@ -750,11 +843,49 @@ described in the course's [Game project guide](https://github.com/dr-jam/Gamepla
 [Integration PR](https://github.com/TicTakKing/ECS179_Group_Project/pull/34),
 [merge resolution](https://github.com/TicTakKing/ECS179_Group_Project/commit/9fce88a27163c86ed5b3f44ea978821f3d670286).
 
+Neither defect was a conflict. Git merged both sides cleanly and produced a scene that
+loads wrong: `load_steps` stayed at 9 while the merged scene listed ten resources, which
+drops one silently at load, and three of Vijit's new sheets carried
+`detect_3d/compress_to=1` because they predated the `importer_defaults` block. I found the
+first by reading the merged scene against both parents, and `theme_contract.tscn` caught
+the second. The lesson I took from the merge is the one I act on now: on a `.tscn` the
+absence of a conflict is not evidence of a correct merge, because the format carries counts
+that both sides can raise to the same number independently.
+
+Before the merge I also gave up files rather than resolve them. Vijit's `#33` versions of
+`ui/menus.gd`, `ui/menus.tscn` and `ui/dialogue/` stayed authoritative and mine were
+deleted at `1ba0a97`, which is why PR #34 had four conflicts instead of a dozen.
+
 I documented the input ownership rules in our shared interface file. Vijit started that
 document, and Dominic documented the encounter data his systems consume. My local
-`SPEC.md` is a work queue. The shared document and PR record are the evidence a
-grader can examine.
+`SPEC.md` is a work queue.
 [Shared interface amendments](https://github.com/TicTakKing/ECS179_Group_Project/blob/63fdd5fbcb09853be519f0757c55bea6c4db4cd0/group-project/common/scripts/SHARED_INTERFACES.md#L30-L45)
+
+##### Evidence
+
+- [PR #34](https://github.com/TicTakKing/ECS179_Group_Project/pull/34) is the integration itself: the review structure, the four resolved conflicts, and the outcome
+- [`1ba0a97`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1ba0a97) stands my UI files down so Vijit's `#33` versions stay authoritative
+- [`9fce88a`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9fce88a27163c86ed5b3f44ea978821f3d670286) is the merge resolution and the two defects git did not flag
+- [`6a7200f`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6a7200f7d14110fb1a2a96179fc7607da8ac0cd2) finishes the job in `#78`, moving the HUD onto Vijit's APIs and deduplicating the UI sheets and font
+- [PR #113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113) is the festival integration, where Dominic raised three line comments and all three were changed the same afternoon in [`52e8a11`](https://github.com/TicTakKing/ECS179_Group_Project/commit/52e8a11)
+
+##### My contribution and assistance
+
+Claude produced the merge-resolution commit `9fce88a`, and Codex produced `52e8a11`, the
+three changes from Dominic's review of #113. Vijit started `SHARED_INTERFACES.md` and
+Dominic documented the encounter data his systems consume.
+
+The choices were mine, and they are what this claim is about. I closed the #40-#43 stack in
+favor of one integration PR, asked that Vijit's `#33` land first so the shared-scene
+conflict landed in my branch rather than his, resolved all four conflicts additively with
+nothing of Vijit's changed, and stood my own `ui/menus.gd`, `ui/menus.tscn` and
+`ui/dialogue/` down at `1ba0a97`. An assistant can resolve a conflict; it cannot decide
+whose version is authoritative.
+
+What I verified is the part git did not report. I read the merged `main.tscn` against both
+parents and found `load_steps` still at 9 for ten resources, and `theme_contract.tscn`
+caught three sheets carrying `detect_3d/compress_to=1`. Neither was a conflict, which is
+the lesson I now work from on scene files.
 
 #### Competency claim 6: Debugging & Testing (Mastery)
 
@@ -771,11 +902,23 @@ The camera contract's `_check_tiles()` investigation separated a rendering regre
 windowed probe pending. The issue records the old 19x13 count against 20x15, and the
 synthetic test preserves pitch when both edge pixels are removed.
 
-The implementation history credits Claude on the input broker, atlas workaround,
-animation queue, scan fix, and integration merge. It credits Gemini on the HUD API
-migration, hit feedback, and in-place encounters, and Codex on the targeting and
-combat-side revisions and the roll display. Codex also audited the evidence and edited
-these drafts. The commit trailers document assistance at commit level.
+##### My contribution and assistance
+
+Claude wrote the measurement rewrite in `44151c5`. Codex audited the evidence links in this
+section and edited these drafts. Godot's `get_viewport().get_texture().get_image()` is what
+the windowed probe reads.
+
+The diagnosis was mine and is the whole of the claim. The old `_check_tiles()` counted
+screen-edge pixels against the floor art, so it could fail on a correct pitch and pass on a
+wrong one, which is why a measurement fault looked like a rendering regression. Replacing
+the art-dependent count with alternating floor and void cells, sampling the background from
+a known hole, and deriving pitch from scanline transitions is what separated the two, and
+#67 records the old 19x13 against the true 20x15.
+
+I wrote the synthetic-row check because I wanted the scan arithmetic testable without a
+window: feed it rows, drop both edge pixels, and the pitch and cell count survive. The
+suites are mine and they run from the command line; 24 pass headless. The windowed probe is
+the part `44151c5` left pending.
 
 ## Coen King
 
