@@ -22,22 +22,6 @@
       "do": "fight"
     }
   ],
-  "join": [
-    {
-      "say": "Good. Then we just might survive."
-    },
-    {
-      "do": "recruit"
-    }
-  ],
-  "Liar": [
-    {
-      "say": "Then you are a liar."
-    },
-    {
-      "goto": "fight"
-    }
-  ],
   "who are you": [
     {
       "ask": "Who are you?  Why are you here?",
@@ -68,21 +52,6 @@
         }
       ],
       "speaker": "Estragon"
-    }
-  ],
-  "A lot of people": [
-    {
-      "ask": "A lot of people around here are looking for someone. And a lot of them will kill anyone in their way.  Will you do the same?",
-      "choices": [
-        {
-          "label": "Of course.",
-          "goto": "join"
-        },
-        {
-          "label": "Of course not.",
-          "goto": "Liar"
-        }
-      ]
     }
   ],
   "im estragon": [
@@ -131,6 +100,69 @@
       ]
     }
   ],
+  "A lot of people": [
+    {
+      "ask": "A lot of people around here are looking for someone. And a lot of them will kill anyone in their way.  Would you do the same?",
+      "choices": [
+        {
+          "label": "Of course.",
+          "goto": "of course"
+        },
+        {
+          "label": "Of course not.",
+          "goto": "of course not"
+        }
+      ]
+    }
+  ],
+  "join": [
+    {
+      "say": "Good. Then we just might survive."
+    },
+    {
+      "do": "recruit"
+    }
+  ],
+  "Liar": [
+    {
+      "say": "Then you are a liar."
+    },
+    {
+      "goto": "fight"
+    }
+  ],
+  "of course": [
+    {
+      "ask": "Of course.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "join"
+        },
+        {
+          "label": "Back",
+          "goto": "A lot of people"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "of course not": [
+    {
+      "ask": "Of course not.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "Liar"
+        },
+        {
+          "label": "Back",
+          "goto": "A lot of people"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
   "_editor": {
     "positions": {
       "start": [
@@ -141,14 +173,6 @@
         1580,
         0
       ],
-      "join": [
-        1620,
-        740
-      ],
-      "Liar": [
-        760,
-        1060
-      ],
       "who are you": [
         -520,
         740
@@ -156,10 +180,6 @@
       "you first": [
         -520,
         200
-      ],
-      "A lot of people": [
-        840,
-        380
       ],
       "im estragon": [
         60,
@@ -172,6 +192,26 @@
       "about": [
         100,
         700
+      ],
+      "A lot of people": [
+        840,
+        380
+      ],
+      "join": [
+        2200,
+        1040
+      ],
+      "Liar": [
+        1440,
+        1340
+      ],
+      "of course": [
+        840,
+        1020
+      ],
+      "of course not": [
+        840,
+        1520
       ]
     }
   }
