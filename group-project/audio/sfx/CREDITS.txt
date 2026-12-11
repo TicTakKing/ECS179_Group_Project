@@ -1,5 +1,7 @@
 All SFX gotten from https://pixabay.com/sound-effects , a royalty-free SFX site.
 click = skyscraper_seven-click-buttons-ui-menu-sounds-effects-button-7-203601
+dialogue_click = universfield-menu-button-click-147356 
+dialogue_hover = freesound_community-ui-click-43196
 hover = audley_fergine-ui-mouse-click-366460
 hover2 = turning_pages-subtle-ui-button-click-606324
 level_up = tithuh-click-level-up-524643

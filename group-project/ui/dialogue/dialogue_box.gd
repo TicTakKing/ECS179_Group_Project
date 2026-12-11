@@ -93,8 +93,10 @@ func confirm() -> void:
 	if runner == null:
 		return
 	if _choices.is_empty():
+		AudioManager.play_sfx(&"dialogue_click")
 		runner.advance()
 	elif _selected >= 0:
+		AudioManager.play_sfx(&"dialogue_click")
 		runner.choose(_selected)
 
 
@@ -106,7 +108,11 @@ func _select(index: int) -> void:
 			label.add_theme_color_override(&"font_color", UNSELECTED_COLOR)
 		return
 	var count := maxi(_choices.size(), 1)
-	_selected = clampi(index, 0, count - 1)
+	var clamped = clampi(index, 0, count - 1)
+	# Plays hover click effect when you hover over if it moves to the unselected option
+	if clamped != _selected:
+		AudioManager.play_sfx(&"dialogue_hover")
+	_selected = clamped
 	_selector.visible = true
 	for i in _choice_labels.size():
 		# The picked one keeps the Theme's white, the rest dim
