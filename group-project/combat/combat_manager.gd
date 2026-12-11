@@ -65,10 +65,19 @@ var _kill_bonus: Dictionary[StringName, int] = {}
 var _party_cells: Array[Vector2i] = []
 ## Whether this fight includes the floor boss (promoted if a boss joins mid-fight).
 var _is_boss: bool = false
+## Standing fighters' cells and HP as the round began, so a round where nothing changed stands out
+var _round_snapshot: Dictionary = {}
+## Whether anyone used an ability on the other side this round, since armor can cut a real attack to no damage
+var _engaged_this_round := false
+## Rounds in a row with no step, no HP change and no attack on the other side
+var _still_rounds := 0
 
 
 func _ready() -> void:
 	EventBus.state_changed.connect(_on_state_changed)
+	EventBus.ability_used.connect(func(actor, target, _ability, _amount) -> void: _note_engagement(actor, [target]))
+	EventBus.ability_area_used.connect(func(actor, _cell, _ability, impacts: Array) -> void:
+		_note_engagement(actor, impacts.map(func(impact: Dictionary) -> Variant: return impact.get("target"))))
 	EventBus.killing_blow.connect(_on_killing_blow)
 
 
@@ -88,6 +97,9 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_queue.reset(_all_combatants())
 	round_number = 1
 	_done_this_round.clear()
+	_round_snapshot = _standing_snapshot()
+	_engaged_this_round = false
+	_still_rounds = 0
 	_last_position = -1
 	_running = true
 	_manual_mode_requested = false
@@ -117,6 +129,8 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 			return
 
 		_track_round(actor)
+		if not _running or battle != _battle_id:
+			return
 		if _manual_mode_requested:
 			auto_play_party = false
 			_manual_mode_requested = false
@@ -415,7 +429,47 @@ func _track_round(actor: Character) -> void:
 	if wrapped:
 		round_number += 1
 		_done_this_round.clear()
+		_check_stalemate()
+		if not _running:
+			return
 		round_started.emit(round_number)
+
+
+## Breaks a fight where neither side can reach the other, seen as a full round with nothing changed
+## The first still round frees the bystanders' cells, since an NPC or idle enemy in a corridor is the usual wall
+## A second ends an ordinary fight as won, and the enemies nobody reached leave the floor without giving XP
+## A story boss fight only gets the first step, because the story run can only end on the boss
+func _check_stalemate() -> void:
+	var snapshot := _standing_snapshot()
+	if snapshot == _round_snapshot and not _engaged_this_round:
+		_still_rounds += 1
+	else:
+		_still_rounds = 0
+	_round_snapshot = snapshot
+	_engaged_this_round = false
+	if _still_rounds == 1 and not blocked_cells.is_empty():
+		print("[Combat] stalemate | bystanders stop blocking")
+		blocked_cells.clear()
+	elif _still_rounds >= 2 and (not _is_boss or GameManager.is_endless()):
+		print("[Combat] stalemate | the enemies nobody can reach leave")
+		_finish(true)
+
+
+## Each standing fighter's cell and HP, keyed by fighter
+func _standing_snapshot() -> Dictionary:
+	var snapshot := {}
+	for fighter in _all_combatants():
+		if is_instance_valid(fighter) and not fighter.is_knocked_out():
+			snapshot[fighter] = [fighter.cell, fighter.data.hp]
+	return snapshot
+
+
+func _note_engagement(actor: Variant, targets: Array) -> void:
+	if not _running or not actor is Character:
+		return
+	for target: Variant in targets:
+		if target is Character and target.is_player_side != actor.is_player_side:
+			_engaged_this_round = true
 
 
 func end_turn() -> void:
