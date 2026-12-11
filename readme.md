@@ -1038,9 +1038,181 @@ System Interrelations owns how the systems connect: [#48](https://github.com/Tic
 **GitHub:** `alxmiller0145`
 
 ### Main Role
-### Sub-Role
-### Contributions outside of roles.
+Level Design/Procedural Generation
+
+I built a system of Nodes and Resources that implements the Wave Function Collapse algorithm first seen in Maxim Gumin's repository here, based on earlier work by Paul Merrell: https://github.com/mxgmn/WaveFunctionCollapse/tree/master  Specifically, I implemented a version that reads overlapping 3x3 panels of a template image and generates a new image with the same overlapping 3x3 panels, such that all overlapping panels have no conflicts and the expected frequency of each 3x3 panel in the output matches the frequency of that panel in the input.
+The input is a template image that I designed myself to enable exploration of rooms and tight corridors in the dungeon:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/generation_template.exr
+
+The lowest-level component is a system of nxn panels taken from an image, which are themselves composed of n x (n-1) and (n-1) x n subpatterns which compatible patterns share on opposite sides (e.g. if Panel A and B are left-right adjacent, then Panel A's right subpattern MUST match Panel B's left subpattern):
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/subpattern.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/superpattern.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/vertical_stripe.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/horizontal_stripe.gd
+
+I then implemented a pattern analyzer which scans over the template image with a given kernel width and height, registers unique patterns and subpatterns, links patterns with their subpatterns and subpatterns with their directional superpatterns, then splits each subpattern such that each pattern owns a unique copy of each of its subpatterns, while the subpatterns maintain references to unique superpatterns (commit bde3617):
+https://github.com/TicTakKing/ECS179_Group_Project/commit/bde3617db7e8c238ffc6feb450583299a6e4dc17
+This was followed by the actual model, which outputs a image wrapped on a torus (Pacman-style) by first running a constraint solver to generate a grid of nxn patterns and then select the top-left pixel from that pattern to output into an image (commit 39b71c9): https://github.com/TicTakKing/ECS179_Group_Project/commit/39b71c9a5ca6bb79433a2fc94fdabc969bc24458
+Then I created a WFCProcessor Node which runs the model on a background thread, then checks on process() for completion to send a signal to its parent node, the DungeonLoader (commit 2ecf9c6):
+https://github.com/TicTakKing/ECS179_Group_Project/commit/2ecf9c65361edfa3ce9fdad0a7ebe4c46808707f
+
+And lastly, I created the DungeonLoader Node, which is the parent of the WFCProcessor node, accepts a handoff via signal to initiate postprocessing, and hands off the created dungeon via a global signal.  This also uses a disjoint set forest, a quick and standard implementation I also wrote, to chunk regions within the WFC output and rearrange them to make a playable map:
+(commit 1d93164) https://github.com/TicTakKing/ECS179_Group_Project/commit/1d931640ff84d1016c92432a9dddbe8e8ac203eb
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/dungeon_loader.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/disjoint_set.gd
+
+
+## Sub-Role
+Narrative Design
+
+I consulted with Coen and Macie on high-level narrative and gameplay decisions, such as the decision to make the enemies in the dungeon other human/humanoid adventurers, and the decision to make the boss a changeling character which can adopt the forms of the other characters in the game.
+In addition, I wrote the dialogue trees for each of the recruitable/fightable NPCs, in which I've implemented a pattern to select shortened dialogue options and preview their full text before selecting or going back; these can all be seen here:
+
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/mira.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/rook.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/vella.json
+
+(Commit 4a3b861) https://github.com/TicTakKing/ECS179_Group_Project/commit/4a3b861f77579abf9dfc00759ef777dce869b812
+(Commit 0a4314a) https://github.com/TicTakKing/ECS179_Group_Project/commit/0a4314a59840e8f91950013384daf1b55b480f0c
+(Commit 3542c50) https://github.com/TicTakKing/ECS179_Group_Project/commit/3542c503206e687c8fce37cdfa4b658706aeac49
+
 ### Joint contributions.
+Bugfix for an error where fights started by dialogue would load you into the old debug map: shared with Coen King in a merge of PRs 233 and 236: https://github.com/TicTakKing/ECS179_Group_Project/pull/233 , https://github.com/TicTakKing/ECS179_Group_Project/pull/236
+
+
+
+### Competency Claims
+#### Evaluation and Iteration: Mastered
+
+During the festival, as well as in our own testing after the festival, we noticed that some fights would occasionally start in a separate battleground that we previously used to get fights working, before implementing fights in the same place as the dungeon exploration.  I determined the problem to be with fights triggered by dialogue, as the updated fight triggers for regular enemies were tied into the line-of-sight checks in WorldEntities, and the existing load in the fight() section of DialogueRunner remained separate and untouched.
+
+After considering multiple options, including overhauling DialogueRunner to grab more data that it can use to load a fight into the real dungeon, I decided that, since WorldEntities is triggering the line-of-sight fights, it should also be triggering the NPC fights upon exiting the dialogue.  Additionally, EncounterData already had a static func to create a stub for a boss encounter, so I determined that it would be appropriate if it also owned the static func to create stubs for character encounters. As noted above, Coen created a solution that directly overhauls DialogueRunner, but we settled on merging the WorldEntities solution when merging our respective PRs.
+
+##### Evidence
+Commit 7671513: https://github.com/TicTakKing/ECS179_Group_Project/commit/76715134a236b1def11c038b800feffeac6f1938
+As seen applied to the files:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/common/scripts/encounter_data.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/common/scripts/dialogue_runner.gd
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/world_entities.gd
+
+As well as pull requests 233 and 236, for the scope of each solution:
+https://github.com/TicTakKing/ECS179_Group_Project/pull/233
+https://github.com/TicTakKing/ECS179_Group_Project/pull/236
+
+No AI was used in any of my commits.
+
+#### Interaction Loops: Mastered
+
+While the dialogue system theoretically supported looping structures within each conversation, every NPC conversation was initially written with a simple A->B->C linear flow, which the player can quickly click through.  Through my work on loading responses which were much longer than the reply box could support, I introduced multiple loops into each of the NPC's conversations to make traversal of the dialogue structure more engaging for the player and more sensible when dealing with longer responses from Estragon.
+
+Whenever an NPC says or asks something which prompts a response from Estragon, the dialogue options don't directly link the player to the NPC's response after selecting the option.  Instead, each option gets linked to its own separate section, where the player can see the full dialogue option and choose "Select Response" or "Back".  "Select Response" advances the conversation to the next step, like the NPC's reply, while "Back" loops the player back to the section of the NPC's dialogue that prompted them for the responses in the first place.
+
+Now, each and every time the player is prompted to choose a response, they are entered into a doubly-looped structure, where they can click on Option 1, be routed to a section dedicated to Option 1, click to advance or go back to the list of options, then click on Option 2, choose to advance or go back again, etc.  This makes each conversation more engaging to traverse, and prompts the player to think more carefully about each response before locking it in, as many responses will lead to fights instead of recruitments.
+
+##### Evidence
+NB: Shared with the Interaction Design claim below.
+See the flow of each dialogue option here:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/mira.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/rook.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/vella.json
+As seen in:
+(Commit 4a3b861) https://github.com/TicTakKing/ECS179_Group_Project/commit/4a3b861f77579abf9dfc00759ef777dce869b812
+(Commit 0a4314a) https://github.com/TicTakKing/ECS179_Group_Project/commit/0a4314a59840e8f91950013384daf1b55b480f0c
+(Commit 3542c50) https://github.com/TicTakKing/ECS179_Group_Project/commit/3542c503206e687c8fce37cdfa4b658706aeac49
+Or, to see it in action, boot up the game and try to navigate the conversations to get a feel for the narrative/gameplay synthesis.
+
+No AI was used in any of my commits.
+
+#### Interaction Design: Mastered
+The dialogue system is rigged to give as much space as possible to the current speaker and has room for two short dialogue options for Estragon to reply with.  This means that, if one were to enter a reply longer than a few words into the dialogue system, the rest of the text would get unceremoniously cut off.  Clearly, we want to be able to support dialogue options that are at least a few sentences in length, and dynamically resizing the dialogue boxes or the text comes with a litany of problems.
+
+My solution: create new intermediate pages for each dialogue option which "ask" the dialogue on Estragon's behalf and give hte player the dialogue options "Select Response" and "Back", which, conveniently, do fit within the current size of the reply boxes.  For example, a prompt from an NPC might look like:
+
+Ask: Do you want to join forces:
+Choice 1: Yes...
+Choice 2: No...
+
+Where in Choice 1 would link to a separate "yes" section:
+Ask(Estragon): Yes, I'd like that very much.
+Choice 1: Select Response
+Choice 2: Back
+
+And within this section, Choice 1 actually advances based on the currently loaded response, while Choice 2 loops the player back around to the first section to see the question and list of responses.
+
+The result is that we can make dialogue options for Estragon as large as the main dialogue window can support, instead of being limited to ~3 words, in a manner which is aesthetically and functionally consistent across every conversation, and it requires that the player deliberate over each longer response instead of impulse-clicking on options that can be read and processed incredibly quickly.
+
+##### Evidence
+NB: Shared with the Interaction Loops claim above.
+See the flow of each dialogue option here:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/mira.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/rook.json
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/dialogue/vella.json
+As seen in:
+(Commit 4a3b861) https://github.com/TicTakKing/ECS179_Group_Project/commit/4a3b861f77579abf9dfc00759ef777dce869b812
+(Commit 0a4314a) https://github.com/TicTakKing/ECS179_Group_Project/commit/0a4314a59840e8f91950013384daf1b55b480f0c
+(Commit 3542c50) https://github.com/TicTakKing/ECS179_Group_Project/commit/3542c503206e687c8fce37cdfa4b658706aeac49
+Or, again, to see it in action, boot up the game and get into conversations to get a hands-on demo of the extended reply-loading system.
+
+No AI was used in any of my commits.
+
+#### System Interrelations: Mastered
+In the leadup to the festival, we noticed that enemies were almost always spawned in corridors, while rooms almost always remained empty, despite there being no code which explicitly chose to isolate corridor cells and place encounters there.
+I determined this to be a product of multiple related design decisions involving the interactions between DungeonLoader and pathfinding via PathGrid:
+
+
+First, DungeonLoader generates a rectangular map via the nxn wrapped Wave Function Collapse algorithm, which itself takes the template image I created (along with a color palette) as input.  This input has interior(room), exterior(corridor), and non-corner wall cells (for door placement) all uniquely colored, but door placements are not determined at this step; only the possible cells for door placement are.
+
+Afterwards, DungeonLoader (thanks to code added by Logan in the leadup to the festival) uses my DisjointSet implementation to open doors until all walkable regions are unified.
+
+Then, the player and boss are placed within the map (so that the boss is as far away from the player as possible), and PathGrid is used to find the shortest route from the player to the boss, along which the encounters are placed.
+
+The problem comes from the interaction between the door placement and the pathfinding: since doors are only placed with the goal of making the terrain connected, and the output from the generation always includes a single connected corridor area to begin with, each room will only ever get one door.
+And because each room has only one door, which serves as both the entry and exit, pathfinding between the player and the boss will never include any rooms other than the rooms in which they respectively spawn, since for every room that you both enter and exit, there is guaranteed to always be a shorter path created by simply never entering the room.
+And lastly, because the pathfinding will never include rooms that don't have the player and boss in them, and because encounter placement ran along this path, almost all encounters were placed in corridors, while rooms (aside from the player's and boss's) were left empty.
+
+After diagnosing the issue, which took into account a host of related decisions and systems, the fix was quite simple: I reworked encounter placement to run off a list of *all* walkable cells, and greatly increased the number of encounters to maintain a healthy encounter density per map.
+Notably, the player doesn't have to fight every encounter here, so there is sufficient motivation to explore alternate routes within the map at the player's convenience.
+
+
+##### Evidence
+This one's quite a simple change:
+(Commit eefcc06): https://github.com/TicTakKing/ECS179_Group_Project/commit/eefcc06e853041fa546bed75c6ed3b84717d3f9d
+As applied to DungeonLoader:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/dungeon_loader.gd
+
+No AI was used in any of my commits.
+
+#### Game Systems: Mastery
+The procedural generation is a very hefty game system which is necessary to creating the navigational and combat constraints that we see in the final product.  Far from being a separate library that happens to be integrated into this project, its design is very deeply tied into the game's other systems as well as Godot's own node and resource processing loops, and here I want to focus on the relevant design decisions over the WFC algorithm itself.
+
+These design decisions implement important gameplay features in the following ways:
+
+Dynamic Loading/Reloading of Levels upon Restart or Level Change:
+The persistence of the DungeonLoader and WFCProcessor nodes in the World scene tree enables other systems to observe changes in the game's state and tell the DungeonLoader to generate and load a new level when necessary.  And, due to the multithreading implementation in WFCProcessor, this can be done without halting the main thread of the game, allowing the player to experience a relatively quick and seamless transition from a notably processor-heavy procgen algorithm.
+
+Navigational Constraints:
+Additionally, much of the map design comes not from the WFC algorithm but from the original template image and postprocessing steps in DungeonLoader.  The end result I wanted to achieve in gameplay is that, for most rooms in the map, I wanted there to be a corridor surrounding the room allowing the player to take an alternate route.
+
+Since I knew I was working with a 3x3 kernel for the WFC algorithm, I was able to place rooms in the template such that each room was padded out by its own 1-cell-wide corridor, and I ensured that no 3x3 panel in the template was entirely composed of corridor cells.  So, the output of the WFC algorithm then shares those constraints, along with the statistics for how often each 3x3 panel is expected to appear.  In particular, the output rooms are also padded by corridor cells, and no section of the output is empty space composed entirely of corridor cells.
+
+From there, the postprocessing in DungeonLoader uses my DisjointSet implementation, along with a few helpful merging rules I'll detail below, to partition the map into regions of rooms + their corridor cell padding and properly rearrange the rooms split across the edges (again, due to WFC's toric wrapping).  The result is a dungeon with very particular consistent rules which guarantee players' ability to navigate around the outside of rooms and circumvent encounters if they choose to, and this dungeon can be regenerated on-the-fly according to the player's progression in the game.
+
+##### Evidence
+
+The template image:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/generation_template.exr
+Commit e8a6f9b: https://github.com/TicTakKing/ECS179_Group_Project/commit/e8a6f9bf6db84b1bcd112615023ddb90d482098d
+
+The merge strategies I developed for the postprocess partitioning:
+https://github.com/TicTakKing/ECS179_Group_Project/blob/7de906ed7fc09ca6d02f4a28aef0f3377c4f17f7/group-project/levels/dungeon/dungeon_loader.gd#L199-L247
+
+And the multithreading commits:
+https://github.com/TicTakKing/ECS179_Group_Project/commit/be0e5ae8f3ea732831cef71e17a2391118283e1a
+https://github.com/TicTakKing/ECS179_Group_Project/commit/8dcbef93afff1bd04c422caf9b0aca47630cd676
+https://github.com/TicTakKing/ECS179_Group_Project/commit/2ecf9c65361edfa3ce9fdad0a7ebe4c46808707f
+https://github.com/TicTakKing/ECS179_Group_Project/commit/92fdcc4909b46701cfaa888ebb9cfed73e92ffa3
+
+No AI was used in any of my commits.
 
 ## Macie Gard
 
