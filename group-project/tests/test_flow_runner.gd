@@ -64,6 +64,7 @@ func run(tree: SceneTree) -> int:
 	_test_dialogue_files()
 	_test_character_definitions()
 	_test_music_follows_state()
+	_test_sfx_cover_every_ability()
 	await _test_pause_mid_fight_resumes()
 	await _test_retry_refights_same_enemy()
 	await _test_menus_follow_state()
@@ -978,6 +979,33 @@ func _test_music_follows_state() -> void:
 	audio._on_state_changed(gm.State.EXPLORATION)
 	_check(is_zero_approx(audio.current_level_db()), "exploring brings the music back up")
 	audio._on_state_changed(gm.current_state)
+
+
+## Every ability makes a sound, each sound the director can play has a file, and effects sit on their own bus.
+func _test_sfx_cover_every_ability() -> void:
+	var audio := _tree.root.get_node("AudioManager")
+	var sfx_script: GDScript = _tree.root.get_node("SfxDirector").get_script()
+	for key: StringName in sfx_script.all_keys():
+		_check(audio.has_sfx(key), "audio/sfx/%s.wav is in the project" % key)
+	var dir := DirAccess.open("res://combat/abilities")
+	for file in dir.get_files():
+		if not file.ends_with(".tres"):
+			continue
+		var ability := load("res://combat/abilities/" + file) as AbilityData
+		if ability == null:
+			continue
+		var sounds: Array = sfx_script.sounds_for(ability)
+		_check(not (sounds[0] as StringName).is_empty() or not (sounds[1] as StringName).is_empty(),
+				"%s makes a sound" % ability.id)
+		for key: StringName in sounds:
+			_check(key.is_empty() or audio.has_sfx(key), "%s's %s sound has a file" % [ability.id, key])
+	var sword := load("res://combat/abilities/sword.tres") as AbilityData
+	_check(sfx_script.sounds_for(sword) == [&"swing", &"slash"], "Sword swings, then slashes on the hit")
+	var cleave := load("res://combat/abilities/cleave.tres") as AbilityData
+	_check(sfx_script.sounds_for(cleave) == [&"swing", &"slash"], "Cleave, aimed at a cell, still sounds like a blade")
+	var sfx_bus := AudioServer.get_bus_index(audio.SFX_BUS)
+	_check(sfx_bus > 0 and AudioServer.get_bus_send(sfx_bus) == &"Master", "an Sfx bus feeds Master")
+	_check(audio.SFX_BUS in audio.VOLUME_BUSES, "the effects volume is saved with the others")
 
 
 func _test_pause_mid_fight_resumes() -> void:
