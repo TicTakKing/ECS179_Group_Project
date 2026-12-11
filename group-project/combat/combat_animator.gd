@@ -4,6 +4,12 @@ class_name CombatAnimator
 extends Node
 
 signal hit_landed(actor: Node, target: Node, ability: AbilityData, amount: int)
+## An ability's animation starts (or it lands at once, for a heal or buff with no swing of its own)
+signal ability_started(actor: Node, ability: AbilityData)
+## An ability's impact frame, once per cast even when an area catches nobody
+signal ability_landed(actor: Node, ability: AbilityData)
+## A fighter starts walking one cell of a move
+signal step_started(actor: Node)
 signal queue_drained()
 signal _aborted()
 
@@ -421,6 +427,7 @@ func _play_move(item: Dictionary, my_epoch: int) -> void:
 		if step_dir != Vector2i.ZERO and actor.has_method(&"face"):
 			actor.face(step_dir)
 		_play_visual_state(actor, &"walk")
+		step_started.emit(actor)
 
 		var from_pos: Vector3 = IsoMetrics.cell_to_world(path[i - 1])
 		var to_pos: Vector3 = IsoMetrics.cell_to_world(path[i])
@@ -476,6 +483,7 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 			_present_impacts(item["impacts"])
 		return
 	var land_hit := func() -> void:
+		ability_landed.emit(actor, ability)
 		_present_impacts(item["impacts"])
 		for impact in item["impacts"]:
 			var target: Node = impact["target"] if is_instance_valid(impact["target"]) else null
@@ -488,6 +496,7 @@ func _play_ability(item: Dictionary, my_epoch: int) -> void:
 			if dir != Vector2i.ZERO and actor.has_method(&"face"):
 				actor.face(dir)
 
+	ability_started.emit(actor, ability)
 	# A heal is not a swing, and nothing in the shipped visuals has a cast animation. Playing
 	# `attack` or `bigattack` at an ally reads as hitting them, so a heal lands with no animation
 	# of its own and HitFeedback's green number is the feedback. A status-only ability that isn't

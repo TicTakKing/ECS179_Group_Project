@@ -259,6 +259,12 @@ func _check_settings() -> void:
 	_expect(absf(master.value - master_before) <= master.step and absf(music.value - music_before) <= music.step,
 		"the sliders open on the live volumes")
 	_expect(master.get_node(master.focus_neighbor_bottom) == music, "the pad steps down from Master to Music")
+	var sfx := _menus.get_node("MainMenu/SettingsBox/VBox/Volumes/Sfx") as HSlider
+	_expect(music.get_node(music.focus_neighbor_bottom) == sfx, "the pad steps down from Music to Effects")
+	var sfx_before := AudioManager.volume(AudioManager.SFX_BUS)
+	sfx.value = 0.25
+	_expect(absf(AudioManager.volume(AudioManager.SFX_BUS) - 0.25) < 0.001, "the Effects slider sets the Sfx bus")
+	sfx.value = sfx_before
 
 	master.value = 0.5
 	music.value = 0.0

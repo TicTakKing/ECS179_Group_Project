@@ -13,6 +13,7 @@ const JOIN_OVERLAY_LAYER := &"join_range"
 const AGGRO_OVERLAY_COLOR := Color(0.95, 0.72, 0.25, 0.26)
 const JOIN_OVERLAY_COLOR := Color(0.92, 0.34, 0.30, 0.32)
 
+
 @export var tiles: TileController
 @export var hero: ExplorationCharacter
 @export var placeholder_follower: ExplorationCharacter
@@ -1205,7 +1206,10 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 			label.text += " (Ally)"
 			label.add_theme_color_override(&"font_color", TurnOrderBar.ALLY_COLOR)
 		&"combat":
-			_pending_group = [body]
+			var npc_id : StringName = body.get_meta(&"npc_id")
+			var spec := EncounterData.character_stub(npc_id)
+			_start_encounter([{"body": body, "cell": _npcs.find_key(body), "spec": spec, "is_boss": false}])
+			#_pending_group = [body]
 
 
 ## Replace exploration sprites with the combat fighters on the same terrain.
