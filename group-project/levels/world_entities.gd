@@ -682,7 +682,8 @@ func _place_dialogue_fight(payload: Dictionary) -> Dictionary:
 	}])
 
 
-func _start_encounter(group: Array) -> void:
+## `intro` false keeps the guide arrows pointing at the floor's first fight, for a fight picked in conversation
+func _start_encounter(group: Array, intro := true) -> void:
 	_pending_group = []
 	var has_boss := false
 	for record in group:
@@ -692,7 +693,8 @@ func _start_encounter(group: Array) -> void:
 	if has_boss:
 		GameManager.start_boss_encounter(_group_payload(group))
 	else:
-		_intro_fight_started = true
+		if intro:
+			_intro_fight_started = true
 		EventBus.encounter_started.emit(_group_payload(group))
 	if GameManager.is_state(GameManager.State.COMBAT) and not _combat_bodies.is_empty():
 		for body in _pending_group:
@@ -1208,7 +1210,7 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 		&"combat":
 			var npc_id : StringName = body.get_meta(&"npc_id")
 			var spec := EncounterData.character_stub(npc_id)
-			_start_encounter([{"body": body, "cell": _npcs.find_key(body), "spec": spec, "is_boss": false}])
+			_start_encounter([{"body": body, "cell": _npcs.find_key(body), "spec": spec, "is_boss": false}], false)
 			#_pending_group = [body]
 
 

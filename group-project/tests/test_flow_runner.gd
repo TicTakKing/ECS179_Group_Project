@@ -5,6 +5,7 @@ const CHARACTER_SCENE := preload("res://entities/Character.tscn")
 const TurnQueueScript := preload("res://combat/turn_queue.gd")
 const SWORD := preload("res://combat/abilities/sword.tres")
 const POTION := preload("res://combat/abilities/health_potion.tres")
+const DIALOGUE_FIXTURE := "res://tests/dialogue_fixture.json"
 
 var _tree: SceneTree
 var _failures := 0
@@ -74,6 +75,7 @@ func run(tree: SceneTree) -> int:
 	await _test_player_turn_api()
 	await _test_walk_into_melee_range()
 	await _test_turn_ends_when_nothing_is_left()
+	await _test_walled_off_fights_end()
 	await _test_level_up_picker()
 	await _test_endless_mode()
 
@@ -916,30 +918,37 @@ func _test_dialogue_queue() -> void:
 	party.reset()
 
 
-## NPC conversations come from dialogue/<id>.json, with goto between sections and do-actions.
+## How a dialogue file plays: its start section, choices, goto between sections and do-actions
+## Runs on a fixture of its own, so rewriting a character's lines can't break it
 func _test_dialogue_files() -> void:
 	party.reset()
 	var runner := _tree.current_scene.get_node("DialogueRunner")
-	runner.request_talk(&"rook")
-	_check(runner.current_line()["speaker"] == "Rook" and runner.current_line()["text"].begins_with("Easy."),
-			"request_talk plays dialogue/rook.json from its start section")
+	runner.talk_to(&"rook")
+	_check(runner.queue_file(DIALOGUE_FIXTURE) and runner.play(), "a dialogue file queues its start section and plays")
+	_check(runner.current_line()["speaker"] == "Rook" and runner.current_line()["text"] == "Fixture opening line.",
+			"the start section's first line plays, spoken by the NPC")
 	runner.advance()
-	_check(runner.current_line()["choices"] == ["Yeah, join me", "Who are you?"], "choices come from the file")
+	_check(runner.current_line()["choices"] == ["Join me", "Who are you?"], "choices come from the file")
 	runner.choose(1)
-	_check(runner.current_line()["text"].begins_with("Name's Rook"), "goto jumps to another section")
+	_check(runner.current_line()["text"] == "Fixture answer.", "goto jumps to another section")
 	runner.advance()
 	runner.choose(0)
-	_check(runner.current_line()["text"] == "Good. Stay out of my line of fire.", "a choice can goto a section that keeps talking")
+	_check(runner.current_line()["text"] == "Fixture keeps talking.", "a choice can goto a section that keeps talking")
 	runner.advance()
 	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: recruit adds them, then the talk ends")
 
-	runner.request_talk(&"mira")
+	runner.talk_to(&"mira")
+	runner.queue_file(DIALOGUE_FIXTURE)
+	runner.play()
+	runner.advance()
+	runner.choose(1)
 	runner.advance()
 	runner.choose(1)
 	_check(gm.current_state == gm.State.EXPLORATION and party.members.size() == 2, "do: leave ends the talk without recruiting")
 
-	runner.request_talk(&"vella")
-	_check(runner.current_line()["text"].begins_with("Another one lost"), "an NPC without a file uses dialogue/default.json")
+	var default_lines: Array = (load("res://dialogue/default.json") as JSON).data["start"]
+	runner.request_talk(&"shaman")
+	_check(runner.current_line()["text"] == String(default_lines[0]["say"]), "an NPC without a file uses dialogue/default.json")
 	runner.choose_recruit()
 	party.reset()
 
@@ -1239,6 +1248,70 @@ func _test_turn_ends_when_nothing_is_left() -> void:
 	gm.change_state(gm.State.EXPLORATION)
 	await _tree.process_frame
 	combat.auto_play_party = true
+
+
+## A fight walled off in a one-wide corridor still ends, whether an NPC or a wall stands between the two sides
+func _test_walled_off_fights_end() -> void:
+	var combat := _tree.current_scene.get_node("Combat")
+	var world_grid: GridModel = pathfinder.get_grid()
+	party.reset()
+	combat.pace_to_animations = false
+	combat.auto_play_party = true
+	if gm.current_state != gm.State.EXPLORATION:
+		gm.change_state(gm.State.EXPLORATION)
+	var ended: Array[bool] = []
+	var on_end := func(won: bool) -> void: ended.append(won)
+	bus.combat_ended.connect(on_end)
+	var freed_rounds: Array[int] = []
+	var on_round := func(round_num: int) -> void:
+		if combat.blocked_cells.is_empty() and freed_rounds.is_empty():
+			freed_rounds.append(round_num)
+	combat.round_started.connect(on_round)
+
+	pathfinder.set_grid(GridModel.new(Rect2i(0, 0, 9, 1)))
+	bus.encounter_started.emit({
+		"in_place": true,
+		"party_cells": [Vector2i(0, 0)],
+		"blocked_cells": [Vector2i(4, 0)],
+		"enemies": [{"id": &"past_the_npc", "name": "Past the NPC", "stats": _stats(8), "cell": Vector2i(8, 0), "xp": 0}],
+	})
+	await _until_ended(ended)
+	_check(not freed_rounds.is_empty() and freed_rounds[0] <= 3,
+			"walled off: an NPC in the only corridor stops blocking once a round changes nothing")
+	_check(ended == [true], "walled off: the fight then plays out past the NPC's cell and is won")
+
+	var walled := GridModel.new(Rect2i(0, 0, 9, 1))
+	walled.set_terrain(Vector2i(4, 0), TileType.Id.WALL)
+	pathfinder.set_grid(walled)
+	if gm.current_state != gm.State.EXPLORATION:
+		gm.change_state(gm.State.EXPLORATION)
+	party.reset()
+	ended.clear()
+	bus.encounter_started.emit({
+		"in_place": true,
+		"party_cells": [Vector2i(0, 0)],
+		"enemies": [{"id": &"behind_a_wall", "name": "Behind a Wall", "stats": _stats(8), "cell": Vector2i(8, 0)}],
+	})
+	await _until_ended(ended)
+	_check(ended == [true] and combat.round_number <= 4,
+			"walled off: with a wall between them, an ordinary fight ends as won after two rounds that change nothing")
+	_check(party.members[0].xp == 0, "walled off: the enemy nobody reached gives no XP")
+
+	bus.combat_ended.disconnect(on_end)
+	combat.round_started.disconnect(on_round)
+	pathfinder.set_grid(world_grid)
+	if gm.current_state != gm.State.EXPLORATION:
+		gm.change_state(gm.State.EXPLORATION)
+	combat.pace_to_animations = true
+	await _tree.process_frame
+
+
+## Waits up to 20 s for a fight to end, so a deadlock fails the check instead of hanging the suite
+func _until_ended(ended: Array[bool]) -> void:
+	for i in 400:
+		if not ended.is_empty():
+			return
+		await _tree.create_timer(0.05).timeout
 
 
 ## Endless mode end to end, on a fresh title screen: the button, the run it starts, floors that grow, bosses and
