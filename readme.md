@@ -322,10 +322,17 @@ character art. The CraftPix licence files point to the publisher's terms at
 <https://craftpix.net/file-licenses/>.
 
 - Character art: CraftPix sprite sheets for the
-  [archer](group-project/common/assets/characters/archer/sprite_sheets/LICENSE.txt),
+  [archer](group-project/common/assets/characters/archer/sprite_sheets/LICENSE.txt) (colorswapped from original),
   [hero](group-project/common/assets/characters/hero/sprite_sheets/License.txt),
-  [healer](group-project/common/assets/characters/healer/sprite_sheets/License.txt), and
-  [mage](group-project/common/assets/characters/mage/sprite_sheets/License.txt).
+  [healer](group-project/common/assets/characters/healer/sprite_sheets/License.txt) (colorswapped from original),
+  [mage](group-project/common/assets/characters/mage/sprite_sheets/License.txt)(colorswapped from original),
+  [melee_enemy](group-project/common/assets/characters/melee_enemy/sprite_sheets/License.txt),
+  [ranged_enemy](group-project/common/assets/characters/ranged_enemy/sprite_sheets/License.txt), and
+  [spells_enemy](group-project/common/assets/characters/spells_enemy/sprite_sheets/License.txt).
+  Boss animations were animated by hand by Macie, though the boss animations has some
+  frames taken from the Craftpix sprite characters or the colorswapped versions (as it
+  is a mimic/changeling character).
+  
 - Environment art: the CraftPix Epic RPG World Old Prison tileset, under
   [`group-project/common/assets/environment/old_prison/`](group-project/common/assets/environment/old_prison/).
   150 PNGs mirrored out of the team Drive, with the artist's own two notes files kept as
