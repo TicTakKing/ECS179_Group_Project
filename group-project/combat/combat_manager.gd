@@ -59,6 +59,8 @@ var _pending_adds: Dictionary[Character, Dictionary] = {}
 var _pending_forms: Dictionary[Character, Array] = {}
 ## XP an enemy is worth when its spec sets "xp" (an NPC turned hostile), in place of its sheet's xp_value
 var _xp_rewards: Dictionary[Character, int] = {}
+## Extra XP for landing killing blows this fight, by the id of whoever landed them (endless mode)
+var _kill_bonus: Dictionary[StringName, int] = {}
 ## The party's own cells for an in-place fight, aligned with `PartyManager.members`. Empty otherwise.
 var _party_cells: Array[Vector2i] = []
 ## Whether this fight includes the floor boss (promoted if a boss joins mid-fight).
@@ -76,6 +78,7 @@ func _ready() -> void:
 	EventBus.ability_used.connect(func(actor, target, _ability, _amount) -> void: _note_engagement(actor, [target]))
 	EventBus.ability_area_used.connect(func(actor, _cell, _ability, impacts: Array) -> void:
 		_note_engagement(actor, impacts.map(func(impact: Dictionary) -> Variant: return impact.get("target"))))
+	EventBus.killing_blow.connect(_on_killing_blow)
 
 
 func start_battle(encounter_data: Dictionary = {}) -> void:
@@ -90,7 +93,7 @@ func start_battle(encounter_data: Dictionary = {}) -> void:
 	_spawn_party()
 	_spawn_enemies(encounter_data)
 	for actor in _all_combatants():
-		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
+		actor.initiative = randi_range(1, 20) + actor.data.dexterity
 	_queue.reset(_all_combatants())
 	round_number = 1
 	_done_this_round.clear()
@@ -401,7 +404,7 @@ func why_not(ability: AbilityData) -> String:
 					return ""
 		return "No cell in range"
 	if targets_for(ability).is_empty() and approach_targets_for(ability).is_empty():
-		return "No target in range"
+		return "No downed ally in range" if ability.revives else "No target in range"
 	return ""
 
 
@@ -554,9 +557,12 @@ func _finish(won: bool, was_boss: Variant = null) -> void:
 	_running = false
 	_is_boss = false
 	print("[Combat] end | won=%s boss=%s" % [won, boss_fight])
-	# Before _clear_fighters empties _enemies. Adds and mid-fight joiners count; the boss ends the run, so gives none
+	# Before _clear_fighters empties _enemies. Adds and mid-fight joiners count. The story boss ends the run, so
+	# gives none, but an endless boss is one more fight on the way down
+	var endless := GameManager.is_endless()
+	var kill_bonus := _kill_bonus.duplicate()
 	var earned := 0
-	if won and not boss_fight:
+	if won and (not boss_fight or endless):
 		for enemy in _enemies:
 			if is_instance_valid(enemy) and enemy.is_knocked_out():
 				earned += _xp_rewards.get(enemy, enemy.data.stats.xp_value)
@@ -564,12 +570,12 @@ func _finish(won: bool, was_boss: Variant = null) -> void:
 	_clear_fighters()
 	if won:
 		PartyManager.heal_party_after_combat()
-		if boss_fight:
+		if boss_fight and not endless:
 			GameManager.declare_victory()
 		else:
 			GameManager.change_state(GameManager.State.EXPLORATION)
 			# After the state change, so the level-up picker opens over exploration
-			PartyManager.award_xp(earned)
+			PartyManager.award_xp(earned, kill_bonus)
 	else:
 		GameManager.declare_game_over()
 
@@ -652,7 +658,7 @@ func join(specs_with_cells: Array) -> Array[Character]:
 		blocked_cells.erase(cell)
 		var actor := _spawn_enemy(spec, cell)
 		_register_enemy_hooks(actor, spec)
-		actor.initiative = randi_range(1, 20) + actor.data.stats.dexterity
+		actor.initiative = randi_range(1, 20) + actor.data.dexterity
 		# Positions after the slot shift by one, so the round tracker's last position moves with them
 		if _queue.add(actor) <= _last_position:
 			_last_position += 1
@@ -672,6 +678,17 @@ func _spawn_enemy(spec: Dictionary, cell: Vector2i) -> Character:
 	if spec.has("xp"):
 		_xp_rewards[actor] = int(spec["xp"])
 	return actor
+
+
+## Endless mode: whoever lands a killing blow earns a share of the victim's XP, on top of the party's split
+func _on_killing_blow(killer: Node, victim: Node) -> void:
+	var by := killer as Character
+	var slain := victim as Character
+	if not GameManager.is_endless() or by == null or slain == null or not by.is_player_side or slain.is_player_side:
+		return
+	var reward: int = _xp_rewards.get(slain, slain.data.stats.xp_value)
+	var bonus := ceili(reward * GameManager.endless.config.kill_bonus_share)
+	_kill_bonus[by.data.id] = _kill_bonus.get(by.data.id, 0) + bonus
 
 
 ## Spawns the adds of any enemy now at or under its threshold, once each, on the free cells nearest it
@@ -763,16 +780,23 @@ func _free_cell_near(center: Vector2i, extra_taken: Dictionary = {}) -> Variant:
 
 ## An enemy entry is either {"character": CharacterDefinition} or the older {"id", "name", "stats"}.
 func _member_from_spec(spec: Dictionary) -> PartyMemberData:
+	var member: PartyMemberData
 	var character: CharacterDefinition = spec.get("character")
 	if character != null:
-		var member := character.create_member()
+		member = character.create_member()
 		member.id = spec.get("id", character.id)
-		return member
-	return PartyMemberData.new(
-		spec.get("id", &"enemy"),
-		spec.get("name", "Enemy"),
-		spec.get("stats", EncounterData.SLIME),
-	)
+	else:
+		member = PartyMemberData.new(
+			spec.get("id", &"enemy"),
+			spec.get("name", "Enemy"),
+			spec.get("stats", EncounterData.SLIME),
+		)
+	# Endless mode's deeper floors mark their enemies with a level, which teaches them abilities from their sheet
+	var level := int(spec.get("level", 1))
+	if level > 1:
+		var config: EndlessConfig = GameManager.endless.config if GameManager.is_endless() else null
+		EnemyLeveling.apply(member, level, EnemyLeveling.rng_for(member.id, level), config)
+	return member
 
 
 func _all_combatants() -> Array[Character]:
@@ -799,3 +823,4 @@ func _clear_fighters() -> void:
 	_pending_adds.clear()
 	_pending_forms.clear()
 	_xp_rewards.clear()
+	_kill_bonus.clear()

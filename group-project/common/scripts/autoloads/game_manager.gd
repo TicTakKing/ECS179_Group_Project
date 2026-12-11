@@ -49,6 +49,8 @@ var current_state: State = State.MAIN_MENU
 var previous_state: State = State.MAIN_MENU
 var current_dungeon = null
 var next_dungeon_seed: int = 0
+## What an endless run remembers, or null in story mode
+var endless: EndlessRun = null
 
 
 func _ready() -> void:
@@ -111,13 +113,33 @@ func restart_game() -> void:
 	if next_dungeon_seed == old_seed:
 		next_dungeon_seed = (next_dungeon_seed % 2147483647) + 1
 	current_dungeon = null
+	# The title screen picks the mode again, so a run of either kind starts over as story
+	endless = null
 	PartyManager.reset()
 	change_state(State.MAIN_MENU)
 	get_tree().reload_current_scene()
 
 
+func is_endless() -> bool:
+	return endless != null
+
+
+## 0 in story mode, otherwise the floor the endless run is on
+func endless_depth() -> int:
+	return endless.depth if endless != null else 0
+
+
+## A new endless run: the party starts over on the endless class sheets. The title's Endless button calls this,
+## then asks the loader for the first floor
+func start_endless_run() -> void:
+	PartyManager.reset(true)
+	endless = EndlessRun.new(PartyManager.run_seed)
+
+
 func load_dungeon(data) -> void:
 	current_dungeon = data
+	if endless != null and data != null and data.depth > 0:
+		endless.depth = data.depth
 	EventBus.dungeon_loaded.emit(data)
 	var seed_value: int = data.seed_value if data else -1
 	var valid: bool = data.is_valid_layout() if data else false

@@ -44,6 +44,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _grant_level() -> void:
 	var needed := 0
 	for member in PartyManager.members:
-		if member.level < PartyManager.LEVEL_XP.size():
-			needed = maxi(needed, PartyManager.LEVEL_XP[member.level] - member.xp)
+		var next_xp := PartyManager.xp_for_next_level(member.level)
+		if next_xp >= 0:
+			needed = maxi(needed, next_xp - member.xp)
 	PartyManager.award_xp(needed * PartyManager.members.size())

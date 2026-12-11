@@ -165,6 +165,35 @@ static func character_stub(id: StringName) -> EncounterData:
 		}]
 	)
 
+## An endless-mode fight on floor `depth`: the pack the party's size calls for, plus an extra fighter every few floors
+static func endless_regular(rng: RandomNumberGenerator, party_size: int, depth: int, config: EndlessConfig) -> EncounterData:
+	var encounter := random_regular(rng, party_size)
+	var stragglers: Array = [SLIME_CHARACTER, SPITTER_CHARACTER, SHAMAN_CHARACTER]
+	for i in config.extra_enemies(depth):
+		var character: CharacterDefinition = stragglers[rng.randi_range(0, stragglers.size() - 1)]
+		encounter.enemies.append({
+			"id": StringName("%s_%d" % [character.id, encounter.enemies.size() + 1]),
+			"character": character,
+		})
+	return encounter
+
+
+## What an endless floor's boss marker fights: `count` changelings together, each taking a party member's form as it
+## is hurt, with no recruit-based adds or backup because there is no recruit-or-fight ending. Shaped like
+## DungeonData.boss_encounter, which WorldEntities already reads for an authored boss
+static func endless_boss(count: int, xp := 60) -> Dictionary:
+	var template: Dictionary = boss_stub().enemies[0]
+	var enemies: Array[Dictionary] = []
+	for i in maxi(count, 1):
+		var entry := template.duplicate()
+		for key in ["adds", "adds_at", "backup"]:
+			entry.erase(key)
+		entry["id"] = &"boss" if count <= 1 else StringName("boss_%d" % (i + 1))
+		entry["xp"] = xp
+		enemies.append(entry)
+	return {"id": &"endless_boss", "enemies": enemies}
+
+
 static func boss_stub() -> EncounterData:
 	return EncounterData.new(
 		&"boss",

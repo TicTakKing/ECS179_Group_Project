@@ -24,6 +24,9 @@ const FOLDER := "res://entities/characters/%s.tres"
 @export var visual: PackedScene
 ## Class sheet: stats, abilities and their uses.
 @export var stats: CharacterStats
+## The class sheet this character uses in endless mode (entities/stats/endless/), where the party
+## starts with only +1 in its damage stat. Empty for characters that only appear in story mode
+@export var endless_stats: CharacterStats
 
 
 ## Loads entities/characters/<id>.tres, or null if there isn't one.
@@ -35,8 +38,10 @@ static func find(character_id: StringName) -> CharacterDefinition:
 
 
 ## A fresh unit of this character, at full HP with all uses, ready to join the party or fight.
-func create_member() -> PartyMemberData:
-	var member := PartyMemberData.new(id, display_name, stats)
+## endless picks the endless sheet, when the character has one
+func create_member(endless := false) -> PartyMemberData:
+	var sheet := endless_stats if endless and endless_stats != null else stats
+	var member := PartyMemberData.new(id, display_name, sheet)
 	member.portrait = portrait
 	member.visual = visual
 	return member

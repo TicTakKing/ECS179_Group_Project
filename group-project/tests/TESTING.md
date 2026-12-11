@@ -475,6 +475,23 @@ How to make them is in `combat/EDITOR_GUIDE.md`, and what exists is in `combat/a
 - [x] A feat's side damage resolves with its shot but shows its number when the shot lands (`common/tests/combat_animator_contract.tscn`).
 - [x] A Stun's skipped turn floats "Stunned" over the fighter (`common/tests/hit_feedback_contract.tscn`).
 - [x] A downed fighter whose HP comes back, from a heal or a Regen tick, stands up again, and one nothing heals stays down (`common/tests/visuals_contract.tscn`).
+- [x] The endless class sheets (`entities/stats/endless/`) have +1 in the class's damage stat and 0 elsewhere, their own max HP, the story sheet's armor, loadout and pool, and each character joins on the story sheet or the endless one when asked (`test_rules.gd`, `_test_endless_sheets`).
+- [x] +1 stat feats count on the member, not the shared sheet: modifier, rolls, initiative and max HP, stacking, and a wounded member gains the HP without a full heal. Endless sheets offer them at feat levels and again after taking one, ordinary feats once, and story sheets never (`test_flow.gd`, `_test_stat_feats`, `_test_endless_level_up_offers`).
+- [x] Every elemental ability has its element (its damage type), its status, if any, is the same element or none, and Zap, Lightning Lance, Smite and Radiance deal elemental damage with no status. Fireball burns 50% of the time, and Ensnaring Shot keeps a plain Slow (`test_rules.gd`, `_test_elements`). Shatter fires on Freezing and ignores a plain Slow (`test_flow.gd`, `_test_shatter`).
+- [x] A tooltip names the element, and a +1 stat feat shows in the damage span (`ui/tests/tooltip_contract.tscn`).
+- [x] Endless mode's numbers (`common/endless_config.tres`): small floors that grow to a cap, a boss floor every few floors with company later, enemy levels and extra fighters. A boss floor's pack has distinct bosses with their forms and XP and none of the story boss's recruit-based adds (`test_rules.gd`, `_test_endless_config`).
+- [x] Enemies learn one ability per level from their sheet's pool, in the order it unlocks them, with their uses and never a feat, and the same run draws the same ones (`test_rules.gd`, `_test_enemy_leveling`). A run rolls each recruit's first floor in range and the same from the same seed, and offers only recruits whose floor has come who aren't in the party or beaten (`_test_endless_run`).
+- [x] The Endless button sits under Start in the pad's focus ring (`ui/tests/main_menu_contract.tscn`).
+- [x] Endless end to end (`test_flow.gd`, `_test_endless_mode`):
+  - The button starts a run on a small floor 1 with an exit and no boss, the hero on the endless sheet (+1 STR, 20 HP). Story mode keeps the story sheet and stops at level 4.
+  - The exit leads to floors of the size the config gives. Floor 5 has one boss standing where an ordinary fight would, floor 15 has two, and floor 6 none, with its enemies marked level 2.
+  - A floor holds only the recruits whose floor has come, who haven't joined or lost.
+  - Endless levels need less XP than story's and go on past level 4. A recruit joins at the party's lowest level (or a level below with the lag set) owing a pick per level it skipped.
+  - Each level-up adds `hp_per_level` max HP, arriving at full HP. A snapshot keeps it, a downed member gains it without standing back up, and story level-ups add nothing (`_test_level_hp`).
+  - Every 2 DEX is 1 armor (added to the sheet's, shrinking hits, counting a +1 DEX feat) and every 3 INT is 1 damage on a damaging ability's hit, never on a heal, and the tooltip's damage span includes it. Story mode has neither (`_test_stat_passives`).
+  - An ability that knocks an enemy out sends a killing blow, and the one who landed it earns a share of the victim's XP on top of the split. An enemy's kill earns nothing (`_test_endless_killing_blows`).
+  - Revive targets a downed ally and only one, brings them back on its roll (at least 1 HP) without their harmful statuses, and costs the healer's action. In a fight its button says "No downed ally in range" until someone falls (`_test_revive`, `_test_revive_in_a_fight`).
+  - Beating a boss doesn't end the run and pays its XP with the killing blow's bonus. The game over panel shows the floor reached, and restarting returns to story mode.
 
 ## Testing encounters
 

@@ -299,7 +299,9 @@ func _build_big_box(slot: int) -> void:
 func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	var s := member.stats
 	_name_labels[slot].text = member.display_name
-	var next_xp: int = PartyManager.LEVEL_XP[member.level] if member.level < PartyManager.LEVEL_XP.size() else member.xp
+	var next_xp: int = PartyManager.xp_for_next_level(member.level)
+	if next_xp < 0:
+		next_xp = member.xp
 	var picks: PackedStringArray = []
 	for ability in member.learned_abilities:
 		picks.append(ability.display_name)
@@ -308,8 +310,8 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 	var lines := [
 		"HP: %d/%d" % [member.hp, member.max_hp],
 		"Lv %d  XP: %d/%d" % [member.level, member.xp, next_xp],
-		stat_line(s),
-		"Armor: %d  Move: %d" % [s.armor, s.move_range],
+		stat_line(member),
+		"Armor: %d  Move: %d" % [member.armor, s.move_range],
 		", ".join(picks) if not picks.is_empty() else "No picks yet",
 	]
 	for i in lines.size():
@@ -319,7 +321,8 @@ func _fill_big_box(slot: int, member: PartyMemberData) -> void:
 
 
 ## No plus signs: the row is only 123px wide, and at 12px "STR-1 DEX1 INT3" already takes 109 of it
-static func stat_line(s: CharacterStats) -> String:
+## s is a PartyMemberData, so a +1 stat feat shows, or a bare CharacterStats
+static func stat_line(s) -> String:
 	return "STR%d DEX%d INT%d" % [s.strength, s.dexterity, s.intelligence]
 
 

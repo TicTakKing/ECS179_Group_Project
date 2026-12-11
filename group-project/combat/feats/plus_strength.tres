@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="StatBoostFeat" format=3]
+
+[ext_resource type="Script" path="res://combat/feats/stat_boost.gd" id="1_feat"]
+
+[resource]
+script = ExtResource("1_feat")
+stat = 1
+id = &"plus_strength"
+display_name = "+1 STR"
+description = "STR rolls deal 1 more and max HP goes up by 2."
