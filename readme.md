@@ -1198,6 +1198,7 @@ System Interrelations owns how the systems connect: [#48](https://github.com/Tic
 
 ### Main Role
 Animation and Visuals
+
 **Scenes and resources:**
 No AI was used in the following:
 - [`group-project/entities/visuals/character_visuals.tscn`](group-project/entities/visuals/character_visuals.tscn): the base scene for all animations. All character visual scenes inherit from this scene.
@@ -1211,7 +1212,7 @@ No AI was used in the following:
 - [`group-project/entities/visuals/boss_visuals.tscn`](group-project/entities/visuals/boss_visuals.tscn): the scene for all boss animations. Includes 68 reused animations from other libraries (as the boss is a mimic) and 25 new keyframed and timed animations specific to the boss saved in this library: [`group-project/entities/visuals/animation_libraries/boss_visuals.tres`](group-project/entities/visuals/animation_libraries/boss_visuals.tres).
 
 **Code**:
-- IsoSprite3D: [`group-project/entities/visuals/isosprite3d.gd`](group-project/entities/visuals/isosprite3d.gd). With the assistance of Claude Code, I coded this script to stretch the characters art to fit the grid system, given that they exist in 3D space and wouldn't fit the grid otherwise given the camera angle. 
+- IsoSprite3D: [`group-project/entities/visuals/isosprite3d.gd`](group-project/entities/visuals/isosprite3d.gd). With the assistance of Claude Code, I coded this script to stretch the characters art to fit the grid system, given that they exist in 3D space and wouldn't fit the grid otherwise given the camera angle. Here's some of the functions included in the script: _make_editor_preview() and _update_editor_preview() allows me to actually see the sprites in editor mode to edit animations, because otherwise they will not show up given the 2D/3D discrepancy.
 - CharacterVisuals: [`group-project/entities/visuals/character_visuals.gd`](group-project/entities/visuals/character_visuals.gd). With the assistance of Claude Code, I coded this script to manage playing all character animations in all of the character_visuals scenes. Here's some of the functions included in this script: play() plays the animations based off the direction and state they should be in. face() changes the direction they're facing and calls play(). In _process(), the script pays attention to when the camera turns so it can rotate the characters accordingly. emit_hit() is a signal called by a method track in the animations which determines the impact frame of an attack, which initiates hurt animations in the character who is being hurt and screen shake. find() finds the animation based on what direction to make the characters face and what state they should be in, categorizing them based off the naming scheme of the animations: eg. "idle_down".
 
 **Hand drawn assets:**
@@ -1230,16 +1231,35 @@ Additionally, I drew all character portraits, implemented in:
 ### Sub-Role
 Game Feel
 
+**Added a selector for the exploration game state:**
+- Made ExplorationHover: [`group-project/levels/grid/exploration_hover.gd`](group-project/levels/grid/exploration_hover.gd), which is a script which lights up a cell on the grid based on what cell you're hovering over. This makes it easier to see where you can walk in the game, which is something play testers were struggling to understand. I coded this myself, but came across some issues, so I used Google AI to help me debug it. Originally, I was trying to make a system which used the selector texture in the files, but settled on one which just highlighted cells. I also made a new node in the node tree which has the script of [`group-project/levels/grid/grid_overlay.gd`](group-project/levels/grid/grid_overlay.gd) to handle exploration specifically called HoverOverlay.
+
+**Fixed UI alignment**:
+- Fixed alignment in menus and dialogue so the character portrait and frame properly aligned with each other
+
+**Fixed minor issues with the dialogue box:**
+- Updated DialogueBox [`group-project/ui/dialogue/dialogue_box.gd`](group-project/ui/dialogue/dialogue_box.gd) to made the selector appear and the text to turn white only when people hover over the options. I noticed it wasn't immediately clear for players that they were supposed to click on the options with the mouse, so this made it more clear.
+
+**Added some satisfying SFX:**
+- Updated AudioManager [`group-project/common/scripts/autoloads/audio_manager.gd`](group-project/common/scripts/autoloads/audio_manager.gd) to add two functions that added SFX to all buttons when you hover over any button in the game, and also a different SFX for when you click them. Edited the audio to make sure it wasn't delayed and sounded better.
+- Updated DialogueBox [`group-project/ui/dialogue/dialogue_box.gd`](group-project/ui/dialogue/dialogue_box.gd) to add similar SFX to choosing options in dialogue.
+
+**Added a compass:**
+- 
+
 ### Contributions outside of roles.
 
-**Made decisions lots of design decisions:**
+No AI was used in any of the following categories, all decisions, designs, and art were made by me.
+**Made lots of design decisions:**
 - Game aspect ratio
 - What assets we were to use: what animations did we need? What would be a good tilemap for the dungeon?
 - Font
 - Story (in collaboration with Alex)- eg. the boss being a mimic
+
 **Delegated a lot of work:**
 - Delegated UI work amongst the members of the group, given that we didn't have a role focused on UI
 - Assisted Coco in designing and critiquing a lot of the game's systems, as listed below
+
 **Designed a lot of the game's systems:**
 - Drew diagrams for point and click pathfinding
 - General look of the game: top-down where you can see the walls and ceilings.
@@ -1248,6 +1268,7 @@ Game Feel
 - Designed pause UI (how to see party members, where portraits, name and stats are, how the boxes move, etc)
 - Designed dialogue UI (how to select options, where the character art and name is)
 - Designed a version of combat UI that didn't end up being used, given that that system was implemented by Claude instead
+
 **Drew a lot of the game's assets outside of my role:**
 - All pause screen UI (boxes which move up and down, icons for different stats, etc)
 - All combat/tutorial UI (boxes, animated buttons, progress indicators, tooltips, back buttons, etc)
@@ -1263,6 +1284,19 @@ Game Feel
 - **CharacterVisuals, split with Coco**: has_form(), change_form(), _play_next_transform_clip(), and reveal() were written by Coco to manage boss animations.
 
 ### Competency Claims:
+
+**System Interrelations: Developing**
+"Reason about dependencies and consequences when gameplay systems interact."
+
+**Game Design Reasoning: Developing**
+"Use design theory to explain or revise an implementation."
+
+**Interaction Design: Developing**
+"Create legible and responsive interactions through controls, timing, visual information, and feedback."
+
+**Evaluation + Iteration: Developing**
+
+
 
 <!-- ROSTER: settled 2026-12-05 from `git shortlog -sne --all`. Six people, six sections,
      and every one of them now has commits of their own: Logan Hillyer, Coen King (who
