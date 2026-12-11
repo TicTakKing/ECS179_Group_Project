@@ -1325,5 +1325,4 @@ Game Feel
      `Coco` is not a seventh person. origin/Coco points at 0a3b5b3, a merge commit of
      Coen's that dev already contains, and carries nothing of its own --
      `git log origin/dev..origin/Coco` is empty. The GridRenderer that the team's notes
-     attribute to "Coco" was committed by Coen King in 9d81099.
-     The raw claim template is saved in `readme.md.template`. -->
+     attribute to "Coco" was committed by Coen King in 9d81099. -->
