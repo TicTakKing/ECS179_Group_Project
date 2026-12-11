@@ -438,7 +438,7 @@ func _track_round(actor: Character) -> void:
 ## Breaks a fight where neither side can reach the other, seen as a full round with nothing changed
 ## The first still round frees the bystanders' cells, since an NPC or idle enemy in a corridor is the usual wall
 ## A second ends an ordinary fight as won, and the enemies nobody reached leave the floor without giving XP
-## A boss fight only gets the first step, because the run can only end on the boss
+## A story boss fight only gets the first step, because the story run can only end on the boss
 func _check_stalemate() -> void:
 	var snapshot := _standing_snapshot()
 	if snapshot == _round_snapshot and not _engaged_this_round:
@@ -450,7 +450,7 @@ func _check_stalemate() -> void:
 	if _still_rounds == 1 and not blocked_cells.is_empty():
 		print("[Combat] stalemate | bystanders stop blocking")
 		blocked_cells.clear()
-	elif _still_rounds >= 2 and not _is_boss:
+	elif _still_rounds >= 2 and (not _is_boss or GameManager.is_endless()):
 		print("[Combat] stalemate | the enemies nobody can reach leave")
 		_finish(true)
 
