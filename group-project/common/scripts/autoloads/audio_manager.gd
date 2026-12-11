@@ -42,7 +42,22 @@ func _ready() -> void:
 	EventBus.encounter_started.connect(_on_encounter_started)
 	EventBus.state_changed.connect(_on_state_changed)
 	_on_state_changed(GameManager.current_state)
+	# Wait 1 frame so the main scene is 100% built, then scan everything
+	_connect_buttons_recursive.call_deferred(get_tree().root)
+	get_tree().node_added.connect(_on_node_added)
 
+func _connect_buttons_recursive(root: Node) -> void:
+	for child in root.get_children():
+		_on_node_added(child)
+		_connect_buttons_recursive(child)
+
+func _on_node_added(node: Node):
+	if node is BaseButton:
+		print("Hooked up hover SFX to: ", node.get_path())
+		node.mouse_entered.connect(func() -> void:
+			if not node.disabled:
+				play_sfx(&"hover")
+		)
 
 ## Which track the current state wants. Public so tests and debug tools can ask.
 func track_for_state(state: int) -> StringName:
@@ -106,9 +121,12 @@ func play_bgm(track_key: StringName) -> void:
 
 
 func play_sfx(sfx_key: StringName) -> void:
+	print("1. Hover triggered for: ", sfx_key)
 	var stream := _load(SFX_PATH % sfx_key)
 	if stream == null:
+		print("2. FAILED to load file at: ", SFX_PATH % sfx_key)
 		return
+	print("2. Playing stream successfully!")
 	var player := _make_player(stream)
 	player.finished.connect(player.queue_free)
 	player.play()

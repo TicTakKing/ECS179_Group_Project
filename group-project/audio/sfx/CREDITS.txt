@@ -1,0 +1,4 @@
+All SFX gotten from https://pixabay.com/sound-effects , a royalty-free SFX site.
+hover = audley_fergine-ui-mouse-click-366460
+hover2 = turning_pages-subtle-ui-button-click-606324
+level_up = tithuh-click-level-up-524643
