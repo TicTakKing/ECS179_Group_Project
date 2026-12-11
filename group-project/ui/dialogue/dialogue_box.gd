@@ -81,7 +81,7 @@ func show_line(line: Dictionary) -> void:
 		var label := _choice_labels[i]
 		label.visible = i < shown.size()
 		label.text = shown[i] if i < shown.size() else ""
-	_select(0)
+	_select(-1)
 
 
 func selected() -> int:
@@ -94,13 +94,20 @@ func confirm() -> void:
 		return
 	if _choices.is_empty():
 		runner.advance()
-	else:
+	elif _selected >= 0:
 		runner.choose(_selected)
 
 
 func _select(index: int) -> void:
+	if index < 0:
+		_selected = -1
+		_selector.visible = false
+		for label in _choice_labels:
+			label.add_theme_color_override(&"font_color", UNSELECTED_COLOR)
+		return
 	var count := maxi(_choices.size(), 1)
 	_selected = clampi(index, 0, count - 1)
+	_selector.visible = true
 	for i in _choice_labels.size():
 		# The picked one keeps the Theme's white, the rest dim
 		if i == _selected:
@@ -122,9 +129,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not visible or GameManager.is_state(GameManager.State.PAUSE):
 		return
 	if event.is_action_pressed(&"ui_left"):
-		_select(_selected - 1)
+		_select(0 if _selected < 0 else _selected - 1)
 	elif event.is_action_pressed(&"ui_right"):
-		_select(_selected + 1)
+		_select(0 if _selected < 0 else _selected + 1)
 	elif event.is_action_pressed(&"ui_accept"):
 		confirm()
 	else:
@@ -193,6 +200,7 @@ func _build() -> void:
 		var label := _label(Rect2(x, _choice_y, slot_width - selector_room, CHOICE_HEIGHT))
 		label.mouse_filter = Control.MOUSE_FILTER_STOP
 		label.mouse_entered.connect(_select.bind(i))
+		label.mouse_exited.connect(_select.bind(-1))
 		label.gui_input.connect(_on_choice_input.bind(i))
 		_choice_labels.append(label)
 
