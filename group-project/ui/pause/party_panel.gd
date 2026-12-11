@@ -40,10 +40,11 @@ const BIG_FIXED_BOTTOM := 2
 const MAX_GROW_PX := 96
 
 ## The portrait frame with its name plate, and where it sits in a big box.
+## Position is where it exists on the sprite sheet, not where it exists in the world
 const FRAME_REGION := Rect2(16, 336, 138, 139)
-const FRAME_OFFSET := Vector2(8, 6)
+const FRAME_OFFSET := Vector2(7, 7)
 ## The see-through window inside the frame, relative to the frame.
-const PORTRAIT_RECT := Rect2(9, 11, 128, 127)
+const PORTRAIT_RECT := Rect2(9, 10, 128, 128)
 const NAME_RECT := Rect2(6, 1, 110, 19)
 ## Stat lines sit beside the icons already drawn into the big box art (heart, bolt, shield, sword, swirl).
 const STAT_X := 34
