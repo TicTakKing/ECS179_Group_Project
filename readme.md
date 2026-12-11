@@ -863,16 +863,16 @@ The AI scores over the exact odds of every dice total ([`Roll.distribution`](htt
 
 Where it connects: it plans on Vijit's `CombatManager`, `TurnQueue` and commands ([#16](https://github.com/TicTakKing/ECS179_Group_Project/issues/16)), and announces moves, attacks, reinforcements and form changes on `EventBus`, which Logan's animations and HUD play. It reads `PartyManager` to know who you recruited, and Logan's `world_entities.gd` ([#113](https://github.com/TicTakKing/ECS179_Group_Project/pull/113)) starts these fights from the map.
 
-Tuning notes, from boss fights played through the game with the AI on both sides, 24 per row, 48 for the full party with backups. These ran on the class kits before [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) added level-ups, feats and more abilities:
+Tuning notes, from the real boss encounter played through the game with the AI on both sides, 24 fights per row. The party is at level 4 with its level-up picks, about where a run reaches the boss, and the fights play in the arena rather than on the dungeon floor:
 
-| Party | Joins the boss at half HP | Won before backups | Won with backups |
+| Party | Joins the boss at half HP | Won | Rounds on average |
 |---|---|---|---|
-| Hero alone | Rook, Mira and Vella | 0/24 | 0/24 |
-| Hero and Rook | Mira and Vella | 0/24 | 0/24 |
-| Hero, Rook and Mira | Vella | 12/24 | 12/24 |
-| All four | nobody, so five backup monsters | 24/24 | 36/48 |
+| Hero alone | Rook, Mira and Vella | 0/24 | 4.9 |
+| Hero and Rook | Mira and Vella | 1/24 | 4.0 |
+| Hero, Rook and Mira | Vella | 17/24 | 5.0 |
+| All four | nobody, so five backup monsters | 20/24 | 4.8 |
 
-The first three rows can't change, since an NPC joins and no backup is called. Recruiting helps at every step, and a full party now has a real fight of about seven rounds. A lone Hero wins every ordinary enemy group except the one with a Shaman (17 of 20), and `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
+Recruiting helps at every step, the big jump comes with the third member, and a full party wins most fights but not all. At level 1 a full party wins 19 of 24, close to the 36 of 48 it won before [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) added level-ups, feats and more abilities. A lone Hero wins every ordinary enemy group except the one with a Shaman (17 of 20, measured before #225), and `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
 
 ### Sub-Role
 
@@ -946,15 +946,15 @@ The goal came from Undertale's choices with consequences: the people you meet sh
 - **Who the boss calls.** The first version ([#69](https://github.com/TicTakKing/ECS179_Group_Project/pull/69)) had the boss call two slimes at half HP. We had no slime art, Macie's plan made every enemy an adventurer from the CraftPix set, and generic slimes weren't unique or challenging. Unrecruited NPCs joining the boss keep the mid-fight surprise and tie it to what the player chose ([#100](https://github.com/TicTakKing/ECS179_Group_Project/pull/100), [#121](https://github.com/TicTakKing/ECS179_Group_Project/pull/121)).
 - **One HP bar across forms.** I weighed a fresh bar for each of the changeling's forms. With the NPCs you left behind already joining, four bars felt like fighting too many people and made the boss too strong, so it keeps the same share of HP when it changes form.
 - **Backups only for a full party.** Covered under Development and Iteration, since the numbers decided it.
-- **Which fights a lone Hero meets.** A lone Hero wins every ordinary enemy group except the one with a Shaman (17 of 20), so `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
+- **Which fights a lone Hero meets.** A lone Hero wins every ordinary enemy group except the one with a Shaman (17 of 20, measured before #225), so `EncounterData.random_regular()` only offers that one once someone has joined ([#124](https://github.com/TicTakKing/ECS179_Group_Project/pull/124)).
 
 ##### Development and Iteration
 
-Simulated boss fights with the AI on both sides showed the top end was a sure thing: a full party won all 24, in about two rounds. That broke the "easier, not trivial" half of the goal. I first tried a stand-in monster for each NPC you recruited, but that took the three-member fight from 12 wins in 24 to 1 and still left the full party at 24 of 24, so it punished recruiting without fixing the top. So the boss calls backup only when you've recruited everyone, and five backup monsters brought the full party to 36 wins in 48 ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)).
+Simulated boss fights with the AI on both sides showed the top end was a sure thing: a full party won all 24, in about two rounds. That broke the "easier, not trivial" half of the goal. I first tried a stand-in monster for each NPC you recruited, but that took the three-member fight from 12 wins in 24 to 1 and still left the full party at 24 of 24, so it punished recruiting without fixing the top. So the boss calls backup only when you've recruited everyone, and five backup monsters brought the full party to 36 wins in 48 ([#163](https://github.com/TicTakKing/ECS179_Group_Project/pull/163)). After #225 added level-ups, feats and more abilities, I ran the table again at level 4. A full party wins 20 of 24 and three members win 17, so the backups still keep the top end a real fight.
 
 ##### Testing and Evaluation
 
-The tuning table under Main Role is the evaluation: every recruit raises the win rate, from 0 of 24 alone to 36 of 48 with everyone, and a full party now has a real fight of about seven rounds. `test_boss` checks who joins for each set of recruits, so the consequence can't break quietly. Limits: the numbers are AI against AI, not players, and come from before #225 gave the party level-ups, feats and more abilities, so a full party is likely stronger now. The festival notes don't mention the boss, so whether players connect its reinforcements to who they left behind is unobserved.
+The tuning table under Main Role is the evaluation: every recruit raises the win rate, from 0 of 24 alone to 20 of 24 with everyone, at the level a run reaches the boss. `test_boss` checks who joins for each set of recruits, so the consequence can't break quietly. Limits: the numbers are AI against AI, not players, and the fights play in the arena rather than on the dungeon floor where a run meets the boss. The festival notes don't mention the boss, so whether players connect its reinforcements to who they left behind is unobserved.
 
 ##### Your Contribution
 
