@@ -216,8 +216,8 @@ func _test_endless_config() -> void:
 	_check(stable, "the same floor seed always rolls the same count")
 	_check(rolled.has(0) and rolled.has(3) and rolled.keys().all(func(n: int) -> bool: return n >= 0 and n <= 3),
 			"floor 11 rolls anywhere from 0 to its cap of 3")
-	_check(c.enemy_level(1) == 1 and c.enemy_level(5) == 1 and c.enemy_level(6) == 2 and c.enemy_level(11) == 3,
-			"enemies gain a level every five floors")
+	_check(c.enemy_level(1) == 1 and c.enemy_level(3) == 1 and c.enemy_level(4) == 2 and c.enemy_level(7) == 3,
+			"enemies gain a level every three floors")
 	_check(c.level_xp[1] < PartyManager.LEVEL_XP[1] and c.level_xp[2] < PartyManager.LEVEL_XP[2],
 			"endless levels come quicker than story's")
 	_check(c.kill_bonus_share > 0.0, "a killing blow is worth something")

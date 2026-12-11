@@ -48,7 +48,7 @@ extends Resource
 @export_range(0.0, 2.0) var kill_bonus_share := 0.5
 ## Max HP a party member gains at each level-up
 @export var hp_per_level := 1
-## Enemies gain hp_per_level max HP once every this many enemy levels, slower than the party's every level
+## Enemies gain hp_per_level max HP once every this many enemy levels
 @export var enemy_levels_per_hp := 1
 ## Points of DEX for each point of armor: 2 means every second point adds 1
 @export var armor_per_dexterity := 2
