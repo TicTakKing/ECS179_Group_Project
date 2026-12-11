@@ -1,9 +1,9 @@
-[gd_resource type="Resource" script_class="ScavengerFeat" format=3]
+[gd_resource type="Resource" script_class="ScavengerFeat" format=3 uid="uid://cpmimoyiicggu"]
 
-[ext_resource type="Script" path="res://combat/feats/scavenger.gd" id="1_feat"]
+[ext_resource type="Script" uid="uid://bm13tega0rybw" path="res://combat/feats/scavenger.gd" id="1_feat"]
 
 [resource]
 script = ExtResource("1_feat")
 id = &"scavenger"
 display_name = "Scavenger"
-description = "A knockout has a 12.5% chance to give back a use of your most-spent ability."
+description = "Any kill has a 1/4 chance to give back a use of your most-spent ability."

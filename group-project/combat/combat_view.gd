@@ -252,7 +252,7 @@ func _refresh_attack_layer() -> void:
 		if fighters.has_method(&"approach_targets_for"):
 			for fighter: Character in fighters.approach_targets_for(ability):
 				targets.append(fighter.cell)
-				
+
 	overlay.show_cells(LAYER_ATTACK, targets, COLOR_ATTACK, PRIORITY_ATTACK)
 
 
@@ -604,7 +604,7 @@ func _track_turn_actor(actor: Node) -> void:
 	anchor.rig = _active_rig
 	anchor.refresh()
 	_active_rig.follow(anchor)
-	
+
 
 func _reset_camera_tracking() -> void:
 	if anchor != null:

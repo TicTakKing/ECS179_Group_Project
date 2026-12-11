@@ -6,5 +6,6 @@
 script = ExtResource("1_status")
 id = &"braced"
 display_name = "Braced"
+color = Color(0.655, 0.706, 0.784, 1)
 duration_turns = 2
 armor_delta = 3

@@ -16,10 +16,11 @@ extends RefCounted
 ## the camera contract (#17) fixed.
 const DESIGN_SIZE := Vector2i(640, 480)
 
-## Theme default font size: the size Simplified Gothic was drawn at. A pixel font has
-## exactly one correct size and whole multiples of it; scale text by scaling the control,
-## never by asking for an in-between size.
-const FONT_SIZE := 16
+## Theme default font size: 1.5x the 8px GLYPH:STATE Micro was drawn at. The window scales in
+## whole steps, and glyphs are drawn at the final screen size, so 12 lands on whole pixels
+## when that step is even (the default 1280x960 is 2x: 24 screen px, 3 per glyph pixel) and
+## uneven at 1x or 3x. The same goes for the title, at 18. Every control uses this one size.
+const FONT_SIZE := 12
 
 ## Border width the frame art draws, in design pixels.
 const FRAME_BORDER := 2

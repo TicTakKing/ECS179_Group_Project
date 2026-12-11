@@ -1,8 +1,8 @@
 class_name ScavengerFeat
 extends Feat
-## Knocking out an enemy has a 1 in 8 chance to give back a use of the limited ability with the fewest uses left
+## Knocking out an enemy has a 1 in 4 chance to give back a use of the limited ability with the fewest uses left
 
-const REFUND_CHANCE := 0.125
+const REFUND_CHANCE := 0.25
 
 
 func on_knockout(ctx: AbilityContext) -> void:

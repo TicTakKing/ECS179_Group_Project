@@ -6,6 +6,7 @@
 ##  - catching up holds input still and gives it back, including when cut short or stuck
 ##  - a walk cut short by a change of state sets nobody off, then or afterwards, and a walk in line holds no input
 ##  - followers stand idle once stopped, and one freed without remove_follower drops out of the line
+##  - spreading out for a fight keeps followers beside or behind the leader, never between them and the enemy
 ##
 ##     godot --headless --path . common/tests/party_follow_contract.tscn
 ##
@@ -54,6 +55,7 @@ func _ready() -> void:
 	await _check_recruit_joins_the_back()
 	await _check_freed_follower_drops_out()
 	_check_close_up_cells()
+	_check_spread_keeps_followers_behind()
 	if _failures.is_empty():
 		print("party follow contract: OK")
 		get_tree().quit(0)
@@ -442,6 +444,40 @@ func _check_close_up_cells() -> void:
 	var fallback := FollowScript.close_up_cells(Vector2i(3, 3), beside, null, {})
 	if fallback != expected_room:
 		_fail("null PathGrid fallback returned %s" % [fallback])
+
+
+## The mage, recruited last, used to open corridor fights next to the enemy: whoever spreads out last
+## takes what the others left, and the nearest such cells were the ones in front of the leader.
+func _check_spread_keeps_followers_behind() -> void:
+	# 2-wide corridor, the line walking +x behind the leader, an enemy three cells ahead
+	var corridor := PathGrid.from_size(12, 2)
+	var hero := Vector2i(5, 0)
+	var enemy := Vector2i(8, 0)
+	var blocked: Dictionary[Vector2i, bool] = {enemy: true}
+	var line: Array[Vector2i] = [Vector2i(4, 0), Vector2i(3, 0), Vector2i(2, 0)]
+
+	var blind := FollowScript.spread_cells(hero, line, corridor, blocked)
+	var expected_blind: Array[Vector2i] = [hero, Vector2i(3, 0), Vector2i(4, 1), Vector2i(7, 0)]
+	if blind != expected_blind:
+		_fail("spread without threats returned %s, expected the old layout %s" % [blind, expected_blind])
+
+	var threats: Array[Vector2i] = [enemy]
+	var aware := FollowScript.spread_cells(hero, line, corridor, blocked, 2, 4, threats)
+	var expected_aware: Array[Vector2i] = [hero, Vector2i(3, 0), Vector2i(4, 1), Vector2i(1, 0)]
+	if aware != expected_aware:
+		_fail("spread with the enemy at %s returned %s, expected %s" % [enemy, aware, expected_aware])
+	for index in range(1, aware.size()):
+		var cell := aware[index]
+		if cell.x > hero.x or PathGrid.distance(cell, enemy) < PathGrid.distance(hero, enemy):
+			_fail("follower %d opened the fight on %s, ahead of the leader on %s" % [index, cell, hero])
+
+	# Nowhere beside or behind in reach: a follower still gets a cell rather than none
+	var stub := PathGrid.from_size(7, 1)
+	var cramped := FollowScript.spread_cells(
+		Vector2i(1, 0), [Vector2i(0, 0)] as Array[Vector2i], stub, {Vector2i(6, 0): true}, 2, 4, [Vector2i(6, 0)] as Array[Vector2i]
+	)
+	if cramped.size() != 2 or cramped[1] == Vector2i(1, 0) or cramped[1] == Vector2i(6, 0):
+		_fail("a cramped spread with only cells ahead returned %s" % [cramped])
 
 
 ## Puts the state machine in `state` by the legal route, as unit_mover_contract does

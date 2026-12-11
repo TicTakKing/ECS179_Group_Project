@@ -535,6 +535,8 @@ func _check_measured_frame_step_baseline() -> void:
 	var hostiles: Array[Dictionary] = world_entities.hostiles()
 	var first_cell: Vector2i = hostiles[0]["cell"]
 	var grid := Pathfinder.get_grid()
+	# One faked step stands in for a walk, so the fight must start on it rather than after the grace steps
+	world_entities.aggro_grace_steps = 0
 	for direction: Vector2i in [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
 		var nearby := first_cell + direction
 		if grid.is_walkable(nearby) and not grid.is_occupied(nearby) and not world_entities._npcs.has(nearby):

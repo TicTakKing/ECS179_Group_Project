@@ -38,6 +38,7 @@ Skip this if an existing status already does what you want. Reuse beats copies. 
 | `move_delta` | Added to the carrier's moves each turn. −99 pins them in place |
 | `skip_turn` | On means the carrier loses its turn. This is Stun |
 | `stacks` | Off (usual): reapplying only refreshes the duration. On: each application is its own copy |
+| `color` | The colour its name pops up in over the fighter when it lands. Leave it unset for red (harmful) or green (helpful) |
 
 Leave unused fields at 0 or off. A status with negative HP, armor, damage or moves, or `skip_turn` on, counts as **harmful**, which is what Cleanse removes.
 

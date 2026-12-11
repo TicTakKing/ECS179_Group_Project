@@ -86,6 +86,8 @@ func _ready() -> void:
 	_guidance.name = &"EncounterGuidance"
 	add_child(_guidance)
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
+	if _dialogue != null and "encounter_placer" in _dialogue:
+		_dialogue.encounter_placer = _place_dialogue_fight
 	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
 	_input = get_parent().get_node_or_null(^"../InputController") as InputController
 	if _input != null:
@@ -595,6 +597,9 @@ func _body_cell_at_pointer(screen: Vector2) -> Variant:
 func _exit_tree() -> void:
 	if is_instance_valid(_input) and _input.exploration_pointer_picker == _body_cell_at_pointer:
 		_input.exploration_pointer_picker = Callable()
+	if is_instance_valid(_dialogue) and "encounter_placer" in _dialogue \
+			and _dialogue.encounter_placer == _place_dialogue_fight:
+		_dialogue.encounter_placer = Callable()
 
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
@@ -650,6 +655,20 @@ func _start_grace_encounter() -> void:
 func _clear_grace() -> void:
 	_grace_group.clear()
 	_grace_steps_left = 0
+
+
+## Stands a fight picked in conversation where the NPC is, like any other encounter.
+## A talk with nobody on the grid (a debug key) keeps its arena payload.
+func _place_dialogue_fight(payload: Dictionary) -> Dictionary:
+	if not is_instance_valid(_talking_to):
+		return payload
+	var npc_id: StringName = _talking_to.get_meta(&"npc_id")
+	return _group_payload([{
+		"body": _talking_to,
+		"cell": _talking_to.cell,
+		"spec": EncounterData.new(npc_id, payload.get("enemies", []), false),
+		"is_boss": false,
+	}])
 
 
 func _start_encounter(group: Array) -> void:
@@ -954,7 +973,10 @@ func _group_payload(group: Array) -> Dictionary:
 		return payload
 
 	var blocked: Array[Vector2i] = []
-	blocked.assign(_npcs.keys())
+	var fighting: Array = group.map(func(record: Dictionary) -> Variant: return record["body"])
+	for npc_cell: Vector2i in _npcs:
+		if not fighting.has(_npcs[npc_cell]):
+			blocked.append(npc_cell)
 	for hostile in _hostiles:
 		if not group.has(hostile):
 			blocked.append(hostile["cell"])
@@ -998,13 +1020,15 @@ func _place_fight(paths: PathGrid, blocked: Array[Vector2i], anchors: Array[Vect
 		taken.erase(hero_cell)
 		if spawns.has(null):
 			return []
-	var party_cells := _party_combat_cells(paths, taken)
-	if party_cells.size() != PartyManager.members.size():
-		return []
 	var enemy_side: Dictionary[Vector2i, bool] = {}
 	for cell in spawns:
 		if cell != null:
 			enemy_side[cell] = true
+	var threats: Array[Vector2i] = []
+	threats.assign(enemy_side.keys())
+	var party_cells := _party_combat_cells(paths, taken, threats)
+	if party_cells.size() != PartyManager.members.size():
+		return []
 	if not _settle_party(paths, party_cells, taken, enemy_side, not enemies_first):
 		return []
 	if not enemies_first:
@@ -1086,8 +1110,11 @@ func _nearest_free_cell(
 
 ## A cell for each party member, in `PartyManager` order, which is how the fight reads them.
 ## The line spreads out around the leader, whoever that is, since their step started the fight.
-## Shorter than the roster when a member has no exploration body.
-func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
+## Shorter than the roster when a member has no exploration body. `threats`, the enemies' cells,
+## keep followers from opening the fight between the leader and the enemies.
+func _party_combat_cells(
+	paths: PathGrid, blocked: Dictionary[Vector2i, bool], threats: Array[Vector2i] = [],
+) -> Array[Vector2i]:
 	var bodies: Array[ExplorationCharacter] = []
 	for member in PartyManager.members:
 		var body := _party_body(member.id)
@@ -1103,7 +1130,7 @@ func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -
 	var other_cells: Array[Vector2i] = []
 	for body in others:
 		other_cells.append(body.cell)
-	var closed := PartyFollow.spread_cells(leader().cell, other_cells, paths, blocked)
+	var closed := PartyFollow.spread_cells(leader().cell, other_cells, paths, blocked, 2, 4, threats)
 	for index in bodies.size():
 		# spread_cells answers with the leader first, then the others as they were given
 		result[index] = closed[others.find(bodies[index]) + 1]
@@ -1165,6 +1192,8 @@ func begin_in_place_combat() -> void:
 		body.hide()
 		tiles.model.remove_occupant(body)
 	for npc: ExplorationCharacter in _npcs.values():
+		if _pending_group.has(npc):
+			continue
 		if not tiles.model.has_occupant(npc):
 			tiles.model.move_occupant(npc, npc.cell)
 			_combat_bystanders.append(npc)

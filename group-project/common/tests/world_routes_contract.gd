@@ -58,13 +58,15 @@ func _run() -> void:
 	EventBus.encounter_started.connect(func(payload: Dictionary) -> void: encounters.append(payload))
 	var world_entities := world.get_node("WorldEntities")
 	var aggro: int = world_entities.aggro_range
+	# Once the boss spots the hero, the walk goes on for the grace steps before the fight starts
+	var grace: int = world_entities.aggro_grace_steps
 	_expect(tiles.model.occupant_at(BOSS_CELL) == world_entities._boss,
 		"the boss stands on the occupancy model instead of being walked through")
 	input.cell_selected.emit(WALK_TO)
 	await mover.move_finished
 	_expect(steps.has(NPC_CELL), "the hero crosses Mira's cell through the one-cell corridor")
-	_expect(hero.cell == BOSS_CELL - Vector2i(aggro, 0),
-		"the walk stops the step the boss has line of sight on the hero")
+	_expect(hero.cell == BOSS_CELL - Vector2i(aggro - grace, 0),
+		"the walk stops %d steps after the boss has line of sight on the hero, on %s" % [grace, hero.cell])
 	_expect(encounters.size() == 1 and encounters[0].get("is_boss", false)
 		and GameManager.is_state(GameManager.State.COMBAT), "the boss seeing the hero starts combat")
 	print("World routes contract: %d failures" % _failures)

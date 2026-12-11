@@ -6,5 +6,6 @@
 script = ExtResource("1_status")
 id = &"slow"
 display_name = "Slow"
+color = Color(0.663, 0.847, 1, 1)
 duration_turns = 2
 move_delta = -2
