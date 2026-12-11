@@ -16,6 +16,8 @@
 ##    freed actors; `PAUSE` preserves playback; `actor.queue_free()` mid-walk doesn't hang;
 ##    `undo_move()` cancels an active or queued move cleanly.
 ## 7) Player dice show the command's actual roll before impact and release input on pause or exit.
+## 8) A status an ability applies is on the target at once in the rules, but its name floats when the
+##    ability lands, one line above the damage number, including for an ability that moves no HP.
 ##
 ## Run from group-project root:
 ##     godot --headless --path . common/tests/combat_animator_contract.tscn
@@ -45,6 +47,7 @@ func _ready() -> void:
 	await _check_ability_anim_selection_and_hit_timing()
 	await _check_command_feedback_at_impact()
 	await _check_feat_side_damage_lands_with_the_hit()
+	await _check_status_pops_when_the_hit_lands()
 	await _check_player_roll_before_impact()
 	await _check_ability_interrupted_by_hurt_and_death()
 	await _check_stalled_attack()
@@ -514,6 +517,62 @@ func _check_feat_side_damage_lands_with_the_hit() -> void:
 	_expect(texts == expected, "at impact both numbers show, each its own actual damage (%s)" % [texts])
 	_expect(target.visuals.state == &"hurt" and beside.visuals.state == &"hurt", "and both play their hurt reaction")
 	await _teardown_harness(harness)
+
+
+## A status resolves with the ability in the rules, but its name waits for the swing to land like a number does.
+## That holds for an ability that deals no damage at all (Hunter's Mark), which presents no HP change
+func _check_status_pops_when_the_hit_lands() -> void:
+	print("-- a status's name shows when the ability lands, not before")
+	var harness := _make_harness()
+	var root := harness["root"] as Node3D
+	var animator := harness["animator"] as CombatAnimator
+	var attacker := _make_actor(root, &"rook", "Rook", ARCHER_STATS, ARCHER_VISUAL, Vector2i.ZERO)
+	var target := _make_actor(root, &"hero", "Hero", FIGHTER_STATS, HERO_VISUAL, Vector2i(3, 0), false)
+	var feedback := HitFeedback.new()
+	feedback.fighters = root
+	feedback.hitstop_enabled = false
+	root.add_child(feedback)
+	var everyone: Array[Character] = [attacker, target]
+
+	# No damage: the status is the whole ability
+	var mark := load("res://combat/abilities/hunters_mark.tres") as AbilityData
+	var marked := mark.status
+	attacker.start_turn()
+	AbilityCommandScript.new(attacker, target, mark, null, everyone).execute()
+	_expect(target.has_status(marked.id), "the status is on the target at once in the rules")
+	_expect(feedback.floating_labels().is_empty(), "but no name floats before the cast lands")
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	var labels := feedback.floating_labels()
+	_expect(labels.size() == 1 and labels[0].text == marked.shown_name(),
+		"when it lands the name floats, though no HP moved (%d labels)" % labels.size())
+	if labels.size() == 1:
+		_expect(_rgb_approx(labels[0].self_modulate, marked.popup_color()), "in the status's colour")
+	feedback.clear_floating_labels()
+
+	# With damage: the name sits one line above the number
+	var slow := load("res://combat/status_effects/slow.tres") as StatusEffectData
+	var strike := load("res://combat/abilities/bow.tres").duplicate() as AbilityData
+	strike.status = slow
+	strike.status_chance = 100
+	attacker.start_turn()
+	var hp_before := target.data.hp
+	AbilityCommandScript.new(attacker, target, strike, null, everyone).execute()
+	var dealt := hp_before - target.data.hp
+	_expect(dealt > 0 and target.has_status(slow.id), "the shot hurts and slows in the rules (%d damage)" % dealt)
+	_expect(feedback.floating_labels().is_empty(), "and neither the number nor the name shows before it lands")
+	await _wait_until(func() -> bool: return not animator.is_playing())
+	labels = feedback.floating_labels()
+	_expect(labels.size() == 2, "at impact the number and the name both show (%d labels)" % labels.size())
+	if labels.size() == 2:
+		var number := labels[0] if labels[0].text.begins_with("-") else labels[1]
+		var name_label := labels[1] if number == labels[0] else labels[0]
+		_expect(number.text == "-%d" % dealt and name_label.text == slow.shown_name(), "one is the damage and one is the status")
+		_expect(name_label.position.y < number.position.y, "and the status sits above the damage")
+	await _teardown_harness(harness)
+
+
+func _rgb_approx(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) < 0.01 and absf(a.g - b.g) < 0.01 and absf(a.b - b.b) < 0.01
 
 
 func _check_player_roll_before_impact() -> void:

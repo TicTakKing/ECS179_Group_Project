@@ -13,3 +13,4 @@ dice_sides = 4
 stat = 2
 status_chance = 60
 status = ExtResource("2_status")
+element = 7

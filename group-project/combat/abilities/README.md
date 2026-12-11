@@ -26,6 +26,7 @@ loadout is the `abilities` array on its sheet in `entities/stats/`. Statuses liv
 | **Area** | Everyone the footprint covers around the aimed cell, out to the radius (see below). Walls stop the spread. |
 | **Catches** | Who an area hits: **enemies**, **allies** (the user included), or **everyone**. |
 | **Status** | Applied to every target hit. A percentage is rolled separately for each target. |
+| **Element** | What the ability is made of (see Elements below). Shown in its tooltip. An elemental ability only applies a status of the same element, or one with none. |
 | **Uses** | Limited abilities have uses per dungeon. A new dungeon, from the start or down the stairs, refills them. |
 | **Push** | The target is shoved this many cells straight away from the user, along the longer axis (x on a tie). A wall, the edge of the floor or any other fighter, standing or downed, stops it, and a push stopped short deals 1d6 more. |
 | **Teleport** | The user moves to the aimed cell. It must be empty: no fighter, downed or standing, and no bystander. |
@@ -76,7 +77,25 @@ A **self-centred** area (range "self") is aimed at the user's own cell. If it ca
 | Haste | `haste.tres` | +2 moves | 1 | no |
 | Regen | `regen.tres` | +2 HP at the end of each turn (6 total) | 3 | no |
 | Bleed | `bleed.tres` | −2 HP at the end of each turn (6 total). Its own status, so it runs beside Poison | 3 | yes |
-| Saving Grace | `saving_grace.tres` | A hit that would knock the carrier out leaves them on 1 HP instead. Every hit, not just the first | 10 | no |
+| Saving Grace | `saving_grace.tres` | The first hit that would knock the carrier out leaves them on 1 HP instead, and ends the status. One save, not one per hit | 10 | no |
+| Burning *new* | `burning.tres` | −2 HP at the end of each turn (4 total). Fire | 2 | yes |
+| Freezing *new* | `freezing.tres` | −2 moves, the same numbers as Slow. Ice. Shatter looks for this one | 1 | yes |
+
+## Elements
+
+Every ability has an element: its damage type, which later synergies will read. Most elemental abilities apply no status, and the element alone says what kind of damage they deal. Fire, Ice, Lightning and Poison belong to the Mage so far. Bleed, Radiant and Nature are for the other classes. Weapon hits, healing and buffs have none.
+
+| Element | Abilities | Status | Chance |
+|---|---|---|---|
+| Fire | Fireball | Burning | 50% |
+| Ice | Ray of Frost, Frost Nova | Freezing | 100% |
+| Lightning | Zap, Lightning Lance | none | |
+| Poison | Poison Spray, Spit | Poison | as before |
+| Bleed | Savage Attack | Bleed | as before |
+| Radiant | Smite, Radiance | none | |
+| Nature | Pinning Shot, Gust of Wind | Rooted (Pinning Shot) | as before |
+
+Ensnaring Shot and the Slime's Bash keep a plain Slow, which has no element.
 
 "Harmful" is what Cleanse removes.
 
@@ -145,6 +164,7 @@ INT +3, armor 1, 4 moves, 14 HP.
 | Mass Healing *new* | Both | Cell | 0–4 | 2d4+3 (5–11) heal | Diamond 2, allies | | 1 |
 | Cleanse *new* | Bonus | Ally | 0–4 | none | | removes harmful | |
 | Saving Grace *new* | Bonus | Ally | 0–8, clear line | none | | Saving Grace | 2 |
+| Revive *new* | Action | Downed ally | 1–4 | 1d6+3 (4–9) heal | | removes harmful | 1 |
 
 "Ally" includes the Healer.
 
@@ -156,7 +176,8 @@ INT +3, armor 1, 4 moves, 14 HP.
 - **Radiance:** a burst of light over a diamond of cells. It can be aimed without a clear line, so it lands around corners and behind cover. Its burst still stops at walls.
 - **Mass Healing:** heals every ally within 2 steps of the aimed cell, one roll for all of them. Takes the whole turn. 1 use per dungeon.
 - **Cleanse:** removes every harmful status from one ally: Stun, Slow, Rooted, Poison, Bleed, Marked and Bane. Helpful ones like Bless and Shield stay.
-- **Saving Grace:** for the next 10 of their turns, any blow that would knock the ally out leaves them on 1 HP instead. Damage over time counts as a blow, so a Poisoned or Bleeding ally sits on 1 HP rather than dropping.
+- **Revive:** brings a downed ally back to their feet on the HP the roll gives, at least 1, and clears whatever harmful statuses were still on them. It targets a downed ally and only a downed one, so the button says "No downed ally in range" until someone falls. Offered at level 4, 1 use per dungeon. The AI never casts it, so an auto-playing party won't revive anyone.
+- **Saving Grace:** for the next 10 of their turns, the first blow that would knock the ally out leaves them on 1 HP instead, and the status ends there. Damage over time counts as a blow, so a poison or bleed tick can use the save up.
 
 ## Mage
 
@@ -165,21 +186,21 @@ INT +3, armor 0, 4 moves, 12 HP.
 | Ability | Cost | Target | Range | Roll | Area | Status | Uses |
 |---|---|---|---|---|---|---|---|
 | Zap | Action | Enemy | 1–8, clear line | 1d10+3 (4–13) | | | |
-| Fireball | Both | Cell | 1–8, clear line | 8d6+3 (11–51) | Square 1, enemies | | 1 |
-| Ray of Frost *new* | Action | Enemy | 1–8, clear line | 1d8+3 (4–11) | | Slow | |
+| Fireball | Both | Cell | 1–8, clear line | 8d6+3 (11–51) | Square 1, enemies | Burning, 50% | 1 |
+| Ray of Frost *new* | Action | Enemy | 1–8, clear line | 1d8+3 (4–11) | | Freezing | |
 | Poison Spray *new* | Action | Enemy | 1–3 | 1d6+3 (4–9) | | Poison | |
 | Hold Person *new* | Action | Enemy | 1–6, clear line | none | | Stun, 90% | 1 |
-| Frost Nova *new* | Action | Cell | self | 1d6+3 (4–9) | Diamond 2, enemies | Slow | 1 |
+| Frost Nova *new* | Action | Cell | self | 1d6+3 (4–9) | Diamond 2, enemies | Freezing | 1 |
 | Lightning Lance *new* | Action | Cell | 1–6, clear line | 1d8+3 (4–11) | Cross 2, enemies | | |
 | Gust of Wind *new* | Action | Enemy | 1–4, clear line | 1d8+3 (4–11) | | Push 5 | |
 | Misty Step *new* | Bonus | Cell | 1–8, no line needed | none | | Teleport | 3 |
 
 - **Zap:** the Mage's basic attack, swingy and long-ranged.
 - **Fireball:** the biggest hit in the game, over a 3×3 square. Takes the whole turn and has 1 use per dungeon. It only hurts enemies.
-- **Ray of Frost:** a ranged hit that Slows the target on its next turn.
+- **Ray of Frost:** a ranged hit that Freezes the target, which slows it on its next turn.
 - **Poison Spray:** a short-range hit that also Poisons, for 2 damage at the end of each of the target's next 3 turns. That's 6 more on top of the hit, past armor.
 - **Hold Person:** no damage, but a 90% chance the target loses its next turn. 1 use per dungeon.
-- **Frost Nova:** a ring of frost around the Mage, out to 2 steps. Hits and Slows every enemy in it. For when you're surrounded. 1 use per dungeon.
+- **Frost Nova:** a ring of frost around the Mage, out to 2 steps. Hits and Freezes every enemy in it. For when you're surrounded. 1 use per dungeon.
 - **Lightning Lance:** a bolt along both lines through the aimed cell, 2 cells each way. Hits enemies in corridors and rows.
 - **Gust of Wind:** a light hit that shoves the target 5 cells straight away from the Mage. If something stops it short, the target takes 1d6 more. Low damage, high utility: push enemies off the party or into a wall. Offered at level 2 or 4 like the others.
 - **Misty Step:** an endgame spell, offered only at level 4. Teleport to any empty cell within 8 steps, with no line needed. It's a bonus action, so the Mage can still cast. The AI never casts it.

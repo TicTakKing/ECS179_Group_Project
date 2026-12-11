@@ -1,0 +1,30 @@
+GLYPH:STATE FONT LICENCE 1.0
+Copyright 2026 R-EqualsMe Studios. All rights reserved except as granted below.
+
+This licence covers every GLYPH:STATE font file you downloaded, in every format: TTF, BMFont (.fnt + .png) and the
+Godot resources (.tres). It is the same for the paid family (Micro, Reliquary, Grimoire) and the free Micro edition.
+
+YOU MAY
+- Use the fonts in any number of projects, free or commercial: games, apps, tools, videos, streams, websites, print,
+  merchandise, logos and title cards.
+- Ship the font files inside a game or app you make (in its build, export, .pck or package), so the game can draw
+  text with them.
+- Change the fonts for your own project (add glyphs, recolour, resize, convert to another format).
+- Use them as an individual or as a team or studio. Contractors, clients and publishers may use them in the
+  projects you make with or for them.
+- Keep the font files in your project's source repository, public ones included (open-source games, game-jam
+  entries), as long as they are there for that project. Note in the repository that the fonts are not covered by
+  your project's own open-source licence.
+
+YOU MAY NOT
+- Share, sell, sublicense or give away the font files on their own, or as part of a font collection, asset pack,
+  UI kit, template, engine plugin or other product that lets other people reuse the fonts as fonts. This also
+  applies to changed or converted versions.
+- Present the fonts, or fonts made from them, as your own design.
+
+Credit is welcome but not required. If you want one: "Fonts: GLYPH:STATE by R-EqualsMe Studios".
+
+The fonts are provided as they are, without warranty of any kind. R-EqualsMe Studios is not liable for any claim or
+damage arising from their use.
+
+Questions: https://r-equalsme.itch.io

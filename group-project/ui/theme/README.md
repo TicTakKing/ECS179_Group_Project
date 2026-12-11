@@ -51,7 +51,7 @@ Still unused from the sheet: the 16x16 turn-status icons, the three hover-state 
 and the 32x32 dashed grid selector. They are in SPEC.
 
 The dialogue and pause sheets (`ui/assets/dialogue_sheet.png` and `ui/assets/pause_sheet.png`)
-live alongside `ui/assets/combat_sheet.png` and `ui/assets/fonts/simplified_gothic.otf`,
+live alongside `ui/assets/combat_sheet.png` and `ui/assets/fonts/glyphstate_micro.tres`,
 where vijit's screens (PR #33) also draw from. `game_theme.tres` points at those canonical
 `ui/assets/` paths and the duplicate copies previously under `common/assets/ui/` and
 `common/assets/fonts/` have been removed so the project holds one of each.
@@ -70,12 +70,19 @@ knowing before anyone "fixes" one set to match the other.
 
 ## Font
 
-CraftPix Simplified Gothic, `ui/assets/fonts/simplified_gothic.otf`, at a design size
-of 16. Antialiasing, hinting and subpixel positioning are all off and MSDF is off — each
-of them puts a pixel font between pixels — but none of that is set on the file: it comes
-from `importer_defaults/font_data_dynamic` in `project.godot`, so every font added later
-gets it without anyone remembering. The same applies to textures through
+GLYPH:STATE Micro by R-EqualsMe Studios, `ui/assets/fonts/glyphstate_micro.tres`, drawn at
+8px and used at a design size of 12 (1.5x), which is clean at the default 2x window and at 4x,
+and uneven at 1x and 3x. Antialiasing, hinting and subpixel positioning are
+all off and MSDF is off — each of them puts a pixel font between pixels. The `.tres` carries
+those settings inside it, so it needs no import step and the theme still loads on a checkout
+with no `.godot/` for the font. Fonts imported from a TTF get the same settings from
+`importer_defaults/font_data_dynamic` in `project.godot`, and textures from
 `importer_defaults/texture`.
+
+The font is under its own license (`ui/assets/fonts/GLYPH_STATE_LICENSE.txt`), not the
+project's: it ships in builds, but the font files may not be shared or resold on their own.
+Use only the font from the vendor's download. Their `glyph_state_micro_theme.tres` would replace
+this theme if set as the project theme.
 
 Fractional sizes are what break a pixel font; whole multiples are fine. Scale text by
 scaling the control, never by asking for an in-between size.

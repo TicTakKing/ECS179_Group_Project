@@ -11,9 +11,24 @@ var portrait: Texture2D
 ## Character visuals (ie. all animations) from character_definition.gd
 var visual: PackedScene
 var hp: int
+## The sheet's max HP, plus 2 per point of STR a feat has added, plus what endless level-ups added
 var max_hp: int:
 	get:
-		return stats.max_hp()
+		return stats.max_hp() + feat_bonus(CharacterStats.Stat.STRENGTH) * CharacterStats.HP_PER_STRENGTH + bonus_hp
+## STR, DEX and INT with this member's stat feats added, which is what rolls and initiative use
+var strength: int:
+	get:
+		return modifier(CharacterStats.Stat.STRENGTH)
+var dexterity: int:
+	get:
+		return modifier(CharacterStats.Stat.DEXTERITY)
+var intelligence: int:
+	get:
+		return modifier(CharacterStats.Stat.INTELLIGENCE)
+## The sheet's armor plus what DEX adds in endless mode
+var armor: int:
+	get:
+		return stats.armor + passive_armor()
 ## Grid steps per turn, from the archetype
 var move_range: int:
 	get:
@@ -30,6 +45,8 @@ var uses_left: Dictionary[AbilityData, int] = {}
 const UNLIMITED := -1
 var xp := 0
 var level := 1
+## Max HP gained from hit dice at level-ups (endless mode). Kept apart from the sheet, which the class shares
+var bonus_hp := 0
 ## Level-ups not yet spent on a pick. The level-up picker opens while any member has one
 var picks_owed := 0
 var learned_abilities: Array[AbilityData] = []
@@ -48,6 +65,47 @@ func _init(p_id: StringName = &"", p_name: String = "", p_stats: CharacterStats 
 
 func is_knocked_out() -> bool:
 	return hp <= 0
+
+
+## What a stat adds to this member's rolls: the class sheet's number plus every stat feat they took
+func modifier(stat: CharacterStats.Stat) -> int:
+	return stats.modifier(stat) + feat_bonus(stat)
+
+
+## Just the feats' share of modifier()
+func feat_bonus(stat: CharacterStats.Stat) -> int:
+	var total := 0
+	for feat in feats:
+		total += feat.stat_bonus(stat)
+	return total
+
+
+## The endless run's config, or null in story mode. Looks the GameManager autoload up by name at run time: naming
+## it in this script would make it a compile-time dependency, and a loop through party_manager.gd's HERO preload
+func _endless_config() -> EndlessConfig:
+	var manager: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("GameManager")
+	if manager == null or not manager.is_endless():
+		return null
+	return manager.endless.config
+
+
+## Endless mode: 1 armor for every armor_per_dexterity points of DEX, sheet and feats alike. 0 in story mode
+func passive_armor() -> int:
+	var config := _endless_config()
+	if config == null:
+		return 0
+	@warning_ignore("integer_division")
+	return dexterity / maxi(config.armor_per_dexterity, 1)
+
+
+## Endless mode: extra damage on every damaging ability, +1 per intelligence_per_damage points of INT.
+## Truncates toward zero, so only -3 INT or lower costs damage. 0 in story mode
+func damage_bonus() -> int:
+	var config := _endless_config()
+	if config == null:
+		return 0
+	@warning_ignore("integer_division")
+	return intelligence / maxi(config.intelligence_per_damage, 1)
 
 
 func apply_damage(amount: int) -> void:
@@ -107,6 +165,7 @@ func duplicate_data() -> PartyMemberData:
 	copy.uses_left.assign(uses_left)
 	copy.xp = xp
 	copy.level = level
+	copy.bonus_hp = bonus_hp
 	copy.picks_owed = picks_owed
 	copy.learned_abilities = learned_abilities.duplicate()
 	copy.learned_uses = learned_uses.duplicate()

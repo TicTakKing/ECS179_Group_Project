@@ -13,6 +13,7 @@ const JOIN_OVERLAY_LAYER := &"join_range"
 const AGGRO_OVERLAY_COLOR := Color(0.95, 0.72, 0.25, 0.26)
 const JOIN_OVERLAY_COLOR := Color(0.92, 0.34, 0.30, 0.32)
 
+
 @export var tiles: TileController
 @export var hero: ExplorationCharacter
 @export var placeholder_follower: ExplorationCharacter
@@ -48,6 +49,8 @@ var _intro_fight_started := false
 var _intro_assigned := false
 var _needs_enemy_variety := false
 var _boss: ExplorationCharacter
+## Endless floors' boss markers after the first, which stays in _boss
+var _extra_bosses: Array[ExplorationCharacter] = []
 var _exit_cell := Vector2i(-1, -1)
 var _loader: DungeonLoader
 var _input: InputController
@@ -85,6 +88,8 @@ func _ready() -> void:
 	_guidance.name = &"EncounterGuidance"
 	add_child(_guidance)
 	_dialogue = get_parent().get_node_or_null(^"../DialogueRunner")
+	if _dialogue != null and "encounter_placer" in _dialogue:
+		_dialogue.encounter_placer = _place_dialogue_fight
 	_loader = get_parent().get_node_or_null(^"DungeonLoader") as DungeonLoader
 	_input = get_parent().get_node_or_null(^"../InputController") as InputController
 	if _input != null:
@@ -408,6 +413,9 @@ func _install(data: DungeonData) -> void:
 			_encounters[cell] = _spawn_body(&"Encounter", cell, ExplorationCharacter.Art.MELEE_ENEMY)
 	if has_boss and _can_spawn(boss_cell):
 		_boss = _spawn_body(&"Boss", boss_cell, ExplorationCharacter.Art.MELEE_ENEMY)
+	for cell: Vector2i in data.extra_boss_cells:
+		if _can_spawn(cell):
+			_extra_bosses.append(_spawn_body(&"Boss", cell, ExplorationCharacter.Art.MELEE_ENEMY))
 	_install_hostiles(data.seed_value)
 	_check_tutorial_availability()
 
@@ -416,6 +424,8 @@ func _install(data: DungeonData) -> void:
 		blocked[cell] = true
 	if is_instance_valid(_boss):
 		blocked[_boss.cell] = true
+	for body in _extra_bosses:
+		blocked[body.cell] = true
 	if _exit_cell.x >= 0:
 		blocked[_exit_cell] = true
 	var parking := PathGrid.new(data.walkable_cells).steps_from([spawn], blocked)
@@ -526,6 +536,10 @@ func _clear_triggers() -> void:
 		_remove_body(body)
 	if is_instance_valid(_boss):
 		_remove_body(_boss)
+	for body in _extra_bosses:
+		if is_instance_valid(body):
+			_remove_body(body)
+	_extra_bosses.clear()
 	_npcs.clear()
 	_encounters.clear()
 	_hostiles.clear()
@@ -594,6 +608,9 @@ func _body_cell_at_pointer(screen: Vector2) -> Variant:
 func _exit_tree() -> void:
 	if is_instance_valid(_input) and _input.exploration_pointer_picker == _body_cell_at_pointer:
 		_input.exploration_pointer_picker = Callable()
+	if is_instance_valid(_dialogue) and "encounter_placer" in _dialogue \
+			and _dialogue.encounter_placer == _place_dialogue_fight:
+		_dialogue.encounter_placer = Callable()
 
 
 func _on_step_taken(unit: Node, cell: Vector2i) -> void:
@@ -649,6 +666,20 @@ func _start_grace_encounter() -> void:
 func _clear_grace() -> void:
 	_grace_group.clear()
 	_grace_steps_left = 0
+
+
+## Stands a fight picked in conversation where the NPC is, like any other encounter.
+## A talk with nobody on the grid (a debug key) keeps its arena payload.
+func _place_dialogue_fight(payload: Dictionary) -> Dictionary:
+	if not is_instance_valid(_talking_to):
+		return payload
+	var npc_id: StringName = _talking_to.get_meta(&"npc_id")
+	return _group_payload([{
+		"body": _talking_to,
+		"cell": _talking_to.cell,
+		"spec": EncounterData.new(npc_id, payload.get("enemies", []), false),
+		"is_boss": false,
+	}])
 
 
 func _start_encounter(group: Array) -> void:
@@ -853,15 +884,41 @@ func _install_hostiles(seed_value: int) -> void:
 	cells.assign(_encounters.keys())
 	for index in cells.size():
 		var cell := cells[index]
-		register_hostile(_encounters[cell], cell,
-			_next_regular_encounter(cells.size() - index), false)
+		var pack := _next_regular_encounter(cells.size() - index)
+		_stamp_enemy_level(pack)
+		register_hostile(_encounters[cell], cell, pack, false)
+	var bosses: Array[ExplorationCharacter] = []
 	if is_instance_valid(_boss):
-		var boss_spec := EncounterData.boss_stub()
-		var dungeon := GameManager.current_dungeon as DungeonData
-		if dungeon != null and not dungeon.boss_encounter.is_empty():
-			var authored: Dictionary = dungeon.boss_encounter
-			boss_spec = EncounterData.new(StringName(authored.get("id", &"boss")), authored.get("enemies", EncounterData.slime_default().enemies), true)
-		register_hostile(_boss, _boss.cell, boss_spec, true)
+		bosses.append(_boss)
+	bosses.append_array(_extra_bosses)
+	for body in bosses:
+		var boss_spec := _boss_spec()
+		_stamp_enemy_level(boss_spec)
+		register_hostile(body, body.cell, boss_spec, true)
+
+
+## A fresh spec for one boss marker: the floor's authored boss when it has one, else the story stub. Its entries are
+## copies, so stamping one marker's level never writes into another's or into the DungeonData
+func _boss_spec() -> EncounterData:
+	var dungeon := GameManager.current_dungeon as DungeonData
+	if dungeon != null and not dungeon.boss_encounter.is_empty():
+		var authored: Dictionary = dungeon.boss_encounter
+		var enemies: Array = authored.get("enemies", EncounterData.slime_default().enemies)
+		return EncounterData.new(StringName(authored.get("id", &"boss")), enemies.duplicate(true), true)
+	return EncounterData.boss_stub()
+
+
+
+## In endless mode, marks every enemy of a pack with the level its floor has reached. CombatManager teaches
+## them the abilities that level unlocks from their sheet's pool when the fight spawns them
+func _stamp_enemy_level(spec: EncounterData) -> void:
+	if not GameManager.is_endless():
+		return
+	var level: int = GameManager.endless.config.enemy_level(GameManager.endless_depth())
+	if level <= 1:
+		return
+	for enemy in spec.enemies:
+		enemy["level"] = level
 
 
 ## The pack the next marker on the floor carries, `remaining` counting it and the markers
@@ -873,7 +930,13 @@ func _next_regular_encounter(remaining: int) -> EncounterData:
 	if not _intro_fight_started and not _intro_assigned:
 		_intro_assigned = true
 		return EncounterData.slime_default()
-	var encounter := EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
+	var encounter: EncounterData
+	if GameManager.is_endless():
+		# Deeper floors add fighters to the pack, on top of the one the party's size picks
+		encounter = EncounterData.endless_regular(_encounter_rng, PartyManager.members.size(),
+				GameManager.endless_depth(), GameManager.endless.config)
+	else:
+		encounter = EncounterData.random_regular(_encounter_rng, PartyManager.members.size())
 	if not _needs_enemy_variety:
 		return encounter
 	for enemy in encounter.enemies:
@@ -953,7 +1016,10 @@ func _group_payload(group: Array) -> Dictionary:
 		return payload
 
 	var blocked: Array[Vector2i] = []
-	blocked.assign(_npcs.keys())
+	var fighting: Array = group.map(func(record: Dictionary) -> Variant: return record["body"])
+	for npc_cell: Vector2i in _npcs:
+		if not fighting.has(_npcs[npc_cell]):
+			blocked.append(npc_cell)
 	for hostile in _hostiles:
 		if not group.has(hostile):
 			blocked.append(hostile["cell"])
@@ -997,13 +1063,15 @@ func _place_fight(paths: PathGrid, blocked: Array[Vector2i], anchors: Array[Vect
 		taken.erase(hero_cell)
 		if spawns.has(null):
 			return []
-	var party_cells := _party_combat_cells(paths, taken)
-	if party_cells.size() != PartyManager.members.size():
-		return []
 	var enemy_side: Dictionary[Vector2i, bool] = {}
 	for cell in spawns:
 		if cell != null:
 			enemy_side[cell] = true
+	var threats: Array[Vector2i] = []
+	threats.assign(enemy_side.keys())
+	var party_cells := _party_combat_cells(paths, taken, threats)
+	if party_cells.size() != PartyManager.members.size():
+		return []
 	if not _settle_party(paths, party_cells, taken, enemy_side, not enemies_first):
 		return []
 	if not enemies_first:
@@ -1085,8 +1153,11 @@ func _nearest_free_cell(
 
 ## A cell for each party member, in `PartyManager` order, which is how the fight reads them.
 ## The line spreads out around the leader, whoever that is, since their step started the fight.
-## Shorter than the roster when a member has no exploration body.
-func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
+## Shorter than the roster when a member has no exploration body. `threats`, the enemies' cells,
+## keep followers from opening the fight between the leader and the enemies.
+func _party_combat_cells(
+	paths: PathGrid, blocked: Dictionary[Vector2i, bool], threats: Array[Vector2i] = [],
+) -> Array[Vector2i]:
 	var bodies: Array[ExplorationCharacter] = []
 	for member in PartyManager.members:
 		var body := _party_body(member.id)
@@ -1102,7 +1173,7 @@ func _party_combat_cells(paths: PathGrid, blocked: Dictionary[Vector2i, bool]) -
 	var other_cells: Array[Vector2i] = []
 	for body in others:
 		other_cells.append(body.cell)
-	var closed := PartyFollow.spread_cells(leader().cell, other_cells, paths, blocked)
+	var closed := PartyFollow.spread_cells(leader().cell, other_cells, paths, blocked, 2, 4, threats)
 	for index in bodies.size():
 		# spread_cells answers with the leader first, then the others as they were given
 		result[index] = closed[others.find(bodies[index]) + 1]
@@ -1135,7 +1206,10 @@ func _on_dialogue_finished(outcome: StringName) -> void:
 			label.text += " (Ally)"
 			label.add_theme_color_override(&"font_color", TurnOrderBar.ALLY_COLOR)
 		&"combat":
-			_pending_group = [body]
+			var npc_id : StringName = body.get_meta(&"npc_id")
+			var spec := EncounterData.character_stub(npc_id)
+			_start_encounter([{"body": body, "cell": _npcs.find_key(body), "spec": spec, "is_boss": false}])
+			#_pending_group = [body]
 
 
 ## Replace exploration sprites with the combat fighters on the same terrain.
@@ -1161,6 +1235,8 @@ func begin_in_place_combat() -> void:
 		body.hide()
 		tiles.model.remove_occupant(body)
 	for npc: ExplorationCharacter in _npcs.values():
+		if _pending_group.has(npc):
+			continue
 		if not tiles.model.has_occupant(npc):
 			tiles.model.move_occupant(npc, npc.cell)
 			_combat_bystanders.append(npc)
@@ -1341,8 +1417,15 @@ func _on_combat_ended(won: bool) -> void:
 			continue
 		if body == _boss:
 			_boss = null
+		if body == _boss:
+			_boss = null
+		elif _extra_bosses.has(body):
+			_extra_bosses.erase(body)
 		elif _npcs.get(body.cell) == body:
 			_npcs.erase(body.cell)
+			# A recruit beaten in endless mode stays beaten, rather than turning up on every floor for 75 XP
+			if GameManager.is_endless() and body.has_meta(&"npc_id"):
+				GameManager.endless.defeated[body.get_meta(&"npc_id")] = true
 		else:
 			_encounters.erase(body.cell)
 		unregister_hostile(body)

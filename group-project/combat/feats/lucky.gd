@@ -10,6 +10,6 @@ func on_turn_start(owner: Character, _fighters: Array[Character]) -> void:
 func modify_roll(ctx: AbilityContext) -> void:
 	if ctx.ability.effect == AbilityData.Effect.NONE or ctx.actor.feat_memory.has(id):
 		return
-	if ctx.roll.total < ctx.ability.average(ctx.actor.data.stats):
+	if ctx.roll.total < ctx.ability.average(ctx.actor.data):
 		ctx.actor.feat_memory[id] = true
 		ctx.bonus += 2

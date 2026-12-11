@@ -11,6 +11,9 @@
 ## 7) Floating number `scale`, `pivot_offset`, and float distance scale with `CameraRig.zoom`
 ##    (and fall back to orthogonal `Camera3D.size` when `camera_rig` is a bare `Camera3D`).
 ## 8) Zero `theme_override_*` properties are set anywhere.
+## 9) A status that lands floats its name over the fighter in its own colour, in the theme's
+##    outlined look; mid-ability it waits for the hit, shows once even when no HP moved, stacks
+##    above the number it lands with, and is dropped when combat ends.
 ##
 ## Run from the project root:
 ##     godot --headless --path . common/tests/hit_feedback_contract.tscn
@@ -225,6 +228,54 @@ func _check_spawn_vs_damage_and_heal() -> void:
 	if stunned_labels.size() == 1:
 		_expect(_rgb_approx(stunned_labels[0].self_modulate, UiDesign.ACCENT), "and it uses UiDesign.ACCENT")
 	_expect(is_equal_approx(Engine.time_scale, 1.0), "and a skipped turn triggers no hitstop")
+	feedback.clear_floating_labels()
+
+	# A status that lands floats its name over the fighter, in its own colour
+	var slow: StatusEffectData = preload("res://combat/status_effects/slow.tres")
+	hero.apply_status(slow)
+	var status_labels := feedback.floating_labels()
+	_expect(status_labels.size() == 1 and status_labels[0].text == slow.shown_name(),
+		"applying a status floats its name")
+	if status_labels.size() == 1:
+		_expect(_rgb_approx(status_labels[0].self_modulate, slow.popup_color()), "and it uses the status's colour")
+		_expect(status_labels[0].theme_type_variation == HitFeedback.STATUS_VARIATION,
+			"and it takes the theme's outlined look, set as a variation")
+		_expect(_has_no_label_overrides(status_labels[0]), "and has zero per-control overrides")
+	_expect(is_equal_approx(Engine.time_scale, 1.0), "and a status triggers no hitstop")
+	feedback.clear_floating_labels()
+
+	# Mid-ability it waits for the hit like a number does, and shows even when no HP moved
+	hero.ability_impact_hp_before = hero.data.hp
+	hero.apply_status(slow)
+	_expect(feedback.floating_labels().is_empty(), "a status landing mid-ability waits for the hit")
+	hero.ability_impact_hp_before = -1
+	hero.ability_impact_presented.emit(0, false)
+	_expect(feedback.floating_labels().size() == 1, "and shows once the impact is presented, though no HP moved")
+	hero.ability_impact_presented.emit(0, false)
+	_expect(feedback.floating_labels().size() == 1, "and only once")
+	feedback.clear_floating_labels()
+
+	# Landing with a number, it stacks above it rather than on top of it
+	hero.ability_impact_hp_before = hero.data.hp
+	hero.apply_status(slow)
+	hero.ability_impact_hp_before = -1
+	hero.ability_impact_presented.emit(3, false)
+	var stacked := feedback.floating_labels()
+	_expect(stacked.size() == 2, "a status landing with a heal shows beside its number (%d labels)" % stacked.size())
+	if stacked.size() == 2:
+		var number := stacked[0] if stacked[0].text.begins_with("+") else stacked[1]
+		var name_label := stacked[1] if number == stacked[0] else stacked[0]
+		_expect(number.text == "+3" and name_label.text == slow.shown_name(), "one is the number and one is the name")
+		_expect(name_label.position.y < number.position.y, "and the name sits above the number")
+	feedback.clear_floating_labels()
+
+	# A status still held when combat ends is dropped, not shown in the next fight
+	hero.ability_impact_hp_before = hero.data.hp
+	hero.apply_status(slow)
+	hero.ability_impact_hp_before = -1
+	EventBus.state_changed.emit(GameManager.State.EXPLORATION)
+	hero.ability_impact_presented.emit(0, false)
+	_expect(feedback.floating_labels().is_empty(), "a held status is dropped when combat ends")
 	feedback.clear_floating_labels()
 
 	# Wait past float_sec and confirm labels queue_free cleanly.

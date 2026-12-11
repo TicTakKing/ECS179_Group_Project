@@ -10,3 +10,4 @@ max_range = 5
 needs_clear_line = true
 dice_sides = 8
 stat = 3
+element = 6

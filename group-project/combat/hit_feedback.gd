@@ -3,6 +3,9 @@
 class_name HitFeedback
 extends Node
 
+## An HP change was shown on target. from_ability is false for one an ability didn't cause, like a poison tick
+signal hit_shown(target: Character, amount: int, is_heal: bool, lethal: bool, from_ability: bool)
+
 const DEFAULT_FLASH_SEC := 0.10
 const DEFAULT_HITSTOP_SEC := 0.06
 const DEFAULT_HITSTOP_TIME_SCALE := 0.05
@@ -15,6 +18,14 @@ const STRIKE_SETTLE_SEC := 0.08
 const DEFAULT_FLOAT_SEC := 0.65
 const DEFAULT_FLOAT_DISTANCE_PX := 22.0
 const DEFAULT_WORLD_OFFSET := Vector3(0.0, 1.0, 0.0)
+## Status names float longer than numbers: they're words to read, not a glance
+const DEFAULT_STATUS_FLOAT_SEC := 1.0
+## Gap between pop-ups that start together over one fighter, before zoom
+const STATUS_STACK_PX := 16.0
+## The theme's outlined floating-text look (ui/theme/game_theme.tres), so a light status
+## colour stays readable over a bright floor. A variation rather than an override: this
+## script is kept free of per-control theme calls
+const STATUS_VARIATION := &"WorldLabel"
 ## Floor at 0.5x so a 16px pixel-font label stays legible when CameraRig zooms out to 0.25x.
 const MIN_ZOOM_SCALE := 0.5
 const MAX_ZOOM_SCALE := CameraRig.ZOOM_MAX
@@ -36,6 +47,7 @@ const MAX_ZOOM_SCALE := CameraRig.ZOOM_MAX
 @export var hitstop_time_scale: float = DEFAULT_HITSTOP_TIME_SCALE
 @export var flash_sec: float = DEFAULT_FLASH_SEC
 @export var float_sec: float = DEFAULT_FLOAT_SEC
+@export var status_float_sec: float = DEFAULT_STATUS_FLOAT_SEC
 @export var float_distance_px: float = DEFAULT_FLOAT_DISTANCE_PX
 @export var world_offset: Vector3 = DEFAULT_WORLD_OFFSET
 ## Layer 0 draws above the 3D scene and below `UI` / `Menus` / `Transition` (layer 1).
@@ -45,6 +57,12 @@ var _canvas_layer: CanvasLayer = null
 var _bound_fighters: Node = null
 var _watched: Dictionary[Character, bool] = {}
 var _last_hp: Dictionary[Character, int] = {}
+## Statuses that landed while an ability was resolving, held until its hit is shown so the
+## name doesn't pop up during the dice roll or before the swing (the same rule as numbers)
+var _pending_statuses: Dictionary[Character, Array] = {}
+## Per fighter: the frame pop-ups last started over it (x) and how many did (y), so a number
+## and the statuses landing with it stack instead of printing on top of each other
+var _stack: Dictionary[Character, Vector2i] = {}
 var _flash_records: Dictionary = {}
 var _flash_gen: int = 0
 var _hitstop_gen: int = 0
@@ -178,7 +196,13 @@ func spawn_number(world_pos: Vector3, amount: int, is_heal: bool = false) -> Lab
 
 
 ## Spawns a floating `Label` at `world_pos` projected through `IsoMetrics.camera_to_screen`.
-func spawn_text(world_pos: Vector3, text: String, color: Color) -> Label:
+## `rise_px` starts it that much higher (before zoom) so labels that land together stack.
+## `duration` overrides `float_sec`. `variation` names a theme type variation for the label;
+## numbers leave it empty and take the plain Label look.
+func spawn_text(
+	world_pos: Vector3, text: String, color: Color,
+	rise_px: float = 0.0, duration: float = -1.0, variation: StringName = &"",
+) -> Label:
 	if not is_inside_tree():
 		return null
 	_ensure_layer()
@@ -187,12 +211,14 @@ func spawn_text(world_pos: Vector3, text: String, color: Color) -> Label:
 	label.self_modulate = color
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.theme_type_variation = variation
 	_canvas_layer.add_child(label)
 
+	var seconds := float_sec if duration <= 0.0 else duration
 	var zoom_scale := _resolve_zoom_scale()
 	var screen_pos := project_to_screen(world_pos)
 	var text_size := label.get_combined_minimum_size()
-	var start_pos := screen_pos - text_size * 0.5
+	var start_pos := screen_pos - text_size * 0.5 - Vector2(0.0, rise_px * zoom_scale)
 	label.size = text_size
 	label.pivot_offset = text_size * 0.5
 	label.scale = Vector2.ONE * zoom_scale
@@ -201,13 +227,23 @@ func spawn_text(world_pos: Vector3, text: String, color: Color) -> Label:
 	var tween := label.create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(
-		label, "position:y", start_pos.y - float_distance_px * zoom_scale, float_sec
+		label, "position:y", start_pos.y - float_distance_px * zoom_scale, seconds
 	).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tween.tween_property(
-		label, "self_modulate:a", 0.0, float_sec * 0.65
-	).set_delay(float_sec * 0.35).set_ease(Tween.EASE_IN)
+		label, "self_modulate:a", 0.0, seconds * 0.65
+	).set_delay(seconds * 0.35).set_ease(Tween.EASE_IN)
 	tween.chain().tween_callback(label.queue_free)
 	return label
+
+
+## Floats a status's name over `character` in the status's colour. `slot` stacks it that
+## many lines up, for when several pop-ups start over one fighter in the same frame
+func spawn_status(character: Character, effect: StatusEffectData, slot: int = 0) -> Label:
+	if character == null or not is_instance_valid(character) or effect == null:
+		return null
+	var world_pos: Vector3 = character.global_position if character.is_inside_tree() else character.position
+	return spawn_text(world_pos, effect.shown_name(), effect.popup_color(),
+		STATUS_STACK_PX * slot, status_float_sec, STATUS_VARIATION)
 
 
 ## Projects `world_pos + world_offset` into screen space, compensating for the iso clip stretch.
@@ -306,6 +342,8 @@ func _unbind_fighters() -> void:
 		_unwatch_character(character)
 	_watched.clear()
 	_last_hp.clear()
+	_pending_statuses.clear()
+	_stack.clear()
 
 
 func _on_fighter_child_entered(node: Node) -> void:
@@ -327,6 +365,9 @@ func _watch_character(node: Node) -> void:
 	var impact_cb := _on_ability_impact_presented.bind(character)
 	if not character.ability_impact_presented.is_connected(impact_cb):
 		character.ability_impact_presented.connect(impact_cb)
+	var status_cb := _on_character_status_applied.bind(character)
+	if not character.status_applied.is_connected(status_cb):
+		character.status_applied.connect(status_cb)
 	var exit_cb := _on_character_exiting.bind(character)
 	if not character.tree_exiting.is_connected(exit_cb):
 		character.tree_exiting.connect(exit_cb)
@@ -340,10 +381,15 @@ func _unwatch_character(character: Character) -> void:
 		var impact_cb := _on_ability_impact_presented.bind(character)
 		if character.ability_impact_presented.is_connected(impact_cb):
 			character.ability_impact_presented.disconnect(impact_cb)
+		var status_cb := _on_character_status_applied.bind(character)
+		if character.status_applied.is_connected(status_cb):
+			character.status_applied.disconnect(status_cb)
 		var exit_cb := _on_character_exiting.bind(character)
 		if character.tree_exiting.is_connected(exit_cb):
 			character.tree_exiting.disconnect(exit_cb)
 	_last_hp.erase(character)
+	_pending_statuses.erase(character)
+	_stack.erase(character)
 	_watched.erase(character)
 
 
@@ -357,20 +403,52 @@ func _on_character_hp_changed(current_hp: int, _max_hp: int, character: Characte
 	_last_hp[character] = current_hp
 	if character.ability_impact_hp_before < 0:
 		var lethal := prev_hp > 0 and current_hp <= 0
-		_play_hp_delta(character, current_hp - prev_hp, lethal)
+		_play_hp_delta(character, current_hp - prev_hp, lethal, false)
 		if lethal and GameManager.is_state(GameManager.State.COMBAT):
 			_shake_on_strike(true)
 
 
 func _on_ability_impact_presented(hp_delta: int, lethal: bool, character: Character) -> void:
-	_play_hp_delta(character, hp_delta, lethal)
+	_play_hp_delta(character, hp_delta, lethal, true)
 	if hp_delta < 0 and GameManager.is_state(GameManager.State.COMBAT):
 		_shake_on_strike(lethal)
+	_flush_statuses(character)
 
 
-func _play_hp_delta(character: Character, delta: int, lethal: bool) -> void:
+func _on_character_status_applied(effect: StatusEffectData, character: Character) -> void:
+	if not is_instance_valid(character) or character.is_queued_for_deletion():
+		return
+	# The same test `_on_character_hp_changed` makes: while the animator holds this fighter's
+	# HP for an ability's impact, hold the status too, and show both when the hit lands
+	if character.ability_impact_hp_before >= 0:
+		_pending_statuses.get_or_add(character, []).append(effect)
+		return
+	spawn_status(character, effect, _next_slot(character))
+
+
+## Shows the statuses held for `character`, stacked above the number that just went up
+func _flush_statuses(character: Character) -> void:
+	var held: Array = _pending_statuses.get(character, [])
+	_pending_statuses.erase(character)
+	for effect: StatusEffectData in held:
+		spawn_status(character, effect, _next_slot(character))
+
+
+## The next free line over `character` this frame. A new frame starts again from the bottom
+func _next_slot(character: Character) -> int:
+	var frame := Engine.get_process_frames()
+	var entry: Vector2i = _stack.get(character, Vector2i(-1, 0))
+	var slot := entry.y if entry.x == frame else 0
+	_stack[character] = Vector2i(frame, slot + 1)
+	return slot
+
+
+func _play_hp_delta(character: Character, delta: int, lethal: bool, from_ability: bool) -> void:
 	if delta != 0:
+		# The number takes the bottom line, so statuses that land with it stack above
+		_next_slot(character)
 		play_hit(character, absi(delta), delta > 0, lethal)
+		hit_shown.emit(character, absi(delta), delta > 0, lethal, from_ability)
 
 
 func _on_character_exiting(character: Character) -> void:
@@ -384,6 +462,8 @@ func _on_state_changed(new_state: int) -> void:
 		_reset_hitstop()
 		_restore_all_flashes()
 		clear_floating_labels()
+		_pending_statuses.clear()
+		_stack.clear()
 
 
 func _reset_hitstop() -> void:

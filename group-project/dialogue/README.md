@@ -9,16 +9,16 @@ A file is a set of sections. It starts at `"start"`.
 ```json
 {
   "start": [
-    {"say": "A line with no choices. Shows Continue."},
-    {"ask": "A line with choices", "choices": [
-      {"label": "Yes", "do": "recruit"},
-      {"label": "Tell me more", "goto": "more"},
-      {"label": "No", "do": "fight"}
-    ]}
+	{"say": "A line with no choices. Shows Continue."},
+	{"ask": "A line with choices", "choices": [
+	  {"label": "Yes", "do": "recruit"},
+	  {"label": "Tell me more", "goto": "more"},
+	  {"label": "No", "do": "fight"}
+	]}
   ],
   "more": [
-    {"say": "Another line.", "speaker": "Hero"},
-    {"goto": "start"}
+	{"say": "Another line.", "speaker": "Hero"},
+	{"goto": "start"}
   ]
 }
 ```

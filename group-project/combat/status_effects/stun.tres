@@ -6,4 +6,5 @@
 script = ExtResource("1_status")
 id = &"stun"
 display_name = "Stun"
+color = Color(1, 0.953, 0.361, 1)
 skip_turn = true

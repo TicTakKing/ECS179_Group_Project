@@ -25,6 +25,8 @@ signal move_started(unit: Node)
 signal step_taken(unit: Node, cell: Vector2i)
 ## A walk ran out of path, either by arriving or by being cut short.
 signal move_finished(unit: Node, cell: Vector2i)
+## A walk was refused, such as "No clear route", with the message shown over the cell
+signal notice_shown(cell: Vector2i, message: String)
 ## An idle ally made room by stepping into the mover's previous cell.
 signal ally_yielded(unit: Node)
 
@@ -336,6 +338,7 @@ func _show_notice(cell: Vector2i, message: String) -> void:
 	_notice_timer = create_tween()
 	_notice_timer.tween_interval(1.2)
 	_notice_timer.tween_callback(_route_notice.hide)
+	notice_shown.emit(cell, message)
 
 
 func _position_notice() -> void:

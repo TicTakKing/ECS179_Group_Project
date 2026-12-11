@@ -1,0 +1,189 @@
+{
+  "start": [
+    {
+      "ask": "Don't step any closer. Give me one good reason why I shouldn't burn you to a crisp.",
+      "choices": [
+        {
+          "label": "I can help you...",
+          "goto": "i can help you"
+        },
+        {
+          "label": "You can help me...",
+          "goto": "you can help me"
+        }
+      ]
+    }
+  ],
+  "you can help me": [
+    {
+      "ask": "You can help me. I'm looking for somebody.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "not gonna find them"
+        },
+        {
+          "label": "Back",
+          "goto": "start"
+        }
+      ]
+    }
+  ],
+  "i can help you": [
+    {
+      "ask": "I can help you.  Are you looking for someone?",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "not anymore"
+        },
+        {
+          "label": "Back",
+          "goto": "start"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "not anymore": [
+    {
+      "say": "Am I looking for someone? I was..."
+    },
+    {
+      "say": "She's gone now."
+    },
+    {
+      "say": " You can't help me."
+    },
+    {
+      "do": "fight"
+    }
+  ],
+  "not gonna find them": [
+    {
+      "say": "Well, I wouldn't count on finding them."
+    },
+    {
+      "goto": "after a while"
+    }
+  ],
+  "after a while": [
+    {
+      "ask": "Give it some time, and this place consumes you, like it does everyone else.",
+      "choices": [
+        {
+          "label": "I won't let...",
+          "goto": "i wont let it"
+        },
+        {
+          "label": "I haven't been...",
+          "goto": "hasnt been long"
+        }
+      ]
+    }
+  ],
+  "hasnt been long": [
+    {
+      "ask": "I haven't been here that long.  I still have time.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "that you might"
+        },
+        {
+          "label": "Back",
+          "goto": "after a while"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "i wont let it": [
+    {
+      "ask": "I won't let that happen to me.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "itll happen"
+        },
+        {
+          "label": "Back",
+          "goto": "after a while"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "itll happen": [
+    {
+      "say": "Oh, it'll happen in the end..."
+    },
+    {
+      "goto": "in the meantime"
+    }
+  ],
+  "that you might": [
+    {
+      "say": "Hm. Well, that you might..."
+    },
+    {
+      "goto": "in the meantime"
+    }
+  ],
+  "in the meantime": [
+    {
+      "say": "But in the meantime, I'll help you find who you're looking for."
+    },
+    {
+      "do": "recruit"
+    }
+  ],
+  "_editor": {
+    "positions": {
+      "start": [
+        0,
+        0
+      ],
+      "you can help me": [
+        20,
+        1060
+      ],
+      "i can help you": [
+        0,
+        540
+      ],
+      "not anymore": [
+        680,
+        20
+      ],
+      "not gonna find them": [
+        680,
+        620
+      ],
+      "after a while": [
+        680,
+        960
+      ],
+      "hasnt been long": [
+        700,
+        2000
+      ],
+      "i wont let it": [
+        700,
+        1500
+      ],
+      "itll happen": [
+        1380,
+        1000
+      ],
+      "that you might": [
+        1380,
+        1680
+      ],
+      "in the meantime": [
+        1960,
+        1280
+      ]
+    }
+  }
+}

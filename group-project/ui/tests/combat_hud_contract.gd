@@ -1056,6 +1056,8 @@ func _check_body_picking_with_nothing_armed(actor: Character, enemy: Character) 
 	actor.visuals.sprite._update_artwork()
 
 
+## A walkable, unoccupied cell next to `cell`, or null. Returns the cell itself rather than the direction, so the
+## caller can step further along the same axis.
 func _free_cell_beside(cell: Vector2i) -> Variant:
 	for offset: Vector2i in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
 		var candidate: Vector2i = cell + offset

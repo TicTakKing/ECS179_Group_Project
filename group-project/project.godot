@@ -21,6 +21,7 @@ EventBus="*res://common/scripts/autoloads/event_bus.gd"
 GameManager="*res://common/scripts/autoloads/game_manager.gd"
 PartyManager="*res://common/scripts/autoloads/party_manager.gd"
 AudioManager="*res://common/scripts/autoloads/audio_manager.gd"
+SfxDirector="*res://common/scripts/autoloads/sfx_director.gd"
 Pathfinder="*res://common/scripts/autoloads/pathfinder.gd"
 
 [display]
@@ -32,6 +33,10 @@ window/size/window_height_override=960
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/stretch/scale_mode="integer"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/dialogue_editor/plugin.cfg")
 
 [gui]
 

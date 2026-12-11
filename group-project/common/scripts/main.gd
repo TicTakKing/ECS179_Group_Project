@@ -146,6 +146,7 @@ func _on_world_grid_ready(grid: GridModel) -> void:
 	if _world_tiles != null and grid == _world_tiles.model:
 		_snap_world_camera()
 
+
 func _snap_world_camera() -> void:
 	if _world_rig == null or _world_tiles == null or _world_tiles.model == null:
 		return

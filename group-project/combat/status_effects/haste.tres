@@ -6,4 +6,5 @@
 script = ExtResource("1_status")
 id = &"haste"
 display_name = "Haste"
+color = Color(0.435, 0.89, 0.824, 1)
 move_delta = 2

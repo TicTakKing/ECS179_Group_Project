@@ -6,4 +6,4 @@
 script = ExtResource("1_feat")
 id = &"shatter"
 display_name = "Shatter"
-description = "Damage on a Slowed enemy stuns it and ends the Slow."
+description = "Damage on a Freezing enemy stuns it and ends the Freezing."

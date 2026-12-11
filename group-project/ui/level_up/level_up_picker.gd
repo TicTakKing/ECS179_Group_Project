@@ -115,7 +115,7 @@ func _build() -> void:
 		_heading.text = "%s reached level %d. Choose one" % [member.display_name, LevelUpDraft.pick_level(member)]
 		for offer in offers:
 			var card := Button.new()
-			card.text = _card_text(offer, member.stats)
+			card.text = _card_text(offer, member)
 			if offer.ability != null:
 				var lines := TooltipText.for_ability(offer.ability, null)
 				card.tooltip_text = "%s\n%s" % [lines.figures_text(), lines.description]
@@ -158,14 +158,14 @@ func _link_cards() -> void:
 
 ## Short enough for a card: the name, what it rolls and reaches, its status, then cost and uses
 ## The full tooltip figures go on the card's hover text
-func _card_text(offer: Unlockable, stats: CharacterStats) -> String:
+func _card_text(offer: Unlockable, stats) -> String:
 	if offer.ability == null:
 		return "%s\n%s" % [offer.feat.display_name, offer.feat.description]
 	var ability := offer.ability
 	var lines: PackedStringArray = [ability.display_name]
 	var reach: PackedStringArray = []
 	if ability.effect != AbilityData.Effect.NONE:
-		var modifier := stats.modifier(ability.stat)
+		var modifier: int = stats.modifier(ability.stat)
 		var low := maxi(0, ability.dice_count + modifier)
 		var high := maxi(0, ability.dice_count * ability.dice_sides + modifier)
 		reach.append("%d-%d %s" % [low, high, "heal" if ability.effect == AbilityData.Effect.HEAL else "dmg"])

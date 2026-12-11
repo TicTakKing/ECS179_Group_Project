@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://suqtsjd5q8kv"]
 
-[ext_resource type="Script" path="res://common/tests/camera_contract.gd" id="1_check"]
+[ext_resource type="Script" uid="uid://chqhim5063f32" path="res://common/tests/camera_contract.gd" id="1_check"]
 
-[node name="CameraContract" type="Node"]
+[node name="CameraContract" type="Node" unique_id=1350326653]
 script = ExtResource("1_check")

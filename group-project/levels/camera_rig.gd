@@ -442,6 +442,7 @@ func clear_follow() -> void:
 	follow_offset = Vector3.ZERO
 	_panning = false
 
+
 func follow_target() -> Node3D:
 	return _follow_target
 

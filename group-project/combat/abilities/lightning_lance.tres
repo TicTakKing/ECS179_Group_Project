@@ -13,3 +13,4 @@ dice_sides = 8
 stat = 3
 area_radius = 2
 area_shape = 2
+element = 3

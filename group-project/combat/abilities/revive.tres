@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://common/scripts/ability_data.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+id = &"revive"
+display_name = "Revive"
+target = 1
+effect = 1
+min_range = 1
+max_range = 4
+dice_sides = 6
+stat = 3
+revives = true

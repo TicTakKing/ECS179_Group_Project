@@ -1,20 +1,218 @@
 {
   "start": [
-    {"say": "Easy. Lower that sword, I'm not one of the things down here."},
-    {"ask": "I'll cover you from range. Ask the others nearby to join before you follow the gold trail to the first fight.", "choices": [
-      {"label": "Yeah, join me", "goto": "join"},
-      {"label": "Who are you?", "goto": "about"}
-    ]}
+    {
+      "ask": "Easy. Lower that sword and I might let you live.",
+      "choices": [
+        {
+          "label": "You first...",
+          "goto": "you first"
+        },
+        {
+          "label": "Who are you...",
+          "goto": "who are you"
+        }
+      ]
+    }
+  ],
+  "you first": [
+    {
+      "ask": "You first. Lower your bow, and we can join forces together.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "fight"
+        },
+        {
+          "label": "Back",
+          "goto": "start"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "who are you": [
+    {
+      "ask": "Who are you?  Why are you here?",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "about"
+        },
+        {
+          "label": "Back",
+          "goto": "start"
+        }
+      ],
+      "speaker": "Estragon"
+    }
   ],
   "about": [
-    {"say": "Name's Rook. Came down for the treasure, stayed because the stairs keep moving."},
-    {"ask": "So, am I in?", "choices": [
-      {"label": "Yeah, join me", "goto": "join"},
-      {"label": "I don't need you", "do": "fight"}
-    ]}
+    {
+      "ask": "Name's Rook. Came down for the treasure, stayed because the stairs keep moving. ",
+      "choices": [
+        {
+          "label": "I'm Estragon...",
+          "goto": "im estragon"
+        },
+        {
+          "label": "Sounds good...",
+          "goto": "sounds good"
+        }
+      ]
+    }
+  ],
+  "im estragon": [
+    {
+      "ask": "I'm Estragon.  I'm looking for someone.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "A lot of people"
+        },
+        {
+          "label": "Back",
+          "goto": "about"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "sounds good": [
+    {
+      "ask": "Sounds good to me.  Let's work together.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "fight"
+        },
+        {
+          "label": "Back",
+          "goto": "about"
+        }
+      ]
+    }
+  ],
+  "fight": [
+    {
+      "say": "Don't think I'm falling for that one again."
+    },
+    {
+      "do": "fight"
+    }
+  ],
+  "A lot of people": [
+    {
+      "ask": "A lot of people around here are looking for someone. And a lot of them will kill anyone in their way.  Would you do the same?",
+      "choices": [
+        {
+          "label": "Of course.",
+          "goto": "of course"
+        },
+        {
+          "label": "Of course not.",
+          "goto": "of course not"
+        }
+      ]
+    }
+  ],
+  "of course": [
+    {
+      "ask": "Of course.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "join"
+        },
+        {
+          "label": "Back",
+          "goto": "A lot of people"
+        }
+      ],
+      "speaker": "Estragon"
+    }
+  ],
+  "of course not": [
+    {
+      "ask": "Of course not.",
+      "choices": [
+        {
+          "label": "Select Response",
+          "goto": "Liar"
+        },
+        {
+          "label": "Back",
+          "goto": "A lot of people"
+        }
+      ],
+      "speaker": "Estragon"
+    }
   ],
   "join": [
-    {"say": "Good. Stay out of my line of fire."},
-    {"do": "recruit"}
-  ]
+    {
+      "say": "Good. Then we just might survive."
+    },
+    {
+      "do": "recruit"
+    }
+  ],
+  "Liar": [
+    {
+      "say": "Then you are a liar."
+    },
+    {
+      "goto": "fight"
+    }
+  ],
+  "_editor": {
+    "positions": {
+      "start": [
+        -640,
+        -320
+      ],
+      "you first": [
+        -620,
+        200
+      ],
+      "who are you": [
+        -620,
+        760
+      ],
+      "about": [
+        60,
+        -280
+      ],
+      "im estragon": [
+        60,
+        320
+      ],
+      "sounds good": [
+        80,
+        880
+      ],
+      "fight": [
+        1500,
+        -380
+      ],
+      "A lot of people": [
+        780,
+        -80
+      ],
+      "of course": [
+        780,
+        600
+      ],
+      "of course not": [
+        780,
+        1140
+      ],
+      "join": [
+        1560,
+        960
+      ],
+      "Liar": [
+        1420,
+        400
+      ]
+    }
+  }
 }

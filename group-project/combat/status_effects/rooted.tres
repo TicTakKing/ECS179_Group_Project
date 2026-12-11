@@ -6,4 +6,6 @@
 script = ExtResource("1_status")
 id = &"rooted"
 display_name = "Rooted"
+color = Color(0.69, 0.541, 0.353, 1)
 move_delta = -99
+element = 7
