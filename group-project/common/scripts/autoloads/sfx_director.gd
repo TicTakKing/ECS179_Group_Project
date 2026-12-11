@@ -31,7 +31,6 @@ const VOLUME_DB: Dictionary[StringName, float] = {
 	&"dice_land": -4.0,
 	&"dice_total": -4.0,
 	&"encounter": -4.0,
-	&"stairs": 4.0,
 	&"death_enemy": 2.0,
 	&"death_ally": 2.0,
 }
@@ -49,6 +48,8 @@ const JITTER: Dictionary[StringName, float] = {
 	&"ui_move": 0.04,
 }
 
+## A button with this meta set before it enters the tree makes no click, for tools like the sound board
+const SILENT_META := &"sfx_silent"
 ## The level-up fanfare waits for the XP coins to finish, as both arrive the moment a fight is won
 const LEVEL_UP_DELAY_SEC := 0.45
 ## Arrow keys and pad directions that move focus, so focus a script moves stays silent
@@ -131,10 +132,9 @@ func _on_node_added(node: Node) -> void:
 		var mover := node as UnitMover
 		mover.step_taken.connect(func(_unit: Node, _cell: Vector2i) -> void: play(&"step"))
 		mover.notice_shown.connect(func(_cell: Vector2i, _message: String) -> void: play(&"ui_error"))
-	elif node is BaseButton:
+	elif node is BaseButton and not node.has_meta(SILENT_META):
 		var button := node as BaseButton
 		button.pressed.connect(play.bind(&"ui_click"))
-		button.mouse_entered.connect(_on_button_hovered.bind(button))
 		button.focus_entered.connect(_on_button_focused)
 
 
@@ -182,11 +182,6 @@ func _on_dungeon_loaded(_data: Resource) -> void:
 	if _floor_loaded and GameManager.is_state(GameManager.State.EXPLORATION):
 		play(&"stairs")
 	_floor_loaded = true
-
-
-func _on_button_hovered(button: BaseButton) -> void:
-	if not button.disabled and button.is_visible_in_tree():
-		play(&"ui_move")
 
 
 func _on_button_focused() -> void:

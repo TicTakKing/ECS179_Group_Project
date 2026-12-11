@@ -13,7 +13,7 @@ set per sound in `SfxDirector.VOLUME_DB`, not baked into the files.
 | `swing.wav` | a melee attack starts its swing | `Weapons/Melee/sfx_wpn_sword1` |
 | `slash.wav` | a melee hit lands (Sword, Cleave, Whirlwind, Savage Attack) | `General Sounds/Simple Damage Sounds/sfx_damage_hit3` |
 | `bash.wav` | a blunt hit lands (Shield Bash, Charge, slime Bash) | `Weapons/Melee/sfx_wpn_punch4` |
-| `shoot.wav` | a bow attack is loosed | `Weapons/Single Shot Sounds/sfx_weapon_singleshot1` |
+| `shoot.wav` | a bow attack is loosed | `Weapons/Melee/sfx_wpn_sword2` (a high whoosh reads as an arrow; the gunshots don't) |
 | `arrow_hit.wav` | an arrow lands | `General Sounds/Impacts/sfx_sounds_impact7` |
 | `cast.wav` | a spell starts | `General Sounds/High Pitched Sounds/sfx_sounds_high2` |
 | `explosion.wav` | Fireball lands | `Explosions/Short/sfx_exp_short_hard4` |
@@ -35,11 +35,11 @@ set per sound in `SfxDirector.VOLUME_DB`, not baked into the files.
 | `encounter.wav` | a fight starts | `General Sounds/Alarms/Alarms/sfx_alarm_loop6` |
 | `xp.wav` | XP is shared out after a win | `General Sounds/Coins/sfx_coin_cluster3` |
 | `level_up.wav` | a party member levels up | `General Sounds/Fanfares/sfx_sounds_fanfare1` |
-| `stairs.wav` | the party goes down to a new floor | `Movement/Climbing Stairs/sfx_movement_stairs1loop` |
+| `stairs.wav` | the party goes down to a new floor | `Movement/Climbing Stairs/sfx_movement_stairs4a`, `6a`, `1a`, `1b` joined 0.12 s apart, +6 dB |
 | `dialogue.wav` | each dialogue line | `General Sounds/Simple Bleeps/sfx_sounds_Blip7` |
 | `pause_in.wav` / `pause_out.wav` | pausing / resuming | `General Sounds/Pause Sounds/sfx_sounds_pause4_in` / `_out` |
 | `ui_click.wav` | any button is pressed | `General Sounds/Menu Sounds/sfx_menu_select1` |
-| `ui_move.wav` | hovering a button, moving focus with keys or pad, dragging the effects slider | `General Sounds/Menu Sounds/sfx_menu_move2` |
+| `ui_move.wav` | moving focus with keys or pad, dragging the effects slider | `General Sounds/Menu Sounds/sfx_menu_move2` |
 | `ui_error.wav` | a walk is refused ("No clear route") | `General Sounds/Negative Sounds/sfx_sounds_error4` |
 
 ## Credits text
