@@ -21,18 +21,41 @@ const ABILITY_SOUNDS: Dictionary[StringName, Array] = {
 	&"hunters_mark": [&"shoot", &"debuff"],
 }
 
-## Level of each key against the rest, in dB. Anything heard many times a minute sits lower
+## Level of each key against the rest, in dB, set from each file's loudest 50 ms so the sounds match:
+## hits and spells land together, the start of a swing or cast sits just under its hit, a knockout
+## stands out, and anything heard many times a minute (steps, menus, dialogue) sits well below.
+## No boost passes +5 dB, since the files peak at -6 dBFS.
 const VOLUME_DB: Dictionary[StringName, float] = {
-	&"step": -12.0,
-	&"ui_move": -10.0,
-	&"ui_click": -6.0,
-	&"dialogue": -10.0,
+	&"swing": -2.5,
+	&"shoot": -3.0,
+	&"cast": -3.5,
+	&"slash": 1.5,
+	&"bash": 4.5,
+	&"arrow_hit": 4.0,
+	&"explosion": 0.5,
+	&"burst": 3.5,
+	&"zap": 4.5,
+	&"poison": 5.0,
+	&"debuff": 1.0,
+	&"heal": -0.5,
+	&"buff": -0.5,
+	&"death_enemy": 5.0,
+	&"death_ally": 5.0,
+	&"stunned": -4.0,
+	&"encounter": -0.5,
+	&"xp": -1.5,
+	&"level_up": 5.0,
+	&"stairs": 3.0,
+	&"pause_in": -2.0,
+	&"pause_out": -2.0,
 	&"turn": -6.0,
-	&"dice_land": -4.0,
+	&"dice_land": -1.0,
 	&"dice_total": -4.0,
-	&"encounter": -4.0,
-	&"death_enemy": 2.0,
-	&"death_ally": 2.0,
+	&"ui_click": -3.0,
+	&"ui_error": -4.0,
+	&"ui_move": -10.0,
+	&"dialogue": -10.0,
+	&"step": -12.0,
 }
 
 ## Keys whose pitch wanders a little on each play, so a repeated sound doesn't machine-gun
