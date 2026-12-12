@@ -36,8 +36,7 @@ is, and how to get to the rest.
   It exports the current `HEAD` commit, serves it at `http://127.0.0.1:8061/`, and opens
   Firefox. Staged and unstaged edits are left out.
   Press Ctrl+C to stop the server.
-- Published Web build: Coen King is handling the itch.io upload in issue #47. The project
-  needs itch.io's SharedArrayBuffer setting for the threaded build.
+- Published Web build: [Itch.io Build](https://tictakking.itch.io/dungeon-a-gogo)
 - Trailer: [Gameplay Trailer](https://youtu.be/uy1sLGnFh8A)
 - Press Kit: [Press Kit for Dungeon a Gogo](https://tictakking.github.io/ECS179_PressKit/)
 
