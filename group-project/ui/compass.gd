@@ -6,12 +6,18 @@ extends Node2D
 const NAMES: Array[String] = ["north", "east", "south", "west"]
 
 @export var animation_player : AnimationPlayer
+const RIGHT_MARGIN := 12.0
+
+
+@onready var _sprite: Sprite2D = $Sprite2D
 
 var _step := 0
 
 
 func _ready() -> void:
 	hide()
+	get_viewport().size_changed.connect(_pin_to_right_edge)
+	_pin_to_right_edge()
 	var rig := get_node_or_null(^"../../World/CameraRig") as CameraRig
 	if rig != null:
 		_step = rig.yaw_steps
@@ -20,6 +26,10 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	visible = GameManager.is_state(GameManager.State.COMBAT) or GameManager.is_state(GameManager.State.EXPLORATION)
+
+func _pin_to_right_edge() -> void:
+	var frame_width := _sprite.texture.get_width() / float(_sprite.hframes) * _sprite.scale.x
+	_sprite.position.x = get_viewport().get_visible_rect().size.x - RIGHT_MARGIN - frame_width / 2.0
 
 
 ## Follows the camera's own turns, so a press the camera ignores never moves the compass

@@ -488,7 +488,8 @@ script = ExtResource("1_0gryl")
 animation_player = NodePath("AnimationPlayer")
 
 [node name="Sprite2D" type="Sprite2D" parent="." unique_id=82482568]
-position = Vector2(580, 59)
+position = Vector2(592, 47)
+scale = Vector2(0.75, 0.75)
 texture = ExtResource("2_jb54i")
 hframes = 16
 
