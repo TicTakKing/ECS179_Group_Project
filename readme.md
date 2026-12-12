@@ -38,9 +38,8 @@ is, and how to get to the rest.
   Press Ctrl+C to stop the server.
 - Published Web build: Coen King is handling the itch.io upload in issue #47. The project
   needs itch.io's SharedArrayBuffer setting for the threaded build.
-- Trailer: outstanding. Trailer and press kit are Coen King's sub-role. The source video
-  file is what gets submitted to Trailers, with a streaming link alongside it if we have one.
-- Press Kit: outstanding, Coen King's, to be hosted on GitHub or CS web space.
+- Trailer: [Gameplay Trailer](https://youtu.be/uy1sLGnFh8A)
+- Press Kit: [Press Kit for Dungeon a Gogo](https://tictakking.github.io/ECS179_PressKit/)
 
 Still to confirm as posted in Gameplay Programming Project Groups: this repository, the
 initial plan, and the progress reports.
@@ -932,9 +931,246 @@ the part `44151c5` left pending.
 **GitHub:** `TicTakKing`
 
 ### Main Role
+
+Technical Producer
+
 ### Sub-Role
-### Contributions outside of roles.
-### Joint contributions.
+
+Press Kit and Trailer
+
+### Competency Claims
+
+#### Competency Claim: Versioning and Team Development (Mastery)
+
+##### Claim
+
+As the team's Producer I kept `main` and `dev` mergeable for six people working in the same files. I set up the branch structure at the start, merged each week's work into `dev`, and promoted `dev` to `main` only when it was playable.
+
+##### Technical Approach
+
+- **Branches from day one.** The first commit on the project is the folder structure ([`9c89054`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9c89054), PR [#1](https://github.com/TicTakKing/ECS179_Group_Project/pull/1)). Each person then worked on their own branch and opened pull requests into `dev`.
+- **Two-step promotion.** Work reached `main` only through `dev`: [#19](https://github.com/TicTakKing/ECS179_Group_Project/pull/19), [#31](https://github.com/TicTakKing/ECS179_Group_Project/pull/31), [#44](https://github.com/TicTakKing/ECS179_Group_Project/pull/44) and [#205](https://github.com/TicTakKing/ECS179_Group_Project/pull/205), "Updating main with playable build".
+- **Merge conflicts resolved with the reason written down.** When the grid system met the combat rules, the merge commit lists each conflicted file and what was kept and why ([`1218afc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1218afc)). The same goes for [`7225006`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7225006), which kept `dev`'s `world.tscn` because Macie's copy was an editor re-save.
+- **Stacked and combined branches.** Before #221, #223 and #224 landed alongside #225, I merged them into `Coco` together ([`ffc6035`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ffc6035), [`45369f7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/45369f7), [`e032841`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e032841), [`7374f5d`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7374f5d)) and ran every suite on the result before merging. The [#221 comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158) reports that run.
+
+##### Development and Iteration
+
+I merged 67 pull requests and branch merges (`git log --merges --author="Coen King"`), from the first scene-tree merge on Oct 28 to the Dec 11 stalemate fix ([#240](https://github.com/TicTakKing/ECS179_Group_Project/pull/240)). When a branch predated work that was already in `dev`, I asked its author to bring it up to date before I merged, as with Logan's combat view ([#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266)). Throughout the project, we never had a stability issue with `main`.
+
+##### Testing and Evaluation
+
+I ran the suites and contracts before merging, and the review comments say so ([#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266): "All 26 tests pass after resolving the conflicts"; [#95](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7450606927): "All 34 headless runs pass"). Because of our testing, a failing build was never pushed to `main`.
+
+##### Your Contribution
+
+From the start of the project, I determined the structure of our team's GitHub repository. I maintained team meetings and kept notes of them in the [meetings folder](https://drive.google.com/drive/folders/1R-49tIK7xJ-RCD4fi87c4qfV0qyr7C7t?usp=drive_link), and I maintained stable `dev` and `main` branches. For each PR that came in, I merged it into my own test branches and ran the test suite. If it worked I signed off, and if not, I sent a comment with the changes necessary. I maintained design documents, namely the [combat description](https://docs.google.com/document/d/1OQqv1fAhPPZ0U1JSsOZHyGeon7BMGX1PKFctezd-6aw/edit?usp=sharing). I attended office hours at the start of the quarter to ensure that my team maintained encapsulation in both our file structure and scene tree.
+
+##### Supporting Evidence
+
+- Repository structure and promotion to `main`: [`9c89054`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9c89054), PRs [#19](https://github.com/TicTakKing/ECS179_Group_Project/pull/19), [#31](https://github.com/TicTakKing/ECS179_Group_Project/pull/31), [#44](https://github.com/TicTakKing/ECS179_Group_Project/pull/44) and [#205](https://github.com/TicTakKing/ECS179_Group_Project/pull/205).
+- Conflict resolutions written into merge messages: [`1218afc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1218afc), [`7225006`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7225006), [`7374f5d`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7374f5d).
+- Test merges before signing off: [`ffc6035`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ffc6035), [`45369f7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/45369f7), [`e032841`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e032841), [`7374f5d`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7374f5d), and the [#221 test report](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158).
+- Sign-offs: [#207](https://github.com/TicTakKing/ECS179_Group_Project/pull/207) (approved) and [#95](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7453963330) ("Looks good!").
+- Changes requested: [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33) (a review and an inline comment on the pause menu, with a screenshot), [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266) (which also gave the merge order and the conflicting files against #48 and #59), [#95](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7450606927) (lighting too bright) and [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223).
+- Team notes and design documents: the [meetings folder](https://drive.google.com/drive/folders/1R-49tIK7xJ-RCD4fi87c4qfV0qyr7C7t?usp=drive_link) and the [combat description](https://docs.google.com/document/d/1OQqv1fAhPPZ0U1JSsOZHyGeon7BMGX1PKFctezd-6aw/edit?usp=sharing).
+
+---
+
+#### Competency Claim: Code Standards and Review (Mastery)
+
+##### Claim
+
+As technical producer I reviewed every kind of change that came to me (art, lighting, UI, AI and camera) by running it, and I reported what I found as specific, reproducible problems. I also held my own code to the standard I asked of others: one shared interface document, and a contract test for each rule.
+
+##### Technical Approach
+
+- **Review by running the branch.** On [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266) I tested the merged result and listed seven numbered bugs with steps (for example, "Press F1 while the Hero is walking: cursor, confirm and zoom stay dead for the whole fight"), the docs that were out of date, and the exact files that would conflict.
+- **Separating "block" from "note".** On [#95](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7450606927) I flagged that the lighting change was bigger than its description (ambient 0.18 to 0.4, filmic tonemap, fog) and asked for a team look first. That review also turned up the billboard shadow bug ([#101](https://github.com/TicTakKing/ECS179_Group_Project/issues/101)). A [second comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7453963330) approved the PR and filed the sprite-flash bug it exposed as its own issue ([#112](https://github.com/TicTakKing/ECS179_Group_Project/issues/112)) so it wouldn't block the merge.
+- **Design review, not only bug review.** On [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) I answered the author's open design questions, and on [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223) I explained that a changed day/night start was intentional, so the test should follow the design rather than the other way round.
+- **Shared standards.** [`SHARED_INTERFACES.md`](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/common/scripts/SHARED_INTERFACES.md) was the single place each person's public API was written down. My grid commit updated it in the same change as the code ([`9d81099`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9d81099)).
+
+##### Development and Iteration
+
+Reviews went both ways. Dominic reviewed my large camera PR [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225) three times and found three contracts that passed on `dev` but failed on my branch, and I updated the code and tests on the same branch before it merged. He reviewed Endless mode ([#234](https://github.com/TicTakKing/ECS179_Group_Project/pull/234)) twice, finding a code bug, a stale test and a merge conflict with the settings menu. Ultimately our changes reached parity and some failing tests were updated to match the changes.
+
+##### Testing and Evaluation
+
+My own PRs ship with tests: tests for new features ([`f8fa4ff`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8fa4ff)), the XP and feat flows ([`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522)), and a 764-line expansion of `test_flow_runner.gd` ([`86c72f8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/86c72f8)). The feat and ability READMEs and the [EDITOR_GUIDE](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/EDITOR_GUIDE.md) ([`3e450b7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3e450b7)) exist so a teammate can add a feat without asking me.
+
+##### Your Contribution
+
+For each PR, I created a test branch, ran the full test suite, read through the commits, and made comparisons across PRs to ensure there were as few merge conflicts as possible. Since we were using AI for many of the feature implementations, I made sure that each change matched the design of our game, determining what changes actually had to happen. Additionally, I pair programmed and reviewed with Macie to ensure that CharacterVisuals functioned exactly as intended.
+
+The review reports on #63, #95 and #221 were drafted with Claude, which ran the test suites and analyzed the results. I chose what to post and what blocked a merge.
+
+##### Supporting Evidence
+
+- Reviews I gave: [#33](https://github.com/TicTakKing/ECS179_Group_Project/pull/33), [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48), [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266), [#95 (change request)](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7450606927), [#95 (approval)](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7453963330), [#207 (approval)](https://github.com/TicTakKing/ECS179_Group_Project/pull/207), [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223).
+- Reviews I received: [#218](https://github.com/TicTakKing/ECS179_Group_Project/pull/218), [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225), [#234](https://github.com/TicTakKing/ECS179_Group_Project/pull/234).
+- Test branch, full suite and comparison across PRs: the test merges and [#221 test report](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158) listed under Versioning, and [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266)'s conflict list.
+- Changes checked against the design: [#223](https://github.com/TicTakKing/ECS179_Group_Project/pull/223) (the test follows the intended night start, not the reverse), [#48](https://github.com/TicTakKing/ECS179_Group_Project/pull/48) (answering the author's design questions) and [#95](https://github.com/TicTakKing/ECS179_Group_Project/pull/95) (asking for a team look at the lighting before merging).
+- Work with Macie on CharacterVisuals: [`7225006`](https://github.com/TicTakKing/ECS179_Group_Project/commit/7225006) (her visuals from #102 merged into `Coco`), [#109](https://github.com/TicTakKing/ECS179_Group_Project/pull/109) ("Character Visuals from #102 merged onto dev with fixes"), [`4c747b2`](https://github.com/TicTakKing/ECS179_Group_Project/commit/4c747b2) (import fixes for hero spritesheets), [`8afa07c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/8afa07c) ("Merge origin/Macie into Coco, PR215, for slight edits"), [`42d3729`](https://github.com/TicTakKing/ECS179_Group_Project/commit/42d3729) (boss animations integrated), [`feb38f9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/feb38f9) (a change to `character_visuals.gd`), and my merges of [#204](https://github.com/TicTakKing/ECS179_Group_Project/pull/204) and [#215](https://github.com/TicTakKing/ECS179_Group_Project/pull/215).
+
+---
+
+#### Competency Claim: System Interrelations (Mastery)
+
+##### Claim
+
+I designed the grid that three other systems stand on, and later built a chain of systems where each one changes the others' results on purpose: XP leads to level-ups, level-ups offer abilities and feats, feats react to status effects, and statuses depend on an ability's element.
+
+##### Technical Approach
+
+- **One source of truth for the map.** `GridModel` holds each cell's terrain and who occupies it, so rendering, pathfinding, input and combat stop keeping their own copies ([`9d81099`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9d81099), [`grid_model.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/levels/grid/grid_model.gd)). Dungeon generation reaches it through one hand-off, `GridModel.from_dungeon_data()`, called from `TileController` when `EventBus.dungeon_loaded` fires. Combat's area-of-effect checks and the lighting and wall-occlusion code read the same model.
+- **One pathfinder, not two.** Pathfinder once kept its own A* beside Dominic's `PathGrid`. I routed it through `PathGrid`, so combat, AI and exploration share one algorithm and the interface stayed the same ([`e07e5d8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e07e5d8), [`a101380`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a101380)).
+- **Node tree and encapsulation up front.** The scene tree was in place before anyone's feature work: [`9c89054`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9c89054), [`5473283`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5473283), [`eb26e23`](https://github.com/TicTakKing/ECS179_Group_Project/commit/eb26e23), [`bc82ac9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/bc82ac9) (PRs [#1](https://github.com/TicTakKing/ECS179_Group_Project/pull/1), [#5](https://github.com/TicTakKing/ECS179_Group_Project/pull/5), [#6](https://github.com/TicTakKing/ECS179_Group_Project/pull/6)). Each part talks to the others through `EventBus` signals and the documented interfaces.
+- **XP, abilities, feats, statuses.**
+  - Winning a fight shares XP between the party; levels 2, 3 and 4 need 25, 65 and 130 XP ([`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522), [abilities README](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/abilities/README.md)).
+  - Each level-up offers three cards from the class's pool. Levels 2 and 4 offer abilities, and level 3 offers feats ([feats README](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/feats/README.md)).
+  - Abilities carry statuses, and a status only applies if its element matches the ability's ([`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c), [`17de8bc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/17de8bc)).
+  - Feats hook into that pipeline in a fixed order: roll, damage, status, `after_hit`, `on_hit_taken`, `on_knockout`. So Shatter fires on a Freezing enemy, Contagion spreads Poison on a knockout, Stunner raises the Stun chance through `modify_status_chance`, and Opportunist punishes any status. Taking Ray of Frost makes Shatter likelier to be offered ([`6f104b6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6f104b6)).
+  - Damage that bypasses an ability (poison ticks, a feat's own splash) runs no hooks, so feats can't trigger each other in a loop.
+
+##### Development and Iteration
+
+The grid changed twice after the first version: the stand-alone sandbox and overlay were removed until the combat UI needed them ([`88663b0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/88663b0)), and the duplicate A* was folded away ([`e07e5d8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e07e5d8)). The abilities were extended in a second batch ([`ecbdd2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ecbdd2e): Ace, Scavenger, Stunner, Bleed, Saving Grace), then tuned ([`26a45d9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/26a45d9), [`5a1f6b5`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5a1f6b5)). Endless mode reused the whole chain: enemies take the same level-up pools, limited to the three +1 stat feats so the AI never has to value a hidden bonus ([`f46601b`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f46601b), [`dbeb349`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dbeb349)).
+
+##### Testing and Evaluation
+
+[`grid_contract`](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/common/tests/grid_contract.gd) (46 headless checks when it landed) covers terrain, occupants, area queries and the dungeon hand-off. The XP, level-up, feat and status behavior is covered in `test_flow_runner.gd` ([`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522) +87 lines, [`ecbdd2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ecbdd2e) +218, [`86c72f8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/86c72f8) +764).
+
+##### Your Contribution
+
+Out of all the competencies, this was the one I'm most proud of. Our team created a top-down 2D dungeon crawler, but did so using 3D rendering. For this to work, we needed a shared model of where everything is on the map. Logan's `IsoMetrics` turns a cell into a position in 3D space, and the grid is the cell-space model built on top of it. The grid system connects across the InputController, dungeon generation, combat, rendering, and underpins enemy AI. Creating this allowed our game to start intertwining all of these systems. Additionally, after playtesting, I noticed that our game was lacking in incentive for combat, so I created the interrelating systems of Abilities, Feats, and Status effects. I designed a [number of abilities](https://docs.google.com/document/d/18B8FTPFc1VSnlcMmOnr2n7aFIkyN9VBWUjEbj7xpFwU/edit?usp=drive_link), and balanced even more.
+
+AI Disclosure for GridModel: When creating the GridModel, it was my first time ever using Claude Code, and I found that it could do almost all the work. This somewhat terrified me and I developed a strategy of creating design documents and having it develop guides instead of writing directly into the project. Most of the grid system was conceptualized by me, but the code structure was mostly Claude.
+
+##### Supporting Evidence
+
+- The grid connects across the systems named above:
+  - Input: `CellCursor.bind_input()` turns `InputController`'s raw cell intents into `EventBus.cell_clicked` ([`cell_cursor.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/levels/grid/cell_cursor.gd)).
+  - Dungeon generation: `TileController` builds the grid with `GridModel.from_dungeon_data()` when `EventBus.dungeon_loaded` fires, and `SHARED_INTERFACES.md` lists it as "Alex procgen: `DungeonData` → `load_dungeon` → `TileController` rebuilds the grid".
+  - Combat: `Pathfinder` (over the grid) serves `MoveCommand`, and `cells_in_area()` and `occupants_in()` ([`grid_model.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/levels/grid/grid_model.gd)) resolve area abilities.
+  - Rendering: `GridRenderer` draws the model, and `build_occluder_image()` feeds wall occlusion.
+  - Enemy AI: [`a101380`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a101380) makes the enemy walk real `Pathfinder` routes.
+- Grid: [`9d81099`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9d81099), [`e07e5d8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e07e5d8), [`a101380`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a101380), [`1218afc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1218afc). Node tree: [`9c89054`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9c89054), [`bc82ac9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/bc82ac9).
+- Abilities, feats and statuses: 27 of the 37 ability files were first added in my commits; the rest are Dominic's and Vijit's. The ability and status effect data classes began as Dominic's (`08aaa7b`) and Vijit's (`2fc5e34`) stubs. I added the status resources, the feats, the XP flow and elements: [`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c), [`6f104b6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6f104b6), [`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522), [`ecbdd2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ecbdd2e), [`17de8bc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/17de8bc).
+- Balancing: [`3e450b7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3e450b7) (Hold Person, Shield Bash), [`26a45d9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/26a45d9) (Scavenger), [`5a1f6b5`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5a1f6b5) (Saving Grace), and the READMEs that record the numbers.
+- [Abilities design document](https://docs.google.com/document/d/18B8FTPFc1VSnlcMmOnr2n7aFIkyN9VBWUjEbj7xpFwU/edit?usp=drive_link).
+
+---
+
+#### Competency Claim: Debugging and Testing (Mastery)
+
+##### Claim
+
+I found bugs by playing and by running the whole suite on every merge, and I reported them with enough detail for someone else to reproduce and fix them. I also fixed the ones in my own systems and wrote tests that fail on the old behavior.
+
+##### Technical Approach
+
+- **Bugs found by testing the merged result, filed with steps.** [#101](https://github.com/TicTakKing/ECS179_Group_Project/issues/101) (billboard shadows offset from the sprites), [#112](https://github.com/TicTakKing/ECS179_Group_Project/issues/112) (a one-frame sprite flash when a fighter stops), [#180](https://github.com/TicTakKing/ECS179_Group_Project/issues/180) (spending all movement ends the turn with an action left), [#203](https://github.com/TicTakKing/ECS179_Group_Project/issues/203) (sprites face the wrong way after camera rotation) and [#181](https://github.com/TicTakKing/ECS179_Group_Project/issues/181) (up-facing idle loops three times too fast). #180 was fixed by Dominic in [#179](https://github.com/TicTakKing/ECS179_Group_Project/pull/179) with a contract test, and I fixed #203 myself in [`feb38f9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/feb38f9).
+- **Cross-branch failures traced to a cause.** On [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266) I listed seven bugs with steps, including one that came from a PR already in `dev`. On [#95](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7450606927) the review found that a "no re-deal" comment in the code was false, since `UnitMover._face()` restarted the animation on every step, and gave the walk-cycle frames as proof.
+- **Flaky tests, not just failing ones.** Running `world_entities_contract` nine times on `dev`, and on `dev` merged with #221, #223 and #224, showed it failing 1 run in 9 only with the PRs applied. The cause was that per-turn joins pulled the idle hostile into a fight before the test's assertion. I fixed the fixture ([`05f82eb`](https://github.com/TicTakKing/ECS179_Group_Project/commit/05f82eb); [#221 comment](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158)).
+- **My own fixes.** Combat opening in the debug world ([`22aa360`](https://github.com/TicTakKing/ECS179_Group_Project/commit/22aa360)), NPCs stuck in hallways ([`b3c0f94`](https://github.com/TicTakKing/ECS179_Group_Project/commit/b3c0f94)), a wall-occlusion bug ([`747a429`](https://github.com/TicTakKing/ECS179_Group_Project/commit/747a429)), death animations that didn't follow the camera ([`1ca7a0d`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1ca7a0d)), and a startup error ([`ee9e91d`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ee9e91d)).
+
+##### Development and Iteration
+
+As an example ([`747a429`](https://github.com/TicTakKing/ECS179_Group_Project/commit/747a429)), I fixed a bug that caused character sprites to render partly invisible when standing next to walls with torches. Additionally, there was a bug causing sprites to exist on top of walls in combat mode, and as a fix, I developed a shader which occluded the sprites, but highlighted them behind the wall as well ([`5121c07`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5121c07)).
+
+##### Testing and Evaluation
+
+New features ship with tests ([`f8fa4ff`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f8fa4ff), [`86c72f8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/86c72f8), and [`3097185`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3097185) for the dialogue editor), and [`group-project/tests/TESTING.md`](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/tests/TESTING.md) says how to run them. The reports on #63, #95 and #221 were drafted with Claude running the suites; the runs are real, and I decided what to post.
+
+##### Your Contribution
+
+I developed a process for reviewing PRs. I began by creating temporary branches for each PR, testing them together, and regression testing for anything that broke intermittently. I used Claude to run test suites and analyze the results that came back, then delved into the code to locate any issues. Additionally, I spent hours rigorously playtesting to find issues. There was one problem that came up during the playtest. A player somehow managed to find their way into our debug test arena. I spent a long time searching for how it happened, eventually discovering that our combat start had a fallback when no space existed in the dungeon, placing the characters in the combat scene instead.
+
+##### Supporting Evidence
+
+- The debug-arena fix: [`22aa360`](https://github.com/TicTakKing/ECS179_Group_Project/commit/22aa360). It tries to place a fight on the dungeon floor in two orders, falls back to the arena only if both fail (`_place_fight` in [`world_entities.gd`](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/levels/world_entities.gd)), and adds 85 lines to `world_entities_contract` so the case stays tested. [`212461c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/212461c) ("dialog combat now starts in dungeon") closes the same hole for conversations that turn into fights.
+- The occlusion fixes: [`747a429`](https://github.com/TicTakKing/ECS179_Group_Project/commit/747a429) corrects the occlusion anchor's pixel-to-world conversion in `exploration_character.gd`, and [`5121c07`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5121c07) adds the silhouette shader (`wall_occlusion.gd`, `wall_occlusion.gdshaderinc`, `combat_sprite.gdshader`) with tests in `combat_hud_contract` and `world_entities_contract`.
+- Temporary branches and regression testing: the [#221 test report](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158) (one failure in nine runs, and a second flaky failure it flagged separately) and [`05f82eb`](https://github.com/TicTakKing/ECS179_Group_Project/commit/05f82eb).
+- Merge-time bug reports: [#63](https://github.com/TicTakKing/ECS179_Group_Project/pull/63#issuecomment-7434264266), [#95](https://github.com/TicTakKing/ECS179_Group_Project/pull/95#issuecomment-7450606927), [#221](https://github.com/TicTakKing/ECS179_Group_Project/pull/221#issuecomment-7539252158).
+- Issues from playtesting: [#101](https://github.com/TicTakKing/ECS179_Group_Project/issues/101), [#112](https://github.com/TicTakKing/ECS179_Group_Project/issues/112), [#180](https://github.com/TicTakKing/ECS179_Group_Project/issues/180), [#181](https://github.com/TicTakKing/ECS179_Group_Project/issues/181), [#203](https://github.com/TicTakKing/ECS179_Group_Project/issues/203).
+- Other fixes: [`b3c0f94`](https://github.com/TicTakKing/ECS179_Group_Project/commit/b3c0f94), [`1ca7a0d`](https://github.com/TicTakKing/ECS179_Group_Project/commit/1ca7a0d), [`ee9e91d`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ee9e91d).
+
+---
+
+#### Competency Claim: Evaluation and Iteration (Mastery)
+
+##### Claim
+
+During the playtest session, I spoke with some players about their experience: what they enjoyed and what they would change. Some told me that the technical aspects were interesting, but the gameplay wasn't there. I realized this was a serious design problem. I began brainstorming ways to incentivize combat. I fixed issues that detracted from gameplay. I created an intertwined system of leveling and gaining abilities, and developed an entirely new game mode. Afterwards, I had my family playtest the game. They loved the gameplay, but noticed that the tutorial and descriptions were difficult to read. So I went back and changed the font to something more legible. For this reason, I believe I deserve Mastery in Evaluation and Iteration.
+
+##### Technical Approach
+
+- **Playtest, then change.** Playtesters were annoyed that the hero was deselected after every combat and dialogue. I made the hero selected by default, removed the tutorial's "select the hero" step, let the player select and move a follower, and fixed followers sticking in 1-wide hallways ([#218](https://github.com/TicTakKing/ECS179_Group_Project/pull/218), [`c5d55f2`](https://github.com/TicTakKing/ECS179_Group_Project/commit/c5d55f2), [`b3c0f94`](https://github.com/TicTakKing/ECS179_Group_Project/commit/b3c0f94)). Camera and click feedback went into [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225): clicking a character's head picks it, and fighters behind walls show as silhouettes.
+- **A reason to fight.** XP, level-ups, new abilities and feats gave combat a reward ([`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522), [`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c), [`6f104b6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6f104b6)), and a [popup that explains each status](https://github.com/TicTakKing/ECS179_Group_Project/commit/a01b662) was added later.
+
+##### Development and Iteration
+
+The XP system went through at least three tuning passes after it shipped: Hold Person and Shield Bash made better ([`3e450b7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3e450b7)), Scavenger rebalanced ([`26a45d9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/26a45d9)), and Saving Grace rebalanced with its tests updated ([`5a1f6b5`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5a1f6b5)). Combat's opening spacing was changed twice ([`83d9f0e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/83d9f0e), [`d18cd52`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d18cd52)), and the Endless mode idea ([#226](https://github.com/TicTakKing/ECS179_Group_Project/issues/226)) became a shipped mode with enemy scaling ([#234](https://github.com/TicTakKing/ECS179_Group_Project/pull/234)).
+
+##### Testing and Evaluation
+
+The playtest session introduced two main issues: game feel, and gameplay loop. These are not simply aesthetic changes; each of these required design decisions and re-evaluation. I didn't have access to the same playtesters who had issues, so after designing fixes, altering incentive structures, and designing new gameplay loops, I had my family playtest the game. They came back with more issues, so after fixing, I had them play again. As this was their second time playing, they knew what to do, and found it genuinely enjoyable.
+
+##### Your Contribution
+
+I solved design problems with the game that came up during playtesting, by brainstorming changes that were necessary, drafting a design document, and working with Claude Code to implement the changes.
+
+##### Supporting Evidence
+
+- Leveling and abilities: [`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522), [`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c), [`6f104b6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6f104b6).
+- Issues that detracted from gameplay: [#218](https://github.com/TicTakKing/ECS179_Group_Project/pull/218) (hero stays selected), [#225](https://github.com/TicTakKing/ECS179_Group_Project/pull/225), [`22aa360`](https://github.com/TicTakKing/ECS179_Group_Project/commit/22aa360) (fights no longer fall back to the arena), [`83d9f0e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/83d9f0e) and [`d18cd52`](https://github.com/TicTakKing/ECS179_Group_Project/commit/d18cd52) (combat opening spacing), [`74e1568`](https://github.com/TicTakKing/ECS179_Group_Project/commit/74e1568) (text wrapping on pause panels).
+- New game mode: [#226](https://github.com/TicTakKing/ECS179_Group_Project/issues/226) (the idea), [`17de8bc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/17de8bc), [`f46601b`](https://github.com/TicTakKing/ECS179_Group_Project/commit/f46601b), [`dbeb349`](https://github.com/TicTakKing/ECS179_Group_Project/commit/dbeb349), [#234](https://github.com/TicTakKing/ECS179_Group_Project/pull/234).
+- Legibility: [`29129e9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/29129e9) ("Updated Game Font", Dec 9) replaces `simplified_gothic.otf` with `glyphstate_micro` across the theme, menus and party panel, with its license, and [`a01b662`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a01b662) adds the status pop-up that explains each effect.
+- Tuning: [`3e450b7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3e450b7), [`26a45d9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/26a45d9), [`5a1f6b5`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5a1f6b5).
+
+---
+
+#### Competency Claim: Game Design Reasoning (Mastery)
+
+##### Claim
+
+After the playtest the team needed something to push players into combat. I built a connected set of systems to do it, each one there because the one before it needed it, and I can say why each exists.
+
+##### Technical Approach
+
+- **XP alone is empty.** A level-up with nothing to pick is a number going up, so it needed abilities to unlock. Level-ups offer three cards from the class's pool, so each of four classes has a different sequence of choices ([`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522), [`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c)).
+- **Abilities alone are thin.** New abilities mostly changed numbers, so feats were added to change how abilities play. Feats are offered at level 3 and are weighted by tags to match what the player already picked, so builds form on their own ([`6f104b6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6f104b6), [feats README](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/feats/README.md)).
+- **Statuses give feats something to react to.** Several feats only work off a status (Shatter on Freezing, Contagion on Poison, Opportunist on any status), and elements keep statuses tied to the abilities that fit them ([`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c), [`17de8bc`](https://github.com/TicTakKing/ECS179_Group_Project/commit/17de8bc)).
+- **XP sources chosen on purpose.** Fighting an NPC is worth 75 XP, which makes "recruit or fight" a real choice. The boss gives no XP, and recruits join with a quarter of the lowest member's XP so they aren't left behind ([abilities README](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/abilities/README.md)).
+- **Endless mode as the follow-on.** The title-screen mode was a suggestion in [#226](https://github.com/TicTakKing/ECS179_Group_Project/issues/226), and it gives the build systems somewhere to matter: every number lives in one resource (`endless_config.tres`) so balance is one file ([#234](https://github.com/TicTakKing/ECS179_Group_Project/pull/234)).
+
+##### Development and Iteration
+
+See the tuning passes under Evaluation and Iteration. One of the most iterative processes was finding the correct health increase rate in endless mode. At one point I developed a hit dice system, and scrapped it because heroes were growing in HP faster than enemy numbers grew.
+
+##### Testing and Evaluation
+
+At the start, I created a number of abilities and used the status effect stub to add statuses. I adjusted game feel by adding status proc messages. I spent hours playtesting and checking balances. I found issues with existing abilities, created new abilities, tested them, and tested again.
+
+##### Your Contribution
+
+I came up with the designs for most abilities. I took some straight from D&D, but had to balance the dice numbers since our game has a far different leveling scheme. I drafted design docs, and followed them to implement code. Overall, I decided which structures to use, how scripts should relate, and what abilities should do. Syntax was created by Claude, but the design decisions were mine.
+
+##### Supporting Evidence
+
+- XP, abilities, feats and statuses: [`3915522`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3915522), [`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c), [`6f104b6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6f104b6), [`ecbdd2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ecbdd2e).
+- [Abilities README](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/abilities/README.md) and [feats README](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/feats/README.md).
+- Abilities and the status effect stub: the stub is Vijit's (`2fc5e34`) and the ability data class is Dominic's (`08aaa7b`). I added 27 ability files and the status effects in [`6e2be7c`](https://github.com/TicTakKing/ECS179_Group_Project/commit/6e2be7c) and [`ecbdd2e`](https://github.com/TicTakKing/ECS179_Group_Project/commit/ecbdd2e).
+- Status proc messages: [`a01b662`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a01b662) ("Added Status pop-up": `hit_feedback.gd` and a line on every status resource).
+- Abilities taken from D&D and rebalanced: Hold Person, Hunter's Mark, Misty Step, Shield of Faith, Bless, Hex, Ray of Frost, Poison Spray and Gust of Wind, with balance passes in [`3e450b7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3e450b7), [`26a45d9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/26a45d9) and [`5a1f6b5`](https://github.com/TicTakKing/ECS179_Group_Project/commit/5a1f6b5).
+- Design documents: the [abilities design document](https://docs.google.com/document/d/18B8FTPFc1VSnlcMmOnr2n7aFIkyN9VBWUjEbj7xpFwU/edit?usp=drive_link) and the in-repo [EDITOR_GUIDE](https://github.com/TicTakKing/ECS179_Group_Project/blob/main/group-project/combat/EDITOR_GUIDE.md) ([`3e450b7`](https://github.com/TicTakKing/ECS179_Group_Project/commit/3e450b7)).
+
+---
+
+#### AI Disclosure
+
+In the creation of a majority of my scripts, I used Claude Code to generate complete implementation guides based on my work. The reason many of my commits don't have the "Co-authored by Claude Code" signal is because I did not have it write anything into the engine. It created the syntax for code and explained how to fix certain issues in engine, but nearly everything was placed or written in by hand so that I understand where it went and what it was doing.
+
+Seven of my commits do carry the Claude `Co-Authored-By` trailer: the grid and pathfinder work ([`9d81099`](https://github.com/TicTakKing/ECS179_Group_Project/commit/9d81099), [`47ec3d6`](https://github.com/TicTakKing/ECS179_Group_Project/commit/47ec3d6), [`88663b0`](https://github.com/TicTakKing/ECS179_Group_Project/commit/88663b0), [`e07e5d8`](https://github.com/TicTakKing/ECS179_Group_Project/commit/e07e5d8), [`a101380`](https://github.com/TicTakKing/ECS179_Group_Project/commit/a101380)), [`feb38f9`](https://github.com/TicTakKing/ECS179_Group_Project/commit/feb38f9) and [`05f82eb`](https://github.com/TicTakKing/ECS179_Group_Project/commit/05f82eb). The grid is described under System Interrelations. The descriptions of most PRs were written by Claude from my changes.
 
 ## Vijit Dua
 
