@@ -79,7 +79,10 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("12_level_up_picker")
 
-[node name="Compass" parent="UI" unique_id=2072685431 instance=ExtResource("13_m4ctm")]
+[node name="CompassLayer" type="CanvasLayer" parent="." unique_id=1444053034]
+layer = -1
+
+[node name="Compass" parent="CompassLayer" unique_id=2072685431 instance=ExtResource("13_m4ctm")]
 
 [node name="Transition" type="CanvasLayer" parent="." unique_id=1452409308]
 script = ExtResource("5_transition")
